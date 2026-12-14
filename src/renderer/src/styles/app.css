@@ -1,0 +1,46 @@
+/* Score2Video 基础工作室暗色样式基线 */
+:root {
+  color-scheme: dark;
+  --bg-root: #111318;
+  --bg-panel: #181b22;
+  --bg-elevated: #20242e;
+  --border-subtle: #2b303c;
+  --text-primary: #eef1f7;
+  --text-secondary: #9aa3b2;
+  --accent-primary: #3b82f6;
+  --accent-amber: #f59e0b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-root);
+  color: var(--text-primary);
+  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+}

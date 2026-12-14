@@ -10,7 +10,13 @@ node_modules/
 dist/
 out/
 release/
+coverage/
 *.log
+*.tsbuildinfo
+
+# alphaTab Vite plugin auto-copied assets
+src/renderer/public/font/
+src/renderer/public/soundfont/
 
 # Environment & secrets
 .env
