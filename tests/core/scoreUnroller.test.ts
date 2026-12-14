@@ -1,7 +1,8 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
-import { loadAndPrepareScore } from '@core/score/scoreLoader';
+import { loadAndPrepareAlphaTex, loadAndPrepareScore } from '@core/score/scoreLoader';
 import { MAX_REPEAT_PASSES, unrollScore } from '@core/score/scoreUnroller';
+import { DEMO_ROCK_SCORE_TEX } from '../../src/renderer/src/sample/demoRockScore';
 
 function parseAlphaTex(tex: string): { score: alphaTab.model.Score; settings: alphaTab.Settings } {
   const settings = new alphaTab.Settings();
@@ -73,5 +74,14 @@ describe('scoreUnroller 曲谱反复与跳转线性展开', () => {
     expect(withoutTempo.measures).toHaveLength(1);
     expect(withoutTempo.measures[0].numerator).toBe(4);
     expect(withoutTempo.measures[0].denominator).toBe(4);
+  });
+
+  it('内置摇滚多轨示例曲谱可正常解析、展开反复并识别三轨结构', () => {
+    const demo = loadAndPrepareAlphaTex(DEMO_ROCK_SCORE_TEX);
+    expect(demo.initialBpmDetected).toBe(true);
+    expect(demo.initialBpm).toBe(136);
+    expect(demo.tracks).toHaveLength(3);
+    expect(demo.tracks[2].isPercussion).toBe(true);
+    expect(demo.sequence.map((b) => b.originalBarNumber)).toEqual([1, 2, 3, 1, 2, 3, 4, 5, 6]);
   });
 });
