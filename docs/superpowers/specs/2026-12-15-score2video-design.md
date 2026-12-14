@@ -38,7 +38,8 @@
    - 支持像插入关键帧一样在中途修改 `BPM` 与拍号，时间轴刻度即时重算刷新。
    - 连续变速（渐快/渐慢）提供独立的速度曲线编辑轨：内置 3 种预设过渡（线性、先慢后快、先快后慢），支持通过**三次贝塞尔曲线控制手柄**手动微调曲线形态，配备一键恢复预设、带 1 小节助跑的变速段局部试听，以及全局撤回/重做（`Ctrl+Z` / `Ctrl+Y`）。
 6. **双模式工具栏与实录音频毫秒级对轨**：
-   - 支持导入外部音频（`WAV`、`MP3`、`FLAC`、`OGG`、`AAC`/`M4A`），在时间轴上渲染清晰的音频波形图，支持 `1ms` 精度的音频起始位置拖拽与右键数值输入。
+   - 支持导入外部音频（`WAV`、`MP3`、`FLAC`、`OGG`、`AAC`/`M4A`），在时间轴上渲染清晰的音频波形图，支持 `1ms` 精度的音频起始位置拖拽（包括拖入 `0` 秒前的负时间区域）与右键数值输入。
+   - 提供手动开关**“保留 0 秒前音频”**（默认关闭）以及外部音频首尾两根裁剪线（**起始裁剪线**与**结束裁剪线**），被裁剪或屏蔽的音频片段在时间轴波形上置灰显示并在导出时丢弃。
    - 仿图像处理软件的独立工具切换设计：将**常规指针/预览工具（快捷键 `V`）**与**小节线对轨工具（快捷键 `W`）**分离以防误触。在对轨工具模式下，可通过鼠标拖拽小节线对齐波形波峰，或右键小节线直接输入绝对毫秒时间，结合“锁定时间锚点”与防越界保护机制反推相邻区间 `BPM`。
 7. **多形态节拍器**：独立控制“开头预备拍”（默认按开头拍号敲 1 整小节，支持自定义小节数/拍数并兼容弱起小节）与“曲中节拍器”；开启任一节拍器时，用户可独立选择呈现方式为“仅画面上方视觉指示”、“仅音频敲击声”或“画面+音频同时开启”。
 8. **内置音源合成与分轨混音台**：内置开源合规的高质量摇滚基础 `SoundFont`（`.sf2` / `.sf3`）音源库，支持加载用户自定义 `.sf2` / `.sf3` 音源文件；提供合成音源总开关以及分轨音量、静音、独奏控制（可轻松导出隐去某件乐器的跟练伴奏视频）。
@@ -170,11 +171,13 @@ flowchart LR
 1. **双源音频与变速合成**：
    - `alphaTab` 默认生成的 `MIDI` 仅基于原谱静态速度；因此当用户编辑了速度映射表（含贝塞尔连续变速或小节线锚点校准）后，系统根据统一速度映射表重新计算所有音符事件与推弦/滑音控制器事件的精确采样点时间戳，驱动 `SoundFont`（`.sf2` / `.sf3`）合成引擎离线渲染出与修改后速度 `100%` 同步的多轨合成音频流，并应用分轨音量、静音、独奏设置。
    - 节拍器音频采样（区分强拍清脆高音与弱拍低音）按速度映射表每一拍精确采样位置叠加混入。
-   - 外部导入音频经解码重采样至统一采样率（`48000 Hz`）后，按毫秒偏移量 $\Delta t_{\text{audio}}$ 与合成音轨、节拍器音轨进行高精度浮点混音并做防削波限幅保护，生成主音轨。外部音频块在时间轴上提供首尾裁剪把手，默认在预备拍区间内正常播放原曲前奏引子，同时提供“预备拍期间静音外部音频（直至第 1 拍切入）”的可选开关。
-   - **导出视频起止时间边界与入出点控制（构建者工程决策）**：
-     - 时间轴提供可拖拽的导出**入点 / 出点**范围标记，并在导出面板提供两种一键范围预设：
-       1. **按曲谱区间导出**（无外部音频时的默认项）：从预备拍起点 $-T_{\text{pre}}$（无预备拍则为 $0$）开始，至最后一小节结束时刻加上 `1.5s` 音源自然余韵衰减尾音结束（防止最后一个和弦与镲片尾音被生硬切断）。
-       2. **匹配外部音频完整时长导出**（启用外部音频时的默认项）：导出总时长完整覆盖外部音频有效起止区间（及预备拍区间）。在第 1 拍到达前的原曲前奏阶段，画面保持起步待命态（谱面居左静止，游标停在第 1 拍）；在最后一拍走完后的原曲尾奏淡出阶段，画面保持收尾静止态（谱面停在最右端，游标停在末尾）。这保证了导出的透明叠加横条 `.mov` 拖入剪辑软件后，与原曲音频直接从 `00:00` 零偏移对齐。
+   - 外部导入音频经解码重采样至统一采样率（`48000 Hz`）后，按毫秒偏移量 $\Delta t_{\text{audio}}$（允许为负值以将曲目首拍对齐至 $0.000\text{s}$）与合成音轨、节拍器音轨进行高精度浮点混音并做防削波限幅保护，生成主音轨。
+   - **负时间音频过滤、首尾裁剪线与导出时间边界（构建者工程决策）**：
+     - 设预备拍起始时刻为 $t_{\text{preStart}} = -T_{\text{pre}}$（若关闭预备拍则为 $0.000\text{s}$）。外部音频轨道始终提供**结束裁剪线** $t_{\text{clipEnd}}$（默认位于音频结尾 $\Delta t_{\text{audio}} + D_{\text{audio}}$，限制在 $(t_{\text{clipStart}}, \Delta t_{\text{audio}} + D_{\text{audio}}]$ 之间），其后的音频波形置灰并丢弃。
+     - 提供独立于预备拍开关之外的**“保留 0 秒前音频”**手动开关（默认**关闭**）：
+       1. **关闭时（默认）**：$0.000\text{s}$ 之前的所有外部音频波形自动置灰并在播放与导出时直接丢弃（绝不混入预备拍期间的节拍器声中），外部音频准时于 $0.000\text{s}$ 切入；视频渲染起点为 $t_{\text{renderStart}} = t_{\text{preStart}}$。
+       2. **开启时**：外部音频轨道额外显示可拖拽与编辑数值的**起始裁剪线** $t_{\text{clipStart}}$（默认位于音频开头 $\Delta t_{\text{audio}}$，限制在 $[\Delta t_{\text{audio}}, t_{\text{clipEnd}})$ 之间），裁剪线之前的音频置灰并丢弃；视频渲染起点取起始裁剪线与预备拍起点的较小值，即 $t_{\text{renderStart}} = \min(t_{\text{clipStart}}, t_{\text{preStart}})$。在 $[t_{\text{renderStart}}, 0)$ 区间内，曲谱画面保持在起始就绪态（谱面居左静止，游标停于第 1 小节第 1 拍）。
+     - **视频渲染终点**：未启用外部音频时，终点取曲谱末尾加上 `1.5s` 音源自然余韵衰减，即 $t_{\text{renderEnd}} = t_{\text{scoreEnd}} + 1.5\text{s}$；启用外部音频时，终点取曲谱末尾与结束裁剪线的较大值，即 $t_{\text{renderEnd}} = \max(t_{\text{scoreEnd}}, t_{\text{clipEnd}})$（在 $t_{\text{scoreEnd}}$ 之后的尾奏淡出阶段，谱面停留在最右端保持收尾静止态），同时时间轴亦支持用户手动调整导出范围入出点。
 2. **高速防爆显存切片与 `FFmpeg` 离线编码管道**：
    - 一首 5 分钟的摇滚曲目横向拉直后总宽度可达数万至十余万像素，单张巨型纹理会超出显存上限；因此导出器利用 `alphaTab` 原生支持的分块渲染回调（`partialRenderFinished` + `@coderline/alphaskia`），将整条透明底高清谱面切分为固定宽度的内存图像分片。
    - 逐帧合成器按 `60fps`（或 `30fps`）遍历每一帧时间戳 $t_k = k / \text{fps}$，反查拍位置 $s(t_k)$ 与像素坐标 $X(s(t_k))$，仅拼接当前视口命中的 1~2 张相邻谱面瓦片，叠加衬底卡片、当前小节高亮框、游标线、左侧轨道角标与顶部视觉节拍器，将原始 `RGBA` 帧字节流经标准输入管道直传 `FFmpeg`：
@@ -231,7 +234,8 @@ Existing workflows suffer from major pain points:
    - Allow inserting mid-song keyframes to change `BPM` and time signatures, updating timeline beat/measure grids instantaneously.
    - Provide a dedicated Tempo Curve lane for gradual tempo changes (`accel.` / `rit.`): offer 3 built-in curve presets (Linear, Ease-In, Ease-Out), manual curve shaping via **Cubic Bézier control handles**, one-click reset to preset, localized segment auditioning (with an automatic 1-measure lead-in), and full Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
 6. **Dual Tool Modes & Millisecond Live-Audio Alignment**:
-   - Support importing external audio (`WAV`, `MP3`, `FLAC`, `OGG`, `AAC`/`M4A`) with clear audio waveform rendering on the timeline and `1ms`-precision audio start offset adjustment (via mouse drag with zoomed timeline or right-click numeric entry).
+   - Support importing external audio (`WAV`, `MP3`, `FLAC`, `OGG`, `AAC`/`M4A`) with clear audio waveform rendering on the timeline and `1ms`-precision audio start offset adjustment (including dragging into negative time before `0s` or right-click numeric entry).
+   - Provide an explicit **"Keep Pre-0s Audio"** toggle (default: off) together with draggable/editable **Start Trim** and **End Trim** lines on the external audio clip, visually graying out and discarding trimmed/masked segments on export.
    - Separate timeline interaction into two explicit tools (similar to image editors) to prevent accidental edits: **Normal Pointer / Scrub Tool (hotkey `V`)** and **Barline Alignment Tool (hotkey `W`)**. In `[W]` mode, users can drag barlines onto waveform transients or right-click a barline to input an exact millisecond timestamp, backed by locked Time Anchors and adjacent-barline boundary clamping.
 7. **Versatile Metronome**: Independent switches for a pre-roll Count-in (adaptive to the opening time signature—1 full measure by default, user-configurable measure/beat count, pickup-measure aware) and an In-Song metronome; whenever enabled, users can independently choose "Visual only (top of video frame)", "Audio only", or "Both Visual and Audio".
 8. **Built-in SoundFont Synthesis & Per-Track Mixer**: Bundle a permissive, high-quality open-source rock `SoundFont` (`.sf2` / `.sf3`) bank and support loading custom `.sf2` / `.sf3` files; provide a master synth toggle plus per-track Volume, Mute, and Solo controls (enabling instant export of minus-one backing track playthrough videos).
@@ -363,11 +367,13 @@ flowchart LR
 1. **Dual Audio Sources & Tempo-Remapped Synthesis**:
    - Rather than relying on static `MIDI` timing from the raw score file, Score2Video remaps all note and pitch-bend/articulation events through the edited `Tempo Map` to sample-accurate timestamps, rendering multi-track audio offline via the `SoundFont` (`.sf2` / `.sf3`) synthesizer while honoring per-track Volume, Mute, and Solo states.
    - Metronome click samples (distinct accented `Tick` and unaccented `Tock`) are mixed at exact beat sample indices.
-   - User-imported external audio is decoded and resampled to `48000 Hz`, aligned by $\Delta t_{\text{audio}}$ (`1ms` resolution), and summed with synthesized tracks and metronome clicks in 32-bit float with peak limiting. The external audio clip provides start/end Trim Handles on the timeline, plays naturally through pre-downbeat intros by default, and offers an optional "Mute external audio during Count-in (cut in at Beat 1)" toggle.
-   - **Exported Video Time Bounds & `In / Out` Range Controls (Builder Call)**:
-     - The timeline provides draggable **`In / Out`** export range markers alongside two one-click export range presets:
-       1. **Score Span** (default when no external audio is active): Runs from Count-in start $-T_{\text{pre}}$ (or `0` if Count-in is off) to `1.5s` after the final measure ends (allowing natural SoundFont chord/cymbal release decay without abrupt cutoff).
-       2. **Match Full External Audio Span** (default when external audio is enabled): Covers the full trimmed external audio span (unioned with Count-in if active). During pre-downbeat audio intros, the score holds stationary in its initial ready state (playhead resting on Measure 1 Beat 1); during post-score audio ring-out fade-outs, the score holds stationary at the final measure end. This guarantees that exported Transparent Overlay Strip `.mov` files drop onto `00:00` of the original song timeline in video editors with zero manual offset adjustment.
+   - User-imported external audio is decoded and resampled to `48000 Hz`, aligned by $\Delta t_{\text{audio}}$ (`1ms` resolution, allowing negative values so Beat 1 aligns with $t_{\text{music}} = 0.000\text{s}$), and summed with synthesized tracks and metronome clicks in 32-bit float with peak limiting.
+   - **Pre-0s Audio Filtering, Trim Lines & Export Time Bounds (Builder Call)**:
+     - Let the Count-in start timestamp be $t_{\text{preStart}} = -T_{\text{pre}}$ (or `0.000s` when Count-in is disabled). The external audio track always provides a draggable/editable **End Trim Line** $t_{\text{clipEnd}}$ (defaulting to audio end $\Delta t_{\text{audio}} + D_{\text{audio}}$, clamped to $(t_{\text{clipStart}}, \Delta t_{\text{audio}} + D_{\text{audio}}]$); audio after $t_{\text{clipEnd}}$ is grayed out and discarded.
+     - An explicit **"Keep Pre-0s Audio"** toggle (default: **off**) operates independently of Count-in:
+       1. **When off (default)**: Any external audio preceding `0.000s` is grayed out on the timeline and discarded during playback and export (never mixed into Count-in clicks), cutting in cleanly at `0.000s`; video render start is $t_{\text{renderStart}} = t_{\text{preStart}}$.
+       2. **When on**: The external audio track exposes a draggable/editable **Start Trim Line** $t_{\text{clipStart}}$ (defaulting to audio start $\Delta t_{\text{audio}}$, clamped to $[\Delta t_{\text{audio}}, t_{\text{clipEnd}})$), graying out and discarding audio before $t_{\text{clipStart}}$; video render start is $t_{\text{renderStart}} = \min(t_{\text{clipStart}}, t_{\text{preStart}})$. During $[t_{\text{renderStart}}, 0)$, the score holds stationary in its initial ready state at Measure 1 Beat 1.
+     - **Video Render End**: When no external audio is active, render end is $t_{\text{renderEnd}} = t_{\text{scoreEnd}} + 1.5\text{s}$ (allowing natural SoundFont release decay). When external audio is active, render end is $t_{\text{renderEnd}} = \max(t_{\text{scoreEnd}}, t_{\text{clipEnd}})$ (holding the score stationary at the final measure end during post-score audio ring-out), alongside optional manual timeline `In / Out` range markers.
 2. **Tiled Rasterization & `FFmpeg` Encoding Pipe**:
    - Because a 5-minute horizontal score can span 50,000+ pixels in width (exceeding single-texture GPU limits), the exporter uses `@coderline/alphaskia`'s chunked rendering (`partialRenderFinished`) to rasterize the transparent score into bounded-width `RGBA` image tiles in memory.
    - For every frame $k$ at `60fps` (`30fps` optional), the compositor computes $t_k = k / \text{fps} \to s(t_k) \to X(s(t_k))$, blits only the 1–2 intersecting score tiles onto the target frame buffer, draws backdrop cards, measure highlights, playhead cursor, track badges, and visual metronome dots, and streams raw `RGBA` bytes directly into `FFmpeg` via `stdin`:
