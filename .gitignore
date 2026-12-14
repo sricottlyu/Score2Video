@@ -1,0 +1,26 @@
+# Project local instructions & samples (must not be committed)
+GEMINI.md
+Sample/
+
+# Research & scratch caches
+.tavily/
+
+# Node / Electron / Build artifacts (future-proofing)
+node_modules/
+dist/
+out/
+release/
+*.log
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+
+# OS & Editor metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
