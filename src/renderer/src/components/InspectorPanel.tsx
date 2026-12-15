@@ -252,6 +252,28 @@ export function InspectorPanel() {
           </button>
         </div>
 
+        <div className="field-label">
+          <span>滚谱对位模式</span>
+          <div className="segmented-control">
+            <button
+              type="button"
+              className={visual.scrollMappingMode === 'measureUniform' ? 'is-active' : ''}
+              title="同一小节内保持严格恒定滚谱速度，视觉最平稳（推荐）"
+              onClick={() => updateVisual({ scrollMappingMode: 'measureUniform' })}
+            >
+              小节内匀速
+            </button>
+            <button
+              type="button"
+              className={visual.scrollMappingMode === 'noteAligned' ? 'is-active' : ''}
+              title="游标逐拍对准符头，并将跨小节线额外留白平摊到上一小节末尾与本小节开头"
+              onClick={() => updateVisual({ scrollMappingMode: 'noteAligned' })}
+            >
+              逐音符对位
+            </button>
+          </div>
+        </div>
+
         <label className="slider-field">
           <div className="slider-header">
             <span>游标巡航驻留位置</span>

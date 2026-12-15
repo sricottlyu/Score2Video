@@ -7,6 +7,7 @@ import {
   type StaffDisplayMode
 } from '@core/score/scoreLoader';
 import { DEFAULT_ANCHOR_RATIO, clampAnchorRatio } from '@core/spatial/playheadChoreography';
+import { type ScrollMappingMode } from '@core/spatial/spatialMap';
 import { BEZIER_PRESETS } from '@core/tempo/cubicBezier';
 import { computeRenderTimeBounds } from '@core/tempo/renderBounds';
 import {
@@ -22,6 +23,7 @@ export type ThemePreset = 'lightPaper' | 'darkStudio' | 'custom';
 
 export interface VisualAppearanceState {
   videoMode: VideoMode;
+  scrollMappingMode: ScrollMappingMode;
   anchorRatio: number;
   showMeasureHighlight: boolean;
   showPinnedTrackBadges: boolean;
@@ -75,6 +77,7 @@ export const THEME_PRESETS: Record<
 
 const INITIAL_VISUAL_STATE: VisualAppearanceState = {
   videoMode: 'fullscreen',
+  scrollMappingMode: 'measureUniform',
   anchorRatio: DEFAULT_ANCHOR_RATIO,
   showMeasureHighlight: true,
   showPinnedTrackBadges: true,

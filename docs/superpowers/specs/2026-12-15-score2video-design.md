@@ -151,7 +151,9 @@ flowchart LR
    - 所有针对 `BPM` 关键帧、拍号、贝塞尔拉杆、小节线锚点及外部音频偏移的编辑均纳入不可变状态快照命令栈，支持多步 `Ctrl+Z` 撤回、`Ctrl+Y`（及 `Ctrl+Shift+Z`）重做，以及单段曲线“一键恢复预设”。
 
 ### 5.4 三段式游标与谱面渲染设计
-1. **音符级精确像素映射**：利用 `alphaTab` 排版完成后生成的 `BoundsLookup` 坐标树，提取每个展开小节内每一拍音符符头的精确水平坐标，建立分段线性空间映射函数 $X(s)$，确保即使相邻小节因音符疏密不同而宽度各异，播放游标也能在每一拍准时穿过对应音符中心，过小节线平滑无跳变。
+1. **双模式高精度像素映射（构建者工程决策）**：利用 `alphaTab` 排版完成后生成的 `BoundsLookup` 坐标树，提取每个展开小节内音符符头中心坐标（`onNotesX`）与视觉包围盒，构建连续单调的空间映射函数 $X(s)$，并提供两种用户可随时无闪烁切换的模式：
+   - **小节内匀速模式（默认推荐，`measureUniform`）**：以每个常规小节第 1 拍入拍点为小节锚点，在单个小节内部严格保持恒定线速度 $\frac{X_{i+1}-X_i}{\Delta s_i}$ 平滑滚动（对单全音符或整小节休止居中排版做左对齐保护，防止相邻小节被拖偏），消除混合时值与小节线头部留白引起的小节内抽搐加速。
+   - **逐音符对位模式（`noteAligned`）**：逐拍提取各音符精确符头坐标；针对小节线前后因谱号、拍号或小节线间距产生的不占拍空白，自动将额外位移平摊至“上一小节末拍 $\to$ 本小节首拍”与“本小节首拍 $\to$ 第二拍”两段之间，并以本小节首拍音符视觉左缘作为下限钳位，降低跨小节速度峰值的同时保证踩点不失真。
 2. **三段式摄像机与游标状态机**（设画布宽度为 $W$，长卷谱面总像素宽为 $L$，用户设定的游标驻留比例为 $p \in [0.10, 0.50]$，默认 $p = 0.25$，驻留像素位置 $x_{\text{anchor}} = p \cdot W$）：
    - **若曲谱极短（$L \le W$）**：全程谱面居左静止，游标按 $x_{\text{cursor}}(t) = X(s(t))$ 从左向右走完全曲。
    - **常规长谱（$L > W$）**：
@@ -347,7 +349,9 @@ flowchart LR
    - All edits to `BPM` keyframes, time signatures, Bézier handles, barline warp anchors, and audio offsets push immutable snapshots onto the Undo/Redo stack (`Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z`), alongside a one-click "Reset Curve to Preset" action.
 
 ### 5.4 Three-Stage Playhead Choreography and Visual Composition
-1. **Beat-Accurate Sub-Pixel Mapping**: Using `alphaTab`'s `BoundsLookup` geometry tree after horizontal layout, Score2Video extracts exact beat notehead X-coordinates across all unrolled measures to construct a continuous piecewise-linear spatial map $X(s)$, ensuring the playhead crosses every notehead at the exact instant it sounds regardless of varying measure widths.
+1. **Dual-Mode Sub-Pixel Spatial Mapping (Builder Call)**: Using `alphaTab`'s `BoundsLookup` geometry tree after horizontal layout, Score2Video extracts notehead center coordinates (`onNotesX`) and beat visual bounds across all unrolled measures to construct a continuous, strictly monotonic spatial map $X(s)$ with two instant-switchable modes:
+   - **Intra-Measure Uniform Velocity Mode (Default, `measureUniform`)**: Anchors each measure to its Beat 1 entry position (with a left-alignment guard for centered whole-bar rests or single whole notes) and interpolates linearly at constant horizontal velocity within each measure, preventing intra-measure lurches caused by $\sqrt{2}$ rhythmic engraving and pre-beat barline headers.
+   - **Note-Aligned with Barline Cushioning Mode (`noteAligned`)**: Interpolates beat-by-beat across exact notehead centers while cushioning extra barline header whitespace smoothly across the outgoing final beat and incoming first-to-second beat interval, clamped to the incoming Beat 1 visual left edge to preserve rhythmic landing accuracy while reducing cross-barline speed spikes.
 2. **Three-Stage Camera & Playhead State Machine** (for canvas width $W$, total rendered score width $L$, user anchor ratio $p \in [0.10, 0.50]$ defaulting to $p = 0.25$, and $x_{\text{anchor}} = p \cdot W$):
    - **Short Score Fallback ($L \le W$)**: Score remains stationary on the left; playhead sweeps $x_{\text{cursor}}(t) = X(s(t))$ across the score.
    - **Standard Score ($L > W$)**:

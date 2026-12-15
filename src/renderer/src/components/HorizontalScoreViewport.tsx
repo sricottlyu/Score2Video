@@ -205,7 +205,11 @@ export function HorizontalScoreViewport() {
       const state = useProjectStore.getState();
       if (!api.boundsLookup) return;
 
-      spatialMapRef.current = buildSpatialMap(api.boundsLookup, state.snapshot.measures);
+      spatialMapRef.current = buildSpatialMap(
+        api.boundsLookup,
+        state.snapshot.measures,
+        state.snapshot.visual.scrollMappingMode
+      );
 
       const maxSysBottom = api.boundsLookup.staffSystems.reduce(
         (maxH, sys) => Math.max(maxH, sys.visualBounds.y + sys.visualBounds.h),
@@ -304,6 +308,18 @@ export function HorizontalScoreViewport() {
     visual.noteAndTabColor
   ]);
 
+  // 切换滚谱对位模式或小节时间参数时，直接复用已有排版坐标重算空间映射，无需重排 SVG
+  useEffect(() => {
+    const api = apiRef.current;
+    if (!api?.boundsLookup || !scoreBundle) return;
+    spatialMapRef.current = buildSpatialMap(
+      api.boundsLookup,
+      measures,
+      visual.scrollMappingMode
+    );
+    drawFrameAtTime(useProjectStore.getState().currentTimeSec);
+  }, [scoreBundle, measures, visual.scrollMappingMode, drawFrameAtTime]);
+
   // 暂停、拖动进度条或窗口尺寸变化时立即重绘对应时间帧
   useEffect(() => {
     if (!isPlaying) {
@@ -314,6 +330,7 @@ export function HorizontalScoreViewport() {
     currentTimeSec,
     viewportSize,
     drawFrameAtTime,
+    visual.scrollMappingMode,
     visual.anchorRatio,
     visual.showMeasureHighlight,
     visual.showPinnedTrackBadges,
