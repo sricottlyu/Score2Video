@@ -84,4 +84,60 @@ describe('scoreUnroller 曲谱反复与跳转线性展开', () => {
     expect(demo.tracks[2].isPercussion).toBe(true);
     expect(demo.sequence.map((b) => b.originalBarNumber)).toEqual([1, 2, 3, 1, 2, 3, 4, 5, 6]);
   });
+
+  it('展开后所有 Bar/Voice/Beat/Note ID 严格唯一、保留跨拍击勾弦引用且无头 SVG 渲染无负坐标左偏', () => {
+    const demo = loadAndPrepareAlphaTex(DEMO_ROCK_SCORE_TEX);
+    const barIds: number[] = [];
+    const voiceIds: number[] = [];
+    const beatIds: number[] = [];
+    const noteIds: number[] = [];
+
+    for (const track of demo.unrolledScore.tracks) {
+      for (const staff of track.staves) {
+        for (const bar of staff.bars) {
+          barIds.push(bar.id);
+          for (const voice of bar.voices) {
+            voiceIds.push(voice.id);
+            for (const beat of voice.beats) {
+              beatIds.push(beat.id);
+              for (const note of beat.notes) {
+                noteIds.push(note.id);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    expect(new Set(barIds).size).toBe(barIds.length);
+    expect(new Set(voiceIds).size).toBe(voiceIds.length);
+    expect(new Set(beatIds).size).toBe(beatIds.length);
+    expect(new Set(noteIds).size).toBe(noteIds.length);
+
+    // 验证第一遍（bar 0）与第二遍（bar 3）中 3.6{h}.8 的击勾弦指针均完整保留
+    const leadStaves = demo.unrolledScore.tracks[0].staves[0];
+    const pass1Note = leadStaves.bars[0].voices[0].beats[2].notes[0];
+    const pass2Note = leadStaves.bars[3].voices[0].beats[2].notes[0];
+    expect(pass1Note.hammerPullDestination).not.toBeNull();
+    expect(pass2Note.hammerPullDestination).not.toBeNull();
+    expect(pass1Note.hammerPullDestination).not.toBe(pass2Note.hammerPullDestination);
+
+    // 无头渲染横向 SVG，确认不会因 bar.id 冲突导致第一小节跑到负 X 坐标
+    const settings = new alphaTab.Settings();
+    settings.core.engine = 'svg';
+    settings.display.layoutMode = alphaTab.LayoutMode.Horizontal;
+    const renderer = new alphaTab.rendering.ScoreRenderer(settings);
+    renderer.width = 1200;
+    const svgChunks: string[] = [];
+    renderer.partialLayoutFinished.on((r) => renderer.renderResult(r.id));
+    renderer.partialRenderFinished.on((r) => {
+      if (typeof r.renderResult === 'string') {
+        svgChunks.push(r.renderResult);
+      }
+    });
+    renderer.renderScore(demo.unrolledScore, [0, 1, 2]);
+    const svgOutput = svgChunks.join('\n');
+    expect(svgOutput.length).toBeGreaterThan(0);
+    expect(svgOutput).not.toContain('x="-');
+  });
 });

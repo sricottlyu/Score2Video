@@ -30,6 +30,7 @@ export function HorizontalScoreViewport() {
   const apiRef = useRef<alphaTab.AlphaTabApi | null>(null);
   const spatialMapRef = useRef<SpatialMap | null>(null);
   const trackBadgesRef = useRef<TrackBadgeLayout[]>([]);
+  const scoreHeightRef = useRef<number>(0);
 
   const [viewportSize, setViewportSize] = useState({ width: 1000, height: 480 });
   const viewportSizeRef = useRef({ width: 1000, height: 480 });
@@ -92,79 +93,84 @@ export function HorizontalScoreViewport() {
     }
 
     const beat = store.tempoEngine.timeSecToBeat(timeSec);
-    const scoreX = spatial.beatToX(beat);
+    const rawHeight = scoreHeightRef.current || transformEl.offsetHeight || height;
+    // 多轨总谱（例如 6 轨五线+六线）高度超出预览视口时，按比例等比缩放避免上下轨道被裁切
+    const fitScale = rawHeight > height - 16 ? Math.max(0.25, (height - 16) / rawHeight) : 1;
+    const verticalOffset = Math.max(0, (height - rawHeight * fitScale) / 2);
+
+    const scoreX = spatial.beatToX(beat) * fitScale;
     const viewport = computePlayheadViewport({
       scoreX,
-      startScoreX: spatial.startScoreX,
-      endScoreX: spatial.endScoreX,
-      totalScoreWidth: spatial.totalWidth,
+      startScoreX: spatial.startScoreX * fitScale,
+      endScoreX: spatial.endScoreX * fitScale,
+      totalScoreWidth: spatial.totalWidth * fitScale,
       viewportWidth: width,
       anchorRatio: store.snapshot.visual.anchorRatio,
       musicTimeSec: timeSec,
       scoreEndTimeSec: store.scoreEndTimeSec
     });
 
-    // 使用 GPU 合成层亚像素平移谱面
-    transformEl.style.transform = `translate3d(${-viewport.scrollX}px, 0, 0)`;
+    // 使用 GPU 合成层进行纵向居中、等比缩放与水平亚像素平移
+    transformEl.style.transform = `translate3d(${-viewport.scrollX}px, ${verticalOffset}px, 0) scale(${fitScale})`;
 
-    // 直接读取谱面容器在舞台内的实际纵向偏移，确保叠加画布与 SVG 像素级对齐
-    const verticalOffset = transformEl.offsetTop;
-
-      // 1. 当前小节高亮底色框
-      if (store.snapshot.visual.showMeasureHighlight) {
-        const highlight = spatial.getMeasureHighlight(beat);
-        if (highlight) {
-          ctx.fillStyle = store.snapshot.visual.highlightColor;
-          ctx.fillRect(
-            highlight.x - viewport.scrollX,
-            verticalOffset + highlight.y,
-            highlight.width,
-            highlight.height
-          );
-        }
+    // 1. 当前小节高亮底色框（按 fitScale 同步缩放，保持与谱面小节线像素级对齐）
+    if (store.snapshot.visual.showMeasureHighlight) {
+      const highlight = spatial.getMeasureHighlight(beat);
+      if (highlight) {
+        ctx.fillStyle = store.snapshot.visual.highlightColor;
+        ctx.fillRect(
+          highlight.x * fitScale - viewport.scrollX,
+          verticalOffset + highlight.y * fitScale,
+          highlight.width * fitScale,
+          highlight.height * fitScale
+        );
       }
+    }
 
-      // 2. 垂直播放游标线与顶部三角指示器
-      const cursorX = viewport.cursorX;
-      ctx.strokeStyle = store.snapshot.visual.cursorColor;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(cursorX, 8);
-      ctx.lineTo(cursorX, height - 8);
-      ctx.stroke();
+    // 2. 垂直播放游标线与顶部三角指示器
+    const cursorX = viewport.cursorX;
+    ctx.strokeStyle = store.snapshot.visual.cursorColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cursorX, 8);
+    ctx.lineTo(cursorX, height - 8);
+    ctx.stroke();
 
-      ctx.fillStyle = store.snapshot.visual.cursorColor;
-      ctx.beginPath();
-      ctx.moveTo(cursorX - 6, 4);
-      ctx.lineTo(cursorX + 6, 4);
-      ctx.lineTo(cursorX, 13);
-      ctx.closePath();
-      ctx.fill();
+    ctx.fillStyle = store.snapshot.visual.cursorColor;
+    ctx.beginPath();
+    ctx.moveTo(cursorX - 6, 4);
+    ctx.lineTo(cursorX + 6, 4);
+    ctx.lineTo(cursorX, 13);
+    ctx.closePath();
+    ctx.fill();
 
-      // 3. 最左侧常驻轨道名角标
-      if (store.snapshot.visual.showPinnedTrackBadges && trackBadgesRef.current.length > 0) {
-        ctx.font = '600 11px "Microsoft YaHei UI", "Segoe UI", sans-serif';
-        ctx.textBaseline = 'middle';
-        for (const badge of trackBadgesRef.current) {
-          const textWidth = ctx.measureText(badge.shortName).width;
-          const pillW = textWidth + 14;
-          const pillH = 20;
-          const x = 10;
-          const y = Math.min(height - pillH - 6, Math.max(6, verticalOffset + badge.yCenter - pillH / 2));
+    // 3. 最左侧常驻轨道名角标
+    if (store.snapshot.visual.showPinnedTrackBadges && trackBadgesRef.current.length > 0) {
+      ctx.font = '600 11px "Microsoft YaHei UI", "Segoe UI", sans-serif';
+      ctx.textBaseline = 'middle';
+      for (const badge of trackBadgesRef.current) {
+        const textWidth = ctx.measureText(badge.shortName).width;
+        const pillW = textWidth + 14;
+        const pillH = 20;
+        const x = 10;
+        const y = Math.min(
+          height - pillH - 6,
+          Math.max(6, verticalOffset + badge.yCenter * fitScale - pillH / 2)
+        );
 
-          ctx.fillStyle = 'rgba(17, 19, 24, 0.78)';
-          ctx.beginPath();
-          ctx.roundRect(x, y, pillW, pillH, 5);
-          ctx.fill();
+        ctx.fillStyle = 'rgba(17, 19, 24, 0.78)';
+        ctx.beginPath();
+        ctx.roundRect(x, y, pillW, pillH, 5);
+        ctx.fill();
 
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-          ctx.lineWidth = 1;
-          ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
 
-          ctx.fillStyle = '#f8fafc';
-          ctx.fillText(badge.shortName, x + 7, y + pillH / 2);
-        }
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(badge.shortName, x + 7, y + pillH / 2);
       }
+    }
 
       ctx.restore();
   }, []);
@@ -178,6 +184,8 @@ export function HorizontalScoreViewport() {
     settings.core.engine = 'svg';
     settings.core.fontDirectory = './font/';
     settings.core.enableLazyLoading = false;
+    // 预览改为主线程排版，规避 Electron file:// 离线打包模式下模块 Worker 脚本探测报错
+    settings.core.useWorkers = false;
     settings.display.layoutMode = alphaTab.LayoutMode.Horizontal;
     settings.display.scale = 1.0;
     settings.display.padding = [28, 40, 28, 40];
@@ -186,11 +194,24 @@ export function HorizontalScoreViewport() {
     const api = new alphaTab.AlphaTabApi(hostEl, settings);
     apiRef.current = api;
 
+    // 透出渲染器错误到界面，避免异常导致静默空白
+    api.error.on((err) => {
+      useProjectStore.setState({
+        loadError: `谱面渲染失败：${err instanceof Error ? err.message : String(err)}`
+      });
+    });
+
     api.postRenderFinished.on(() => {
       const state = useProjectStore.getState();
       if (!api.boundsLookup) return;
 
       spatialMapRef.current = buildSpatialMap(api.boundsLookup, state.snapshot.measures);
+
+      const maxSysBottom = api.boundsLookup.staffSystems.reduce(
+        (maxH, sys) => Math.max(maxH, sys.visualBounds.y + sys.visualBounds.h),
+        0
+      );
+      scoreHeightRef.current = Math.max(maxSysBottom, hostEl.offsetHeight);
 
       // 按真实 track.index 聚合所有谱表纵向包围盒（兼容大谱表键盘等双谱表乐器）
       const firstSys = api.boundsLookup.staffSystems[0];

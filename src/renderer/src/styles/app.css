@@ -96,8 +96,6 @@ body,
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  display: flex;
-  align-items: center;
   transition: background-color 0.15s ease;
 }
 
@@ -129,15 +127,22 @@ body,
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.22);
 }
 
+/* alphaTab 渲染前会读取宿主容器 offsetWidth，若为 0 会直接跳过渲染，因此宿主必须有确定非零宽度；
+   采用绝对定位与 transform-origin: 0 0 配合 translate3d + scale 实现多轨纵向自适应与平滑滚谱 */
 .score-scroll-layer {
-  position: relative;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  transform-origin: 0 0;
   z-index: 1;
   will-change: transform;
   pointer-events: none;
 }
 
 .alphatab-host {
-  display: inline-block;
+  display: block;
+  width: 100%;
 }
 
 .score-overlay-canvas {

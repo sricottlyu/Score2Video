@@ -90,7 +90,11 @@ export function unrollScore(
 
   const clones: alphaTab.model.Score[] = [];
   for (let i = 0; i < maxCopies; i++) {
-    clones.push(alphaTab.model.JsonConverter.jsObjectToScore(serialized, settings));
+    const clone = alphaTab.model.JsonConverter.jsObjectToScore(serialized, settings);
+    // 必须先对每个克隆体执行 finish()，使 alphaTab 按原 ID 解析完 _noteIdBag 内的连线指针并清空临时表，
+    // 后续再重分配全局唯一 ID，避免破坏击勾弦/滑音/延音线对象引用
+    clone.finish(settings);
+    clones.push(clone);
   }
 
   // 以第 0 份克隆为宿主骨架，清空其小节集合后按真实演奏顺序重新挂载
@@ -104,6 +108,7 @@ export function unrollScore(
 
   const usedPassPerBar = new Map<number, number>();
   const sequence: UnrolledBarDescriptor[] = [];
+  let lastActiveTempo: number | null = null;
 
   for (let uIdx = 0; uIdx < playbackIndices.length; uIdx++) {
     const srcIdx = playbackIndices[uIdx];
@@ -120,6 +125,16 @@ export function unrollScore(
     clonedMasterBar.alternateEndings = 0;
     clonedMasterBar.directions = null;
     clonedMasterBar.syncPoints = undefined;
+
+    // 避免反复小节在展开后重复显示相同的 ♩ = XXX 速度标签（保留数据本身供速度提取）
+    for (const auto of clonedMasterBar.tempoAutomations) {
+      if (auto.type === alphaTab.model.AutomationType.Tempo && auto.value > 0) {
+        if (lastActiveTempo !== null && Math.abs(auto.value - lastActiveTempo) < 1e-4) {
+          auto.isVisible = false;
+        }
+        lastActiveTempo = auto.value;
+      }
+    }
 
     const isPickup = sourceMasterBar.isAnacrusis;
     const origNum = isPickup
@@ -155,6 +170,9 @@ export function unrollScore(
     });
   }
 
+  // 为展开后的所有 Bar / Voice / Beat / Note 重新分配全局唯一 ID，并清理跨越缺失小节的悬挂指针
+  reassignUniqueIdsAndCleanPointers(unrolledScore);
+
   // 强制显示每小节原谱编号并关闭多小节合休，保障横滚动谱小节与时间轴严格 1:1 对齐
   unrolledScore.stylesheet.barNumberDisplay = alphaTab.model.BarNumberDisplay.AllBars;
   unrolledScore.stylesheet.multiTrackMultiBarRest = false;
@@ -167,4 +185,87 @@ export function unrollScore(
     unrolledScore,
     sequence
   };
+}
+
+/**
+ * 重新分配唯一 Bar/Voice/Beat/Note ID（防止 alphaTab 内部按 id 建表时反复小节互相覆盖导致偏移），
+ * 同时清理指向当前展开序列外部的跨小节悬挂对象引用
+ */
+function reassignUniqueIdsAndCleanPointers(score: alphaTab.model.Score): void {
+  const includedBeats = new Set<alphaTab.model.Beat>();
+  const includedNotes = new Set<alphaTab.model.Note>();
+
+  for (const track of score.tracks) {
+    for (const staff of track.staves) {
+      for (const bar of staff.bars) {
+        for (const voice of bar.voices) {
+          for (const beat of voice.beats) {
+            includedBeats.add(beat);
+            for (const note of beat.notes) {
+              includedNotes.add(note);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  let nextBarId = 1;
+  let nextVoiceId = 1;
+  let nextBeatId = 1;
+  let nextNoteId = 1;
+
+  for (const track of score.tracks) {
+    for (const staff of track.staves) {
+      for (const bar of staff.bars) {
+        bar.id = nextBarId++;
+        for (const voice of bar.voices) {
+          voice.id = nextVoiceId++;
+          for (const beat of voice.beats) {
+            beat.id = nextBeatId++;
+            if (beat.effectSlurOrigin && !includedBeats.has(beat.effectSlurOrigin)) {
+              beat.effectSlurOrigin = null;
+            }
+            if (beat.effectSlurDestination && !includedBeats.has(beat.effectSlurDestination)) {
+              beat.effectSlurDestination = null;
+            }
+
+            for (const note of beat.notes) {
+              note.id = nextNoteId++;
+              if (note.tieDestination && !includedNotes.has(note.tieDestination)) {
+                note.tieDestination = null;
+              }
+              if (note.tieOrigin && !includedNotes.has(note.tieOrigin)) {
+                note.tieOrigin = null;
+              }
+              if (note.hammerPullDestination && !includedNotes.has(note.hammerPullDestination)) {
+                note.hammerPullDestination = null;
+              }
+              if (note.hammerPullOrigin && !includedNotes.has(note.hammerPullOrigin)) {
+                note.hammerPullOrigin = null;
+              }
+              if (note.slurDestination && !includedNotes.has(note.slurDestination)) {
+                note.slurDestination = null;
+              }
+              if (note.slurOrigin && !includedNotes.has(note.slurOrigin)) {
+                note.slurOrigin = null;
+              }
+              if (note.slideTarget && !includedNotes.has(note.slideTarget)) {
+                note.slideTarget = null;
+              }
+              if (note.slideOrigin && !includedNotes.has(note.slideOrigin)) {
+                note.slideOrigin = null;
+              }
+              if (note.effectSlurOrigin && !includedNotes.has(note.effectSlurOrigin)) {
+                note.effectSlurOrigin = null;
+              }
+              if (note.effectSlurDestination && !includedNotes.has(note.effectSlurDestination)) {
+                note.effectSlurDestination = null;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 }
