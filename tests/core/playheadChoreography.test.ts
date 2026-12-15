@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   clampAnchorRatio,
-  computePlayheadViewport
+  computePlayheadViewport,
+  computeScoreVerticalBandLayout
 } from '@core/spatial/playheadChoreography';
 
 describe('computePlayheadViewport 三段式滚谱游标状态机', () => {
@@ -76,5 +77,31 @@ describe('computePlayheadViewport 三段式滚谱游标状态机', () => {
     expect(postRoll.phase).toBe('postRoll');
     expect(postRoll.scrollX).toBe(4000);
     expect(postRoll.cursorX).toBe(920);
+  });
+
+  it('computeScoreVerticalBandLayout 在单轨矮谱下紧凑包裹谱面，多轨高谱下等比缩放覆盖全轨', () => {
+    // 1. 单轨矮谱：无需缩小时不产生多余遮挡，仅贴合谱面有效纵高与上下小边距
+    const singleTrack = computeScoreVerticalBandLayout({
+      rawScoreHeight: 228,
+      bandTopUnscaled: 40,
+      bandBottomUnscaled: 188,
+      viewportHeight: 780
+    });
+    expect(singleTrack.fitScale).toBe(1);
+    expect(singleTrack.stripHeight).toBe(164);
+    expect(singleTrack.stripTop).toBeGreaterThan(0);
+    expect(singleTrack.stripBottom).toBeLessThan(780);
+
+    // 2. 多轨高谱（如 6 轨总谱）：自动等比缩小并保障完整包裹所有轨道不裁切
+    const multiTrack = computeScoreVerticalBandLayout({
+      rawScoreHeight: 1480,
+      bandTopUnscaled: 40,
+      bandBottomUnscaled: 1440,
+      viewportHeight: 780
+    });
+    expect(multiTrack.fitScale).toBeLessThan(1);
+    expect(multiTrack.stripTop).toBeGreaterThanOrEqual(0);
+    expect(multiTrack.stripBottom).toBeLessThanOrEqual(780);
+    expect(multiTrack.stripHeight).toBeGreaterThan(700);
   });
 });

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import * as alphaTab from '@coderline/alphatab';
-import { computePlayheadViewport } from '@core/spatial/playheadChoreography';
+import {
+  computePlayheadViewport,
+  computeScoreVerticalBandLayout
+} from '@core/spatial/playheadChoreography';
 import { buildSpatialMap, type SpatialMap } from '@core/spatial/spatialMap';
 import { useProjectStore } from '@renderer/store/projectStore';
 
@@ -26,11 +29,13 @@ export function HorizontalScoreViewport() {
   const stageRef = useRef<HTMLDivElement>(null);
   const scoreHostRef = useRef<HTMLDivElement>(null);
   const scrollTransformRef = useRef<HTMLDivElement>(null);
+  const backdropStripRef = useRef<HTMLDivElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const apiRef = useRef<alphaTab.AlphaTabApi | null>(null);
   const spatialMapRef = useRef<SpatialMap | null>(null);
   const trackBadgesRef = useRef<TrackBadgeLayout[]>([]);
   const scoreHeightRef = useRef<number>(0);
+  const scoreBandRef = useRef<{ top: number; bottom: number } | null>(null);
 
   const [viewportSize, setViewportSize] = useState({ width: 1000, height: 480 });
   const viewportSizeRef = useRef({ width: 1000, height: 480 });
@@ -94,9 +99,19 @@ export function HorizontalScoreViewport() {
 
     const beat = store.tempoEngine.timeSecToBeat(timeSec);
     const rawHeight = scoreHeightRef.current || transformEl.offsetHeight || height;
-    // 多轨总谱（例如 6 轨五线+六线）高度超出预览视口时，按比例等比缩放避免上下轨道被裁切
-    const fitScale = rawHeight > height - 16 ? Math.max(0.25, (height - 16) / rawHeight) : 1;
-    const verticalOffset = Math.max(0, (height - rawHeight * fitScale) / 2);
+    const band = scoreBandRef.current;
+    const { fitScale, verticalOffset, stripTop, stripBottom, stripHeight } =
+      computeScoreVerticalBandLayout({
+        rawScoreHeight: rawHeight,
+        bandTopUnscaled: band?.top ?? 0,
+        bandBottomUnscaled: band?.bottom ?? rawHeight,
+        viewportHeight: height
+      });
+
+    if (backdropStripRef.current) {
+      backdropStripRef.current.style.top = `${stripTop}px`;
+      backdropStripRef.current.style.height = `${stripHeight}px`;
+    }
 
     const scoreX = spatial.beatToX(beat) * fitScale;
     const viewport = computePlayheadViewport({
@@ -113,38 +128,40 @@ export function HorizontalScoreViewport() {
     // 使用 GPU 合成层进行纵向居中、等比缩放与水平亚像素平移
     transformEl.style.transform = `translate3d(${-viewport.scrollX}px, ${verticalOffset}px, 0) scale(${fitScale})`;
 
-    // 1. 当前小节高亮底色框（按 fitScale 同步缩放，保持与谱面小节线像素级对齐）
+    // 1. 当前小节高亮底色框（上下边界与曲谱纵向包络及横条严丝合缝对齐）
     if (store.snapshot.visual.showMeasureHighlight) {
       const highlight = spatial.getMeasureHighlight(beat);
       if (highlight) {
         ctx.fillStyle = store.snapshot.visual.highlightColor;
         ctx.fillRect(
           highlight.x * fitScale - viewport.scrollX,
-          verticalOffset + highlight.y * fitScale,
+          stripTop,
           highlight.width * fitScale,
-          highlight.height * fitScale
+          stripHeight
         );
       }
     }
 
-    // 2. 垂直播放游标线与顶部三角指示器
+    // 2. 垂直播放游标线与顶部三角指示器（锚定在曲谱带上下边界，避免单轨横条外刺出）
     const cursorX = viewport.cursorX;
+    const cursorTop = Math.max(4, stripTop);
+    const cursorBottom = Math.min(height - 4, Math.max(cursorTop + 8, stripBottom));
     ctx.strokeStyle = store.snapshot.visual.cursorColor;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(cursorX, 8);
-    ctx.lineTo(cursorX, height - 8);
+    ctx.moveTo(cursorX, cursorTop);
+    ctx.lineTo(cursorX, cursorBottom);
     ctx.stroke();
 
     ctx.fillStyle = store.snapshot.visual.cursorColor;
     ctx.beginPath();
-    ctx.moveTo(cursorX - 6, 4);
-    ctx.lineTo(cursorX + 6, 4);
-    ctx.lineTo(cursorX, 13);
+    ctx.moveTo(cursorX - 6, cursorTop - 4);
+    ctx.lineTo(cursorX + 6, cursorTop - 4);
+    ctx.lineTo(cursorX, cursorTop + 5);
     ctx.closePath();
     ctx.fill();
 
-    // 3. 最左侧常驻轨道名角标
+    // 3. 最左侧常驻轨道名角标（限制在横条垂直包络范围内）
     if (store.snapshot.visual.showPinnedTrackBadges && trackBadgesRef.current.length > 0) {
       ctx.font = '600 11px "Microsoft YaHei UI", "Segoe UI", sans-serif';
       ctx.textBaseline = 'middle';
@@ -153,10 +170,13 @@ export function HorizontalScoreViewport() {
         const pillW = textWidth + 14;
         const pillH = 20;
         const x = 10;
-        const y = Math.min(
-          height - pillH - 6,
-          Math.max(6, verticalOffset + badge.yCenter * fitScale - pillH / 2)
-        );
+        const badgeMinY = Math.max(6, stripTop + 2);
+        const badgeMaxY = Math.min(height - pillH - 6, stripBottom - pillH - 2);
+        const desiredY = verticalOffset + badge.yCenter * fitScale - pillH / 2;
+        const y =
+          badgeMaxY >= badgeMinY
+            ? Math.min(badgeMaxY, Math.max(badgeMinY, desiredY))
+            : Math.max(2, stripTop + (stripHeight - pillH) / 2);
 
         ctx.fillStyle = 'rgba(17, 19, 24, 0.78)';
         ctx.beginPath();
@@ -211,11 +231,21 @@ export function HorizontalScoreViewport() {
         state.snapshot.visual.scrollMappingMode
       );
 
-      const maxSysBottom = api.boundsLookup.staffSystems.reduce(
-        (maxH, sys) => Math.max(maxH, sys.visualBounds.y + sys.visualBounds.h),
-        0
-      );
+      let minSysTop = Number.POSITIVE_INFINITY;
+      let maxSysBottom = 0;
+      for (const sys of api.boundsLookup.staffSystems) {
+        minSysTop = Math.min(minSysTop, sys.realBounds.y, sys.visualBounds.y);
+        maxSysBottom = Math.max(
+          maxSysBottom,
+          sys.realBounds.y + sys.realBounds.h,
+          sys.visualBounds.y + sys.visualBounds.h
+        );
+      }
       scoreHeightRef.current = Math.max(maxSysBottom, hostEl.offsetHeight);
+      scoreBandRef.current =
+        Number.isFinite(minSysTop) && maxSysBottom > minSysTop
+          ? { top: minSysTop, bottom: maxSysBottom }
+          : null;
 
       // 按真实 track.index 聚合所有谱表纵向包围盒（兼容大谱表键盘等双谱表乐器）
       const firstSys = api.boundsLookup.staffSystems[0];
@@ -255,6 +285,7 @@ export function HorizontalScoreViewport() {
       api.destroy();
       apiRef.current = null;
       spatialMapRef.current = null;
+      scoreBandRef.current = null;
     };
   }, [drawFrameAtTime]);
 
@@ -319,6 +350,11 @@ export function HorizontalScoreViewport() {
     );
     drawFrameAtTime(useProjectStore.getState().currentTimeSec);
   }, [scoreBundle, measures, visual.scrollMappingMode, drawFrameAtTime]);
+
+  // 切换全屏/透明横条模式或横条底色时（即使处于播放态）立即重算同步横条纵高
+  useEffect(() => {
+    drawFrameAtTime(useProjectStore.getState().currentTimeSec);
+  }, [visual.videoMode, visual.backdropCardColor, visual.overlayBackdropOpacity, drawFrameAtTime]);
 
   // 暂停、拖动进度条或窗口尺寸变化时立即重绘对应时间帧
   useEffect(() => {
@@ -424,9 +460,10 @@ export function HorizontalScoreViewport() {
       onDragLeave={() => setIsDragOver(false)}
       onDrop={(e) => void handleDrop(e)}
     >
-      {/* 透明横条模式下的半透明衬底卡片预览 */}
+      {/* 透明横条模式下的自适应通栏直角衬底 */}
       {scoreBundle && isOverlayMode && (
         <div
+          ref={backdropStripRef}
           className="overlay-backdrop-card"
           style={{
             backgroundColor: hexToRgba(visual.backdropCardColor, visual.overlayBackdropOpacity)

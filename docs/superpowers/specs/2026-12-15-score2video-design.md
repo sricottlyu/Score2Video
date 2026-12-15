@@ -167,7 +167,7 @@ flowchart LR
    - **画面顶部视觉节拍器**（当开启预备拍或曲中节拍器且勾选“画面显示”时渲染）：根据当前小节拍号动态生成对应数量的节拍指示灯（如 `4/4` 为 4 颗、`3/4` 为 3 颗），第 1 拍强拍采用醒目主色放大高亮脉冲，其余弱拍采用次色高亮。
 4. **全屏模式与透明叠加横条模式**：
    - **全屏模式**：默认 `1920x1080`（可选 `2560x1440`、`3840x2160` 或自定义宽高），非透明纯色背景（默认浅色纸面风，支持切换暗色主题或自定义背景色），谱面在纵向自动居中排布并支持整体缩放调节。
-   - **叠加横条模式**：支持输出紧凑横条画幅（如 `1920x360` 等自定义横条尺寸）或 `16:9` 全画幅透明底底部定位模式；画布空白处保持 `Alpha = 0` 纯透明，谱条区域配备**衬底卡片不透明度滑块（`0% ~ 100%`，默认 `70%`）**及**谱线/品格数字/音符颜色选择器（含白底黑字、黑底白字预设）**。
+   - **叠加横条模式**：支持输出紧凑横条画幅（如 `1920x360` 等自定义横条尺寸）或 `16:9` 全画幅透明底底部定位模式；画布空白处保持 `Alpha = 0` 纯透明，谱条衬底采用**左右直达画幅边缘、四角直角无圆角**的通栏形态，纵向高度**随当前勾选轨道与谱表的实际包围盒高度动态自适应贴合**，并配备**衬底不透明度滑块（`0% ~ 100%`，默认 `70%`）**及**谱线/品格数字/音符颜色选择器（含白底黑字、黑底白字预设）**。
 
 ### 5.5 音频引擎、混音与离线视频导出管道
 1. **双源音频与变速合成**：
@@ -365,7 +365,7 @@ flowchart LR
    - **Top-of-Frame Visual Metronome** (rendered during Count-in and/or In-Song when visual mode is active): Dynamically renders beat indicators matching the active measure's time signature numerator, pulsing Beat 1 with primary accent emphasis and secondary beats with subtle highlights.
 4. **Full-Screen vs. Transparent Overlay Strip Modes**:
    - **Full-Screen Mode**: Defaults to `1920x1080` (`2560x1440`, `3840x2160`, or custom dimensions available) with solid customizable background (light paper default, dark theme, or custom color) and vertical centering/zoom controls.
-   - **Transparent Overlay Strip Mode**: Supports compact strip dimensions (e.g., `1920x360` or custom) or bottom-aligned `16:9` transparent frame; keeps surrounding canvas at `Alpha = 0` while offering a **backdrop card opacity slider (`0%–100%`, default `70%`)** and **custom color pickers for staff lines, fret numbers, and notes (with light/dark presets)**.
+   - **Transparent Overlay Strip Mode**: Supports compact strip dimensions (e.g., `1920x360` or custom) or bottom-aligned `16:9` transparent frame; keeps surrounding canvas at `Alpha = 0` while rendering a **sharp-cornered, full-width edge-to-edge backdrop strip whose vertical height dynamically matches the active rendered tracks and staves**, paired with a **backdrop opacity slider (`0%–100%`, default `70%`)** and **custom color pickers for staff lines, fret numbers, and notes (with light/dark presets)**.
 
 ### 5.5 Audio Synthesis, Mixing, and Offline Video Encoding Pipeline
 1. **Dual Audio Sources & Tempo-Remapped Synthesis**:

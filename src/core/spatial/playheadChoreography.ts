@@ -117,3 +117,56 @@ export function computePlayheadViewport(
     phase: 'landing'
   };
 }
+
+export interface ScoreVerticalBandInput {
+  rawScoreHeight: number;
+  bandTopUnscaled: number;
+  bandBottomUnscaled: number;
+  viewportHeight: number;
+  bandPaddingUnscaled?: number;
+}
+
+export interface ScoreVerticalBandLayout {
+  fitScale: number;
+  verticalOffset: number;
+  stripTop: number;
+  stripBottom: number;
+  stripHeight: number;
+}
+
+/**
+ * 根据 alphaTab 谱系真实纵向包围盒与视口高度，计算等比缩放系数及横条、游标与高亮框的精确上下边界
+ */
+export function computeScoreVerticalBandLayout(
+  input: ScoreVerticalBandInput
+): ScoreVerticalBandLayout {
+  const safeViewportH = Math.max(1, input.viewportHeight);
+  const safeRawH = Math.max(1, input.rawScoreHeight);
+  const pad = input.bandPaddingUnscaled ?? 8;
+
+  const availableH = Math.max(1, safeViewportH - 16);
+  const fitScale = safeRawH > availableH ? Math.max(0.2, availableH / safeRawH) : 1;
+  const verticalOffset = Math.max(0, (safeViewportH - safeRawH * fitScale) / 2);
+
+  const hasValidBand =
+    Number.isFinite(input.bandTopUnscaled) &&
+    Number.isFinite(input.bandBottomUnscaled) &&
+    input.bandBottomUnscaled > input.bandTopUnscaled;
+
+  const unscaledTop = hasValidBand ? Math.max(0, input.bandTopUnscaled - pad) : 0;
+  const unscaledBottom = hasValidBand
+    ? Math.min(safeRawH, input.bandBottomUnscaled + pad)
+    : safeRawH;
+
+  const stripTop = Math.max(0, verticalOffset + unscaledTop * fitScale);
+  const stripBottom = Math.min(safeViewportH, verticalOffset + unscaledBottom * fitScale);
+  const stripHeight = Math.max(0, stripBottom - stripTop);
+
+  return {
+    fitScale,
+    verticalOffset,
+    stripTop,
+    stripBottom,
+    stripHeight
+  };
+}

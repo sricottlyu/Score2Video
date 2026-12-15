@@ -292,7 +292,7 @@ export function InspectorPanel() {
         {visual.videoMode === 'overlayStrip' && (
           <label className="slider-field">
             <div className="slider-header">
-              <span>横条衬底卡片不透明度</span>
+              <span>横条衬底不透明度</span>
               <strong>{Math.round(visual.overlayBackdropOpacity * 100)}%</strong>
             </div>
             <input

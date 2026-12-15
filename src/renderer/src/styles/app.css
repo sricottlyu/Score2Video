@@ -117,14 +117,12 @@ body,
 
 .overlay-backdrop-card {
   position: absolute;
-  left: 16px;
-  right: 16px;
-  top: 50%;
-  transform: translateY(-50%);
-  height: min(74%, 440px);
-  border-radius: 12px;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 0;
+  z-index: 0;
   pointer-events: none;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.22);
 }
 
 /* alphaTab 渲染前会读取宿主容器 offsetWidth，若为 0 会直接跳过渲染，因此宿主必须有确定非零宽度；
