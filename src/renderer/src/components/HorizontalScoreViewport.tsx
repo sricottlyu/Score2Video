@@ -5,6 +5,7 @@ import {
   computeScoreVerticalBandLayout
 } from '@core/spatial/playheadChoreography';
 import { buildSpatialMap, type SpatialMap } from '@core/spatial/spatialMap';
+import { stopExternalAudio } from '@renderer/audio/externalAudioPlayer';
 import { useProjectStore } from '@renderer/store/projectStore';
 
 interface TrackBadgeLayout {
@@ -52,6 +53,7 @@ export function HorizontalScoreViewport() {
   const currentTimeSec = useProjectStore((s) => s.currentTimeSec);
   const tempoEngine = useProjectStore((s) => s.tempoEngine);
   const loadScoreBytes = useProjectStore((s) => s.loadScoreBytes);
+  const importExternalAudioBytes = useProjectStore((s) => s.importExternalAudioBytes);
   const loadDemoScore = useProjectStore((s) => s.loadDemoScore);
 
   // 监听预览舞台尺寸变化
@@ -387,10 +389,19 @@ export function HorizontalScoreViewport() {
 
       const store = useProjectStore.getState();
       const nextTime = store.currentTimeSec + dt;
-      if (nextTime >= store.renderEndSec) {
-        store.setCurrentTimeSec(store.renderEndSec);
-        store.togglePlay();
-        drawFrameAtTime(store.renderEndSec);
+      const stopTarget =
+        store.auditionEndSec !== null
+          ? Math.min(store.renderEndSec, store.auditionEndSec)
+          : store.renderEndSec;
+
+      if (nextTime >= stopTarget) {
+        stopExternalAudio();
+        useProjectStore.setState({
+          currentTimeSec: stopTarget,
+          isPlaying: false,
+          auditionEndSec: null
+        });
+        drawFrameAtTime(stopTarget);
         return;
       }
 
@@ -440,8 +451,16 @@ export function HorizontalScoreViewport() {
     setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    const filePath = window.score2videoApi?.getPathForFile(file) || null;
     const buffer = await file.arrayBuffer();
-    loadScoreBytes(new Uint8Array(buffer), file.name);
+    const bytes = new Uint8Array(buffer);
+
+    if (['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'].includes(ext)) {
+      void importExternalAudioBytes(bytes, file.name, filePath);
+      return;
+    }
+    loadScoreBytes(bytes, file.name, filePath);
   };
 
   const isOverlayMode = visual.videoMode === 'overlayStrip';

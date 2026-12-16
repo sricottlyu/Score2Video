@@ -1,27 +1,51 @@
-import { FileMusic, Layers, Palette, RotateCcw, RotateCw, Sliders, Sparkles } from 'lucide-react';
+import {
+  AudioLines,
+  FileMusic,
+  FolderOpen,
+  Layers,
+  Palette,
+  RotateCcw,
+  RotateCw,
+  Save,
+  Sliders,
+  Sparkles,
+  Trash2,
+  X
+} from 'lucide-react';
 import { type StaffDisplayMode } from '@core/score/scoreLoader';
 import { useProjectStore } from '@renderer/store/projectStore';
 
 /**
- * 右侧控制与外观设置面板：管理曲谱导入、轨道与谱表模式、初始速度/拍号及双模式视觉参数
+ * 右侧控制与外观设置面板：管理曲谱与工程存取、渐进式外部音频对轨、轨道与谱表模式、初始速度/拍号及双模式视觉参数
  */
 export function InspectorPanel() {
   const scoreBundle = useProjectStore((s) => s.scoreBundle);
   const fileName = useProjectStore((s) => s.fileName);
   const loadError = useProjectStore((s) => s.loadError);
+  const statusNotice = useProjectStore((s) => s.statusNotice);
   const initialBpmDetected = useProjectStore((s) => s.initialBpmDetected);
   const snapshot = useProjectStore((s) => s.snapshot);
+  const isDecodingAudio = useProjectStore((s) => s.isDecodingAudio);
   const canUndo = useProjectStore((s) => s.canUndo);
   const canRedo = useProjectStore((s) => s.canRedo);
 
+  const clearNotice = useProjectStore((s) => s.clearNotice);
   const loadScoreBytes = useProjectStore((s) => s.loadScoreBytes);
   const loadDemoScore = useProjectStore((s) => s.loadDemoScore);
+  const saveProjectToDisk = useProjectStore((s) => s.saveProjectToDisk);
+  const openProjectFromDisk = useProjectStore((s) => s.openProjectFromDisk);
   const toggleTrackVisibility = useProjectStore((s) => s.toggleTrackVisibility);
   const setTrackStaffMode = useProjectStore((s) => s.setTrackStaffMode);
   const setInitialBpm = useProjectStore((s) => s.setInitialBpm);
   const setOpeningTimeSignature = useProjectStore((s) => s.setOpeningTimeSignature);
   const setCountInEnabled = useProjectStore((s) => s.setCountInEnabled);
   const setCountInBars = useProjectStore((s) => s.setCountInBars);
+  const importExternalAudioBytes = useProjectStore((s) => s.importExternalAudioBytes);
+  const setExternalAudioEnabled = useProjectStore((s) => s.setExternalAudioEnabled);
+  const removeExternalAudio = useProjectStore((s) => s.removeExternalAudio);
+  const setExternalAudioOffsetSec = useProjectStore((s) => s.setExternalAudioOffsetSec);
+  const setKeepPreZeroAudio = useProjectStore((s) => s.setKeepPreZeroAudio);
+  const setExternalAudioTrim = useProjectStore((s) => s.setExternalAudioTrim);
   const updateVisual = useProjectStore((s) => s.updateVisual);
   const applyThemePreset = useProjectStore((s) => s.applyThemePreset);
   const undo = useProjectStore((s) => s.undo);
@@ -31,7 +55,7 @@ export function InspectorPanel() {
     if (window.score2videoApi) {
       const payload = await window.score2videoApi.openScoreDialog();
       if (payload) {
-        loadScoreBytes(payload.bytes, payload.fileName);
+        loadScoreBytes(payload.bytes, payload.fileName, payload.filePath);
       }
       return;
     }
@@ -44,12 +68,34 @@ export function InspectorPanel() {
       const file = input.files?.[0];
       if (!file) return;
       const buf = await file.arrayBuffer();
-      loadScoreBytes(new Uint8Array(buf), file.name);
+      loadScoreBytes(new Uint8Array(buf), file.name, null);
     };
     input.click();
   };
 
-  const { visual } = snapshot;
+  const handleOpenAudio = async () => {
+    if (!scoreBundle) return;
+    if (window.score2videoApi) {
+      const payload = await window.score2videoApi.openAudioDialog();
+      if (payload) {
+        await importExternalAudioBytes(payload.bytes, payload.fileName, payload.filePath);
+      }
+      return;
+    }
+
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.wav,.mp3,.flac,.ogg,.aac,.m4a';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const buf = await file.arrayBuffer();
+      await importExternalAudioBytes(new Uint8Array(buf), file.name, null);
+    };
+    input.click();
+  };
+
+  const { visual, externalAudio } = snapshot;
 
   return (
     <aside className="inspector-panel">
@@ -90,6 +136,26 @@ export function InspectorPanel() {
           </button>
         </div>
 
+        <div className="btn-row">
+          <button
+            type="button"
+            className="btn-secondary flex-1"
+            onClick={() => void openProjectFromDisk()}
+            title="打开已保存的 .s2v 工程存档"
+          >
+            <FolderOpen size={13} /> 打开工程
+          </button>
+          <button
+            type="button"
+            className="btn-secondary flex-1"
+            disabled={!scoreBundle}
+            onClick={() => void saveProjectToDisk()}
+            title="保存为 .s2v 工程文件 (Ctrl+S)"
+          >
+            <Save size={13} /> 保存工程
+          </button>
+        </div>
+
         {fileName && (
           <div className="file-meta-card">
             <div className="file-name">{fileName}</div>
@@ -100,8 +166,144 @@ export function InspectorPanel() {
           </div>
         )}
 
+        {statusNotice && (
+          <div className="alert-banner alert-info">
+            <span>{statusNotice}</span>
+            <button type="button" className="alert-close-btn" onClick={clearNotice}>
+              <X size={12} />
+            </button>
+          </div>
+        )}
         {loadError && <div className="alert-banner alert-error">{loadError}</div>}
       </section>
+
+      {/* 外部参考音频对轨与负时间裁剪（严格按前置条件渐进呈现） */}
+      {scoreBundle && (
+        <section className="panel-section">
+          <div className="panel-section-header">
+            <span className="section-title">
+              <AudioLines size={15} /> 外部音频对轨
+            </span>
+          </div>
+
+          {!externalAudio ? (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={isDecodingAudio}
+                onClick={() => void handleOpenAudio()}
+              >
+                {isDecodingAudio ? '正在解析音频波形...' : '导入外部音频 (WAV / MP3 / FLAC...)'}
+              </button>
+              <div className="panel-hint-text">
+                导入伴奏或乐队实录后，将在时间轴展开波形，并解锁 1ms 起始偏移与负时间裁剪功能。
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="file-meta-card">
+                <div className="audio-card-head">
+                  <div className="file-name">{externalAudio.fileName}</div>
+                  <div className="audio-card-actions">
+                    <button
+                      type="button"
+                      className="btn-link-sm"
+                      disabled={isDecodingAudio}
+                      onClick={() => void handleOpenAudio()}
+                    >
+                      替换
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-link-sm is-danger"
+                      onClick={removeExternalAudio}
+                      title="移除外部音频"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                </div>
+                <div className="file-sub">
+                  时长 {externalAudio.durationSec.toFixed(3)}s · {externalAudio.sampleRate} Hz
+                </div>
+              </div>
+
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={externalAudio.enabled}
+                  onChange={(e) => setExternalAudioEnabled(e.target.checked)}
+                />
+                <span>启用外部音频轨道</span>
+              </label>
+
+              {externalAudio.enabled && (
+                <>
+                  <div className="field-grid-2">
+                    <label className="field-label">
+                      <span>起始偏移 (秒)</span>
+                      <input
+                        type="number"
+                        step={0.001}
+                        value={Number(externalAudio.offsetSec.toFixed(3))}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) setExternalAudioOffsetSec(v, true);
+                        }}
+                      />
+                    </label>
+                    <label className="field-label">
+                      <span>结束裁剪线 (秒)</span>
+                      <input
+                        type="number"
+                        step={0.001}
+                        value={Number(externalAudio.clipEndSec.toFixed(3))}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) {
+                            setExternalAudioTrim(externalAudio.clipStartSec, v, true);
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={externalAudio.keepPreZeroAudio}
+                      onChange={(e) => setKeepPreZeroAudio(e.target.checked)}
+                    />
+                    <span>保留 0 秒前音频</span>
+                  </label>
+
+                  {externalAudio.keepPreZeroAudio ? (
+                    <label className="field-label">
+                      <span>起始裁剪线 (秒)</span>
+                      <input
+                        type="number"
+                        step={0.001}
+                        value={Number(externalAudio.clipStartSec.toFixed(3))}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) {
+                            setExternalAudioTrim(v, externalAudio.clipEndSec, true);
+                          }
+                        }}
+                      />
+                    </label>
+                  ) : (
+                    <div className="panel-hint-text">
+                      当前自动丢弃 0.000s 之前的冗余音频，绝不混入开头预备拍。
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </section>
+      )}
 
       {/* 速度与拍号基础参数 */}
       {scoreBundle && (

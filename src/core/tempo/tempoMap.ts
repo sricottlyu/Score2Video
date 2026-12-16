@@ -330,11 +330,12 @@ export class TempoMapEngine {
     }
 
     this.recomputeMeasureStarts();
+    this.unlockAnchorsAfterBeat(this.getBarStartBeat(fromMeasureIndex));
     this.rebuildLookupTable();
   }
 
   /**
-   * 更新首个 BPM 关键帧（或插入初始速度）
+   * 更新首个 BPM 关键帧（或插入初始速度），并顺延解锁下游时间锚点
    */
   public setInitialBpm(bpm: number): void {
     const safeBpm = clampBpm(bpm);
@@ -349,7 +350,78 @@ export class TempoMapEngine {
     } else {
       this.keyframes[0].bpm = safeBpm;
     }
+    this.unlockAnchorsAfterBeat(0);
     this.rebuildLookupTable();
+  }
+
+  /**
+   * 在指定拍位插入或就地更新速度关键帧，并解锁该拍点下游时间锚点使其按新速度自然顺延
+   */
+  public upsertTempoKeyframe(params: {
+    beat: number;
+    bpm: number;
+    modeToNext?: TempoSegmentMode;
+    bezierToNext?: BezierControlPoints;
+  }): string {
+    const clampedBeat = Math.min(this.totalBeats, Math.max(0, Number.isFinite(params.beat) ? params.beat : 0));
+    const safeBpm = clampBpm(params.bpm);
+    const existing = this.keyframes.find((k) => Math.abs(k.beat - clampedBeat) < 1e-4);
+
+    if (existing) {
+      existing.bpm = safeBpm;
+      if (params.modeToNext !== undefined) {
+        existing.modeToNext = params.modeToNext;
+        existing.bezierToNext = getPresetOrCustomBezier(params.modeToNext, params.bezierToNext);
+      } else if (params.bezierToNext !== undefined) {
+        existing.bezierToNext = clampBezierControlPoints(params.bezierToNext);
+      }
+      this.unlockAnchorsAfterBeat(existing.beat);
+      this.rebuildLookupTable();
+      return existing.id;
+    }
+
+    let suffix = 0;
+    const baseId = `kf-${Math.round(clampedBeat * 1000)}`;
+    let nextId = baseId;
+    while (this.keyframes.some((k) => k.id === nextId)) {
+      suffix += 1;
+      nextId = `${baseId}-${suffix}`;
+    }
+
+    const modeToNext = params.modeToNext ?? 'step';
+    this.keyframes.push({
+      id: nextId,
+      beat: clampedBeat,
+      bpm: safeBpm,
+      modeToNext,
+      bezierToNext: getPresetOrCustomBezier(modeToNext, params.bezierToNext)
+    });
+    this.keyframes.sort((a, b) => a.beat - b.beat);
+    this.unlockAnchorsAfterBeat(clampedBeat);
+    this.rebuildLookupTable();
+    return nextId;
+  }
+
+  /**
+   * 删除指定中途速度关键帧（起始根节点 beat === 0 或仅剩一个节点时禁止删除）
+   */
+  public deleteTempoKeyframe(keyframeId: string): boolean {
+    if (this.keyframes.length <= 1) return false;
+    const target = this.keyframes.find((k) => k.id === keyframeId);
+    if (!target || target.beat <= 1e-4) return false;
+
+    this.keyframes = this.keyframes.filter((k) => k.id !== keyframeId);
+    this.unlockAnchorsAfterBeat(target.beat);
+    this.rebuildLookupTable();
+    return true;
+  }
+
+  /**
+   * 以 1ms 精度设置外部音频相对 0.000s 的偏移时间
+   */
+  public setAudioOffsetSec(offsetSec: number): void {
+    if (!Number.isFinite(offsetSec)) return;
+    this.audioOffsetSec = Math.round(offsetSec * 1000) / 1000;
   }
 
   /**
@@ -509,6 +581,10 @@ export class TempoMapEngine {
     const startBeat = this.measures[leadInMeasureIdx]?.startBeat ?? 0;
     const endBeat = Math.min(this.totalBeats, segmentEndBeat + 1);
     return { startBeat, endBeat };
+  }
+
+  private unlockAnchorsAfterBeat(beat: number): void {
+    this.anchors = this.anchors.filter((a) => this.getBarStartBeat(a.measureIndex) <= beat + 1e-6);
   }
 
   private recomputeMeasureStarts(): void {

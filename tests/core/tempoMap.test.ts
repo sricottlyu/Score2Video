@@ -172,4 +172,39 @@ describe('TempoMapEngine 速度映射与时间锚点求解', () => {
     expect(audition.startBeat).toBe(4); // 自动往前带 1 小节助跑（第 2 小节起点 beat=4）
     expect(audition.endBeat).toBe(17); // 播完变速段后延 1 拍
   });
+
+  it('增删改中途 BPM 关键帧自动顺延并解锁下游锁定锚点，且禁止删除起始节点', () => {
+    const measures = createStandardMeasures(5); // 20 拍
+    const engine = new TempoMapEngine({
+      measures,
+      keyframes: [
+        { id: 'kf-0', beat: 0, bpm: 120, modeToNext: 'step', bezierToNext: BEZIER_PRESETS.linear }
+      ],
+      anchors: [
+        { measureIndex: 1, targetTimeSec: 2.0 },
+        { measureIndex: 4, targetTimeSec: 8.0 }
+      ]
+    });
+
+    // 在第 3 小节起点（beat=8）插入 60 BPM 关键帧 -> 下游第 5 小节锁定锚点（measureIndex=4）应自动解锁，上游保留
+    const newId = engine.upsertTempoKeyframe({ beat: 8, bpm: 60, modeToNext: 'linear' });
+    expect(engine.getKeyframes()).toHaveLength(2);
+    expect(engine.getAnchors().map((a) => a.measureIndex)).toEqual([1]);
+    expect(engine.beatToTimeSec(16)).toBeCloseTo(4 + 8, 5); // 前 8 拍 4s + 第 8..16 拍按 60 BPM 耗时 8s
+
+    // 原位更新同一拍点不产生重复节点
+    const sameId = engine.upsertTempoKeyframe({ beat: 8, bpm: 240 });
+    expect(sameId).toBe(newId);
+    expect(engine.getKeyframes()).toHaveLength(2);
+    expect(engine.bpmAtBeat(8)).toBe(240);
+
+    // 起始根节点不允许删除，中途节点可正常删除
+    expect(engine.deleteTempoKeyframe('kf-0')).toBe(false);
+    expect(engine.deleteTempoKeyframe(newId)).toBe(true);
+    expect(engine.getKeyframes()).toHaveLength(1);
+    expect(engine.beatToTimeSec(16)).toBeCloseTo(8.0, 5);
+
+    engine.setAudioOffsetSec(-1.2346);
+    expect(engine.getAudioOffsetSec()).toBe(-1.235);
+  });
 });
