@@ -4,6 +4,7 @@ import { CommandHistory } from '@core/history/commandHistory';
 import {
   S2V_PROJECT_FORMAT,
   S2V_PROJECT_VERSION,
+  clampAudioGainDb,
   parseS2vProject,
   serializeS2vProject,
   type EditableProjectSnapshot,
@@ -38,7 +39,8 @@ import {
 import {
   decodeAudioFileBytes,
   startSyncedExternalAudio,
-  stopExternalAudio
+  stopExternalAudio,
+  updatePlayingExternalAudioGain
 } from '@renderer/audio/externalAudioPlayer';
 import { DEMO_ROCK_SCORE_TEX } from '@renderer/sample/demoRockScore';
 
@@ -171,6 +173,7 @@ export interface ProjectStoreState {
   isPlaying: boolean;
   currentTimeSec: number;
   auditionEndSec: number | null;
+  videoPreviewSnapToken: number;
   activeTool: TimelineToolMode;
   snapEnabled: boolean;
   selectedKeyframeId: string | null;
@@ -197,7 +200,7 @@ export interface ProjectStoreState {
   applyThemePreset: (preset: Exclude<ThemePreset, 'custom'>) => void;
 
   setCurrentTimeSec: (timeSec: number) => void;
-  seekToTimeSec: (timeSec: number) => void;
+  seekToTimeSec: (timeSec: number, options?: { fromScoreViewport?: boolean }) => void;
   togglePlay: () => void;
   stopAndReset: () => void;
   setActiveTool: (tool: TimelineToolMode) => void;
@@ -228,10 +231,16 @@ export interface ProjectStoreState {
   unlockBarlineAnchor: (measureIndex: number) => void;
   startSegmentAudition: (keyframeId: string) => void;
 
-  importExternalAudioBytes: (bytes: Uint8Array, fileName: string, filePath?: string | null) => Promise<void>;
+  importExternalAudioBytes: (
+    bytes: Uint8Array,
+    fileName: string,
+    filePath?: string | null,
+    initialOffsetSec?: number
+  ) => Promise<void>;
   setExternalAudioEnabled: (enabled: boolean) => void;
   removeExternalAudio: () => void;
   setExternalAudioOffsetSec: (nextOffsetSec: number, commit?: boolean) => void;
+  setExternalAudioGainDb: (gainDb: number, commit?: boolean) => void;
   setKeepPreZeroAudio: (keep: boolean) => void;
   setExternalAudioTrim: (clipStartSec: number, clipEndSec: number, commit?: boolean) => void;
 
@@ -279,6 +288,7 @@ function syncAudioDuringPlaybackIfNeeded(state: ProjectStoreState): void {
       audioBuffer: state.externalAudioBuffer,
       currentTimeSec: state.currentTimeSec,
       offsetSec: state.snapshot.externalAudio.offsetSec,
+      gainDb: state.snapshot.externalAudio.gainDb,
       effectiveWindow: state.effectiveAudioWindow,
       stopAtTimeSec: state.auditionEndSec
     });
@@ -340,6 +350,7 @@ function initializeFromBundle(
     isPlaying: false,
     currentTimeSec: bounds.renderStartSec,
     auditionEndSec: null,
+    videoPreviewSnapToken: 0,
     activeTool: 'pointer',
     selectedKeyframeId: null,
     timelineViewStartSec: Math.min(bounds.renderStartSec - 0.4, -0.5),
@@ -374,6 +385,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     isPlaying: false,
     currentTimeSec: 0,
     auditionEndSec: null,
+    videoPreviewSnapToken: 0,
     activeTool: 'pointer',
     snapEnabled: true,
     selectedKeyframeId: null,
@@ -557,11 +569,13 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       set({ currentTimeSec: clamped });
     },
 
-    seekToTimeSec: (timeSec) => {
+    seekToTimeSec: (timeSec, options) => {
       const state = get();
       const clamped = Math.min(state.renderEndSec, Math.max(state.renderStartSec, timeSec));
+      const fromScoreViewport = options?.fromScoreViewport === true;
       set({
         currentTimeSec: clamped,
+        ...(fromScoreViewport ? {} : { videoPreviewSnapToken: state.videoPreviewSnapToken + 1 }),
         ...(state.auditionEndSec !== null && !state.isPlaying ? { auditionEndSec: null } : {})
       });
       syncAudioDuringPlaybackIfNeeded(get());
@@ -581,13 +595,19 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         state.currentTimeSec >= state.renderEndSec - 0.02
           ? state.renderStartSec
           : state.currentTimeSec;
-      set({ currentTimeSec: startAt, isPlaying: true, auditionEndSec: null });
+      set({
+        currentTimeSec: startAt,
+        isPlaying: true,
+        auditionEndSec: null,
+        videoPreviewSnapToken: state.videoPreviewSnapToken + 1
+      });
 
       if (state.snapshot.externalAudio?.enabled && state.externalAudioBuffer) {
         startSyncedExternalAudio({
           audioBuffer: state.externalAudioBuffer,
           currentTimeSec: startAt,
           offsetSec: state.snapshot.externalAudio.offsetSec,
+          gainDb: state.snapshot.externalAudio.gainDb,
           effectiveWindow: state.effectiveAudioWindow
         });
       }
@@ -599,6 +619,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       set({
         isPlaying: false,
         auditionEndSec: null,
+        videoPreviewSnapToken: state.videoPreviewSnapToken + 1,
         currentTimeSec: state.renderStartSec
       });
     },
@@ -647,13 +668,15 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const state = get();
       if (!state.scoreBundle || state.snapshot.initialBpm === null) return null;
 
-      const engine = buildEngineFromSnapshot(state.snapshot);
+      // 连续拖拽时统一基于拖拽前纯净基线快照重算，避免逐帧累积误差
+      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
+      const engine = buildEngineFromSnapshot(baseSnap);
       const id = engine.upsertTempoKeyframe({ beat, bpm, modeToNext, bezierToNext });
       const updated = engine.exportSnapshot();
-      const firstKfBpm = updated.keyframes[0]?.bpm ?? state.snapshot.initialBpm;
+      const firstKfBpm = updated.keyframes[0]?.bpm ?? baseSnap.initialBpm;
 
       const nextSnap: EditableProjectSnapshot = {
-        ...state.snapshot,
+        ...baseSnap,
         initialBpm: firstKfBpm,
         keyframes: updated.keyframes,
         anchors: updated.anchors
@@ -691,15 +714,16 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     updateKeyframeTransition: (keyframeId, modeToNext, bezierToNext, commit = true) => {
       const state = get();
       if (!state.scoreBundle || state.snapshot.initialBpm === null) return;
-      const target = state.snapshot.keyframes.find((k) => k.id === keyframeId);
+      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
+      const target = baseSnap.keyframes.find((k) => k.id === keyframeId);
       if (!target) return;
 
-      const engine = buildEngineFromSnapshot(state.snapshot);
+      const engine = buildEngineFromSnapshot(baseSnap);
       engine.updateBezierInSpan(keyframeId, modeToNext, bezierToNext ?? target.bezierToNext);
       const updated = engine.exportSnapshot();
       const nextSnap: EditableProjectSnapshot = {
-        ...state.snapshot,
-        initialBpm: updated.keyframes[0]?.bpm ?? state.snapshot.initialBpm,
+        ...baseSnap,
+        initialBpm: updated.keyframes[0]?.bpm ?? baseSnap.initialBpm,
         keyframes: updated.keyframes,
         anchors: updated.anchors
       };
@@ -737,12 +761,14 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const state = get();
       if (!state.scoreBundle || state.snapshot.initialBpm === null) return;
 
-      const engine = buildEngineFromSnapshot(state.snapshot);
+      // 基于拖拽起始纯净快照计算，彻底避免连续 mousemove 产生自激震荡与音频坐标累减飞出
+      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
+      const engine = buildEngineFromSnapshot(baseSnap);
       const prevOffset = engine.getAudioOffsetSec();
       engine.applyBarlineAnchorDrag(measureIndex, roundToMs(targetTimeSec));
       const updated = engine.exportSnapshot();
 
-      let nextAudio = state.snapshot.externalAudio;
+      let nextAudio = baseSnap.externalAudio;
       if (measureIndex === 0 && nextAudio) {
         const delta = roundToMs(updated.audioOffsetSec - prevOffset);
         nextAudio = {
@@ -754,8 +780,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       }
 
       const nextSnap: EditableProjectSnapshot = {
-        ...state.snapshot,
-        initialBpm: updated.keyframes[0]?.bpm ?? state.snapshot.initialBpm,
+        ...baseSnap,
+        initialBpm: updated.keyframes[0]?.bpm ?? baseSnap.initialBpm,
         keyframes: updated.keyframes,
         anchors: updated.anchors,
         externalAudio: nextAudio
@@ -794,7 +820,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       set({
         currentTimeSec: startSec,
         isPlaying: true,
-        auditionEndSec: endSec
+        auditionEndSec: endSec,
+        videoPreviewSnapToken: state.videoPreviewSnapToken + 1
       });
 
       if (state.snapshot.externalAudio?.enabled && state.externalAudioBuffer) {
@@ -802,13 +829,14 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           audioBuffer: state.externalAudioBuffer,
           currentTimeSec: startSec,
           offsetSec: state.snapshot.externalAudio.offsetSec,
+          gainDb: state.snapshot.externalAudio.gainDb,
           effectiveWindow: state.effectiveAudioWindow,
           stopAtTimeSec: endSec
         });
       }
     },
 
-    importExternalAudioBytes: async (bytes, fileName, filePath = null) => {
+    importExternalAudioBytes: async (bytes, fileName, filePath = null, initialOffsetSec = 0) => {
       const state = get();
       if (!state.scoreBundle) return;
 
@@ -818,6 +846,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       try {
         const decoded = await decodeAudioFileBytes(bytes);
         const durationSec = roundToMs(decoded.peaks.durationSec);
+        const safeOffset = roundToMs(Number.isFinite(initialOffsetSec) ? initialOffsetSec : 0);
         const current = get();
         const nextAudio: ExternalAudioSnapshot = {
           filePath,
@@ -825,10 +854,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           durationSec,
           sampleRate: decoded.peaks.sampleRate,
           enabled: true,
-          offsetSec: 0,
+          offsetSec: safeOffset,
+          gainDb: 0,
           keepPreZeroAudio: false,
-          clipStartSec: 0,
-          clipEndSec: durationSec
+          clipStartSec: safeOffset,
+          clipEndSec: roundToMs(safeOffset + durationSec)
         };
 
         const nextSnap: EditableProjectSnapshot = {
@@ -843,7 +873,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           isDecodingAudio: false,
           isPlaying: false,
           auditionEndSec: null,
-          statusNotice: `已导入外部音频：${fileName}`
+          statusNotice: `已导入外部音频：${fileName}（起始位置 ${safeOffset >= 0 ? '+' : ''}${safeOffset.toFixed(3)}s）`
         });
       } catch (err) {
         set({
@@ -892,7 +922,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     setExternalAudioOffsetSec: (nextOffsetSec, commit = true) => {
       const state = get();
-      const prev = state.snapshot.externalAudio;
+      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
+      const prev = baseSnap.externalAudio;
       if (!prev || !Number.isFinite(nextOffsetSec)) return;
 
       const roundedOffset = roundToMs(nextOffsetSec);
@@ -905,13 +936,33 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       };
 
       const nextSnap: EditableProjectSnapshot = {
-        ...state.snapshot,
+        ...baseSnap,
         externalAudio: nextAudio
       };
       const applied = applyNewSnapshot(nextSnap, commit);
       const clampedTime = Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, state.currentTimeSec));
       set({ ...applied, currentTimeSec: clampedTime });
       syncAudioDuringPlaybackIfNeeded(get());
+    },
+
+    setExternalAudioGainDb: (gainDb, commit = true) => {
+      const state = get();
+      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
+      const prev = baseSnap.externalAudio;
+      if (!prev) return;
+
+      const safeGainDb = clampAudioGainDb(gainDb);
+      const nextSnap: EditableProjectSnapshot = {
+        ...baseSnap,
+        externalAudio: {
+          ...prev,
+          gainDb: safeGainDb
+        }
+      };
+      set(applyNewSnapshot(nextSnap, commit));
+      if (state.isPlaying) {
+        updatePlayingExternalAudioGain(safeGainDb);
+      }
     },
 
     setKeepPreZeroAudio: (keep) => {
@@ -940,7 +991,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     setExternalAudioTrim: (clipStartSec, clipEndSec, commit = true) => {
       const state = get();
-      const prev = state.snapshot.externalAudio;
+      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
+      const prev = baseSnap.externalAudio;
       if (!prev) return;
 
       const naturalStart = prev.offsetSec;
@@ -958,7 +1010,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       }
 
       const nextSnap: EditableProjectSnapshot = {
-        ...state.snapshot,
+        ...baseSnap,
         externalAudio: {
           ...prev,
           clipStartSec: roundToMs(safeStart),

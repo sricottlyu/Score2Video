@@ -207,4 +207,37 @@ describe('TempoMapEngine 速度映射与时间锚点求解', () => {
     engine.setAudioOffsetSec(-1.2346);
     expect(engine.getAudioOffsetSec()).toBe(-1.235);
   });
+
+  it('含连续线性与贝塞尔渐变段的曲谱在双锚点间连续 40 步往返拖拽小节线不发生瞬移或 500/10 BPM 抖动震荡', () => {
+    const measures = createStandardMeasures(6); // 24 拍
+    const engine = new TempoMapEngine({
+      measures,
+      keyframes: [
+        { id: 'kf-0', beat: 0, bpm: 120, modeToNext: 'linear', bezierToNext: BEZIER_PRESETS.linear },
+        { id: 'kf-1', beat: 12, bpm: 180, modeToNext: 'customBezier', bezierToNext: { x1: 0.3, y1: 0.1, x2: 0.7, y2: 0.9 } },
+        { id: 'kf-2', beat: 20, bpm: 100, modeToNext: 'step', bezierToNext: BEZIER_PRESETS.linear }
+      ]
+    });
+
+    // 先把第 6 小节线（index=5, beat=20）锁定在 8.5s 作为下游锚点
+    engine.applyBarlineAnchorDrag(5, 8.5);
+    const anchoredTimeAtBar5 = engine.beatToTimeSec(20);
+    expect(anchoredTimeAtBar5).toBeCloseTo(8.5, 4);
+
+    // 接着在第 4 小节线（index=3, beat=12，恰好落在 linear 与 customBezier 交界处）连续左右来回拉扯 40 次
+    for (let step = 0; step < 40; step++) {
+      const target = 4.6 + Math.sin(step * 0.35) * 0.65;
+      engine.applyBarlineAnchorDrag(3, target);
+
+      const landed = engine.beatToTimeSec(12);
+      const downstream = engine.beatToTimeSec(20);
+      expect(Math.abs(landed - target)).toBeLessThan(1e-4);
+      expect(Math.abs(downstream - anchoredTimeAtBar5)).toBeLessThan(1e-4);
+
+      for (const kf of engine.getKeyframes()) {
+        expect(kf.bpm).toBeGreaterThan(20);
+        expect(kf.bpm).toBeLessThan(450);
+      }
+    }
+  });
 });

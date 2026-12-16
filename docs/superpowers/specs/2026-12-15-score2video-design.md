@@ -161,6 +161,7 @@ flowchart LR
      2. **起步阶段（$X(s) \le x_{\text{anchor}}$）**：谱面保持静止 $\text{scrollX} = 0$，游标向右移动 $x_{\text{cursor}} = X(s)$。
      3. **巡航阶段（$x_{\text{anchor}} < X(s) < L - (W - x_{\text{anchor}})$）**：游标水平锁定在 $x_{\text{cursor}} = x_{\text{anchor}}$，谱面向左亚像素平滑平移 $\text{scrollX} = X(s) - x_{\text{anchor}}$。
      4. **收尾阶段（$X(s) \ge L - (W - x_{\text{anchor}})$）**：谱面右边缘抵达画布右边缘后停止平移 $\text{scrollX} = L - W$，游标解除锁定继续向右移动 $x_{\text{cursor}} = X(s) - (L - W)$ 直至全曲结束。
+   - **自由翻谱浏览与游标定位（交互扩展）**：编辑期间用户可直接在曲谱视口通过滚轮、拖拽或底部迷你定位条左右自由翻看曲谱并单击任意位置将游标与当前时间精准定位至对应拍点，同时保持当前浏览谱面不跳走；仅当当前浏览画面偏离该时间戳对应的视频预览画面时，才显示「回到视频预览画面」按钮以一键归位（而在下方时间轴操作或启动播放时自动维持视频预览跟踪）。
 3. **视觉叠加层**：
    - **播放游标线**与**当前小节高亮底色框**（高亮框可选开关，颜色与透明度可调）。
    - **最左侧常驻轨道名角标**（可选开关）：开启后在每条轨道左边缘悬浮半透明乐器名缩写标签，巡航滚谱至曲中时依然能一眼区分多把吉他或键盘分轨。
@@ -173,7 +174,7 @@ flowchart LR
 1. **双源音频与变速合成**：
    - `alphaTab` 默认生成的 `MIDI` 仅基于原谱静态速度；因此当用户编辑了速度映射表（含贝塞尔连续变速或小节线锚点校准）后，系统根据统一速度映射表重新计算所有音符事件与推弦/滑音控制器事件的精确采样点时间戳，驱动 `SoundFont`（`.sf2` / `.sf3`）合成引擎离线渲染出与修改后速度 `100%` 同步的多轨合成音频流，并应用分轨音量、静音、独奏设置。
    - 节拍器音频采样（区分强拍清脆高音与弱拍低音）按速度映射表每一拍精确采样位置叠加混入。
-   - 外部导入音频经解码重采样至统一采样率（`48000 Hz`）后，按毫秒偏移量 $\Delta t_{\text{audio}}$（允许为负值以将曲目首拍对齐至 $0.000\text{s}$）与合成音轨、节拍器音轨进行高精度浮点混音并做防削波限幅保护，生成主音轨。
+   - 外部导入音频经解码重采样至统一采样率（`48000 Hz`）后，支持直接拖入时间轴并实时预览落点吸附位置，支持在 `[-24 dB, +12 dB]` 范围调节音量增益并实时反映于波形包络与回放中，再按毫秒偏移量 $\Delta t_{\text{audio}}$（允许为负值以将曲目首拍对齐至 $0.000\text{s}$）与合成音轨、节拍器音轨进行高精度浮点混音并做防削波限幅保护，生成主音轨。
    - **负时间音频过滤、首尾裁剪线与导出时间边界（构建者工程决策）**：
      - 设预备拍起始时刻为 $t_{\text{preStart}} = -T_{\text{pre}}$（若关闭预备拍则为 $0.000\text{s}$）。外部音频轨道始终提供**结束裁剪线** $t_{\text{clipEnd}}$（默认位于音频结尾 $\Delta t_{\text{audio}} + D_{\text{audio}}$，限制在 $(t_{\text{clipStart}}, \Delta t_{\text{audio}} + D_{\text{audio}}]$ 之间），其后的音频波形置灰并丢弃。
      - 提供独立于预备拍开关之外的**“保留 0 秒前音频”**手动开关（默认**关闭**）：
@@ -359,6 +360,7 @@ flowchart LR
      2. **Launch Phase ($X(s) \le x_{\text{anchor}}$)**: $\text{scrollX} = 0$; playhead advances rightward $x_{\text{cursor}} = X(s)$.
      3. **Cruise Phase ($x_{\text{anchor}} < X(s) < L - (W - x_{\text{anchor}})$)**: Playhead locks at $x_{\text{cursor}} = x_{\text{anchor}}$; score translates smoothly right-to-left by $\text{scrollX} = X(s) - x_{\text{anchor}}$ with sub-pixel anti-aliasing.
      4. **Landing Phase ($X(s) \ge L - (W - x_{\text{anchor}})$)**: Score stops at right boundary $\text{scrollX} = L - W$; playhead unlocks and advances rightward $x_{\text{cursor}} = X(s) - (L - W)$ to the final beat.
+   - **Free Score Browsing & Click-to-Seek**: While paused during editing, users can freely scroll, drag, or scrub along the score viewport and click any notation position to jump the playhead cursor directly via pixel-to-beat lookup without snapping the viewport away; whenever the view diverges from the active timestamp's framed video preview, a "Return to Video Preview" button appears for one-click re-centering (while timeline scrubbing and playback always follow standard video framing).
 3. **Visual Overlays**:
    - **Playhead vertical cursor** and **toggleable current-measure highlight box**.
    - **Optional pinned left-edge track badges**: Semi-transparent instrument labels pinned at the left margin of each staff system so multi-track scores remain identifiable mid-song.
@@ -371,7 +373,7 @@ flowchart LR
 1. **Dual Audio Sources & Tempo-Remapped Synthesis**:
    - Rather than relying on static `MIDI` timing from the raw score file, Score2Video remaps all note and pitch-bend/articulation events through the edited `Tempo Map` to sample-accurate timestamps, rendering multi-track audio offline via the `SoundFont` (`.sf2` / `.sf3`) synthesizer while honoring per-track Volume, Mute, and Solo states.
    - Metronome click samples (distinct accented `Tick` and unaccented `Tock`) are mixed at exact beat sample indices.
-   - User-imported external audio is decoded and resampled to `48000 Hz`, aligned by $\Delta t_{\text{audio}}$ (`1ms` resolution, allowing negative values so Beat 1 aligns with $t_{\text{music}} = 0.000\text{s}$), and summed with synthesized tracks and metronome clicks in 32-bit float with peak limiting.
+   - User-imported external audio supports dropping directly onto the timeline with live snapped start-position preview and adjustable volume gain across `[-24 dB, +12 dB]` (reflected in real-time playback and waveform scaling), is decoded and resampled to `48000 Hz`, aligned by $\Delta t_{\text{audio}}$ (`1ms` resolution, allowing negative values so Beat 1 aligns with $t_{\text{music}} = 0.000\text{s}$), and summed with synthesized tracks and metronome clicks in 32-bit float with peak limiting.
    - **Pre-0s Audio Filtering, Trim Lines & Export Time Bounds (Builder Call)**:
      - Let the Count-in start timestamp be $t_{\text{preStart}} = -T_{\text{pre}}$ (or `0.000s` when Count-in is disabled). The external audio track always provides a draggable/editable **End Trim Line** $t_{\text{clipEnd}}$ (defaulting to audio end $\Delta t_{\text{audio}} + D_{\text{audio}}$, clamped to $(t_{\text{clipStart}}, \Delta t_{\text{audio}} + D_{\text{audio}}]$); audio after $t_{\text{clipEnd}}$ is grayed out and discarded.
      - An explicit **"Keep Pre-0s Audio"** toggle (default: **off**) operates independently of Count-in:

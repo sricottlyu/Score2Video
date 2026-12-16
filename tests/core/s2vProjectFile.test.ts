@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   S2V_PROJECT_FORMAT,
   S2V_PROJECT_VERSION,
+  clampAudioGainDb,
+  dbToLinearGain,
   parseS2vProject,
   serializeS2vProject,
   type S2vProjectDocument
@@ -50,6 +52,7 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
             id: 'kf-0',
             beat: 0,
             bpm: 138,
+            endBpm: 155,
             modeToNext: 'customBezier',
             bezierToNext: { x1: 0.25, y1: 0.1, x2: 0.75, y2: 0.9 }
           },
@@ -71,6 +74,7 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
           sampleRate: 48000,
           enabled: true,
           offsetSec: -1.25,
+          gainDb: -3.5,
           keepPreZeroAudio: true,
           clipStartSec: -0.8,
           clipEndSec: 118.2
@@ -100,8 +104,13 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
     expect(restored.snapshot.anchors).toEqual([{ measureIndex: 1, targetTimeSec: 1.739 }]);
     expect(restored.snapshot.externalAudio?.keepPreZeroAudio).toBe(true);
     expect(restored.snapshot.externalAudio?.clipStartSec).toBe(-0.8);
+    expect(restored.snapshot.externalAudio?.gainDb).toBe(-3.5);
     expect(restored.snapshot.visual.videoMode).toBe('overlayStrip');
     expect(restored.snapshot.keyframes[0].modeToNext).toBe('customBezier');
+    expect(restored.snapshot.keyframes[0].endBpm).toBe(155);
+    expect(clampAudioGainDb(30)).toBe(12);
+    expect(clampAudioGainDb(-40)).toBe(-24);
+    expect(dbToLinearGain(0)).toBeCloseTo(1, 6);
   });
 
   it('遇到非 Score2Video 文件或损坏 JSON 时抛出清晰错误信息', () => {

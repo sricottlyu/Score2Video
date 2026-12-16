@@ -45,6 +45,8 @@ export interface TempoKeyframe {
   id: string;
   beat: number;
   bpm: number;
+  // 连续过渡段的独立右端点目标 BPM（未设置时取相邻下一关键帧的 bpm，避免双锚点区间耦合）
+  endBpm?: number;
   modeToNext: TempoSegmentMode;
   bezierToNext: BezierControlPoints;
 }
@@ -123,6 +125,7 @@ export class TempoMapEngine {
       .map((kf) => ({
         ...kf,
         bpm: clampBpm(kf.bpm),
+        ...(kf.endBpm !== undefined ? { endBpm: clampBpm(kf.endBpm) } : {}),
         bezierToNext: clampBezierControlPoints(kf.bezierToNext)
       }))
       .sort((a, b) => a.beat - b.beat);
@@ -144,7 +147,11 @@ export class TempoMapEngine {
   }
 
   public getKeyframes(): TempoKeyframe[] {
-    return this.keyframes.map((kf) => ({ ...kf, bezierToNext: { ...kf.bezierToNext } }));
+    return this.keyframes.map((kf) => ({
+      ...kf,
+      ...(kf.endBpm !== undefined ? { endBpm: kf.endBpm } : {}),
+      bezierToNext: { ...kf.bezierToNext }
+    }));
   }
 
   public getAnchors(): BarlineTimeAnchor[] {
@@ -218,7 +225,8 @@ export class TempoMapEngine {
     const u = (beat - left.beat) / (right.beat - left.beat);
     const cp = getPresetOrCustomBezier(left.modeToNext, left.bezierToNext);
     const easing = evaluateCubicBezierEasing(u, cp);
-    return clampBpm(left.bpm + (right.bpm - left.bpm) * easing);
+    const targetEndBpm = left.endBpm ?? right.bpm;
+    return clampBpm(left.bpm + (targetEndBpm - left.bpm) * easing);
   }
 
   /**
@@ -368,14 +376,29 @@ export class TempoMapEngine {
     const existing = this.keyframes.find((k) => Math.abs(k.beat - clampedBeat) < 1e-4);
 
     if (existing) {
+      const existingIdx = this.keyframes.indexOf(existing);
       existing.bpm = safeBpm;
       if (params.modeToNext !== undefined) {
         existing.modeToNext = params.modeToNext;
         existing.bezierToNext = getPresetOrCustomBezier(params.modeToNext, params.bezierToNext);
+        if (params.modeToNext === 'step') {
+          existing.endBpm = undefined;
+        }
       } else if (params.bezierToNext !== undefined) {
         existing.bezierToNext = clampBezierControlPoints(params.bezierToNext);
       }
       this.unlockAnchorsAfterBeat(existing.beat);
+      // 若前序关键帧与本节点之间无锁定时间锚点，清除独立右端点使音乐关键帧自然衔接
+      const prevKf = existingIdx > 0 ? this.keyframes[existingIdx - 1] : null;
+      if (prevKf && prevKf.endBpm !== undefined) {
+        const hasAnchorBetween = this.anchors.some((a) => {
+          const ab = this.getBarStartBeat(a.measureIndex);
+          return ab > prevKf.beat + 1e-6 && ab <= existing.beat + 1e-6;
+        });
+        if (!hasAnchorBetween) {
+          prevKf.endBpm = undefined;
+        }
+      }
       this.rebuildLookupTable();
       return existing.id;
     }
@@ -442,7 +465,7 @@ export class TempoMapEngine {
 
     const prevMeasureIdx = prevAnchor ? prevAnchor.measureIndex : 0;
     const prevBeat = this.getBarStartBeat(prevMeasureIdx);
-    const prevTime = this.beatToTimeSec(prevBeat);
+    const prevTime = prevAnchor ? prevAnchor.targetTimeSec : 0;
 
     // 依据 BPM 安全上下限计算防越界允许区间
     const minLeftDur = (barBeat - prevBeat) * (60 / MAX_BPM);
@@ -452,7 +475,7 @@ export class TempoMapEngine {
 
     if (nextAnchor) {
       const nextBeat = this.getBarStartBeat(nextAnchor.measureIndex);
-      const nextTime = this.beatToTimeSec(nextBeat);
+      const nextTime = nextAnchor.targetTimeSec;
       const minRightDur = (nextBeat - barBeat) * (60 / MAX_BPM);
       const maxRightDur = (nextBeat - barBeat) * (60 / MIN_BPM);
       minAllowedTime = Math.max(minAllowedTime, nextTime - maxRightDur);
@@ -485,21 +508,30 @@ export class TempoMapEngine {
 
     if (nextAnchor) {
       const nextBeat = this.getBarStartBeat(nextAnchor.measureIndex);
-      const nextTime = this.beatToTimeSec(nextBeat);
+      const nextTime = nextAnchor.targetTimeSec;
       const newRightDur = nextTime - clampedTarget;
       this.fitSpanDuration(barBeat, nextBeat, newRightDur);
     }
 
-    // 记录或更新锁定时间锚点
+    // 先重建高精度积分查找表，再把实际积分落点写入时间锚点，杜绝基准时刻与查找表漂移
+    this.rebuildLookupTable();
+    const actualLandedTime = this.beatToTimeSec(barBeat);
+
     const existingIdx = this.anchors.findIndex((a) => a.measureIndex === measureIndex);
     if (existingIdx >= 0) {
-      this.anchors[existingIdx].targetTimeSec = clampedTarget;
+      this.anchors[existingIdx].targetTimeSec = actualLandedTime;
     } else {
-      this.anchors.push({ measureIndex, targetTimeSec: clampedTarget });
+      this.anchors.push({ measureIndex, targetTimeSec: actualLandedTime });
       this.anchors.sort((a, b) => a.measureIndex - b.measureIndex);
     }
-
-    this.rebuildLookupTable();
+    if (nextAnchor) {
+      const nextIdx = this.anchors.findIndex((a) => a.measureIndex === nextAnchor.measureIndex);
+      if (nextIdx >= 0) {
+        this.anchors[nextIdx].targetTimeSec = this.beatToTimeSec(
+          this.getBarStartBeat(nextAnchor.measureIndex)
+        );
+      }
+    }
   }
 
   /**
@@ -663,36 +695,65 @@ export class TempoMapEngine {
     const existing = this.keyframes.find((k) => Math.abs(k.beat - beat) < 1e-6);
     if (existing) return;
 
-    const currentBpm = this.bpmAtBeat(beat);
-    // 继承前一个关键帧之后段的过渡模式
+    const splitBpm = this.bpmAtBeat(beat);
     let prevKf: TempoKeyframe | null = null;
+    let nextKf: TempoKeyframe | null = null;
     for (const kf of this.keyframes) {
-      if (kf.beat < beat) prevKf = kf;
+      if (kf.beat < beat) {
+        prevKf = kf;
+      } else if (!nextKf && kf.beat > beat) {
+        nextKf = kf;
+      }
     }
 
-    this.keyframes.push({
-      id: `kf-split-${beat.toFixed(4)}`,
-      beat,
-      bpm: currentBpm,
-      modeToNext: prevKf ? prevKf.modeToNext : 'step',
-      bezierToNext: prevKf ? { ...prevKf.bezierToNext } : { ...BEZIER_PRESETS.linear }
-    });
+    if (prevKf && prevKf.modeToNext !== 'step') {
+      const origTargetBpm = prevKf.endBpm ?? (nextKf ? nextKf.bpm : prevKf.bpm);
+      prevKf.endBpm = splitBpm;
+      this.keyframes.push({
+        id: `kf-split-${beat.toFixed(4)}`,
+        beat,
+        bpm: splitBpm,
+        endBpm: origTargetBpm,
+        modeToNext: prevKf.modeToNext,
+        bezierToNext: { ...prevKf.bezierToNext }
+      });
+    } else {
+      this.keyframes.push({
+        id: `kf-split-${beat.toFixed(4)}`,
+        beat,
+        bpm: splitBpm,
+        modeToNext: 'step',
+        bezierToNext: { ...BEZIER_PRESETS.linear }
+      });
+    }
     this.keyframes.sort((a, b) => a.beat - b.beat);
   }
 
   /**
-   * 通过区间二分精准缩放 [startBeat, endBeat) 内关键帧 BPM，使该段积分时长严格等于 targetDur
-   * （兼容任意阶跃与三次贝塞尔变速曲线，误差控制在纳秒级）
+   * 通过区间二分精准缩放 [startBeat, endBeat) 内关键帧 BPM 与独立右端点 endBpm，
+   * 使该段积分时长严格等于 targetDur 且绝不反过来破坏相邻右区间的起点速度
    */
   private fitSpanDuration(startBeat: number, endBeat: number, targetDur: number): void {
     const targets = this.keyframes
-      .filter((kf) => kf.beat >= startBeat - 1e-6 && kf.beat < endBeat - 1e-6)
-      .map((kf) => ({ kf, baseBpm: kf.bpm }));
+      .map((kf, idx) => ({ kf, idx }))
+      .filter(({ kf }) => kf.beat >= startBeat - 1e-6 && kf.beat < endBeat - 1e-6)
+      .map(({ kf, idx }) => {
+        const rightKf = this.keyframes[idx + 1];
+        const baseEndBpm = kf.endBpm ?? (rightKf ? rightKf.bpm : kf.bpm);
+        return {
+          kf,
+          baseBpm: kf.bpm,
+          baseEndBpm
+        };
+      });
     if (targets.length === 0 || targetDur <= 0) return;
 
     const evalDur = (alpha: number): number => {
       for (const item of targets) {
         item.kf.bpm = clampBpm(item.baseBpm * alpha);
+        if (item.kf.modeToNext !== 'step') {
+          item.kf.endBpm = clampBpm(item.baseEndBpm * alpha);
+        }
       }
       return this.integrateSpanExact(startBeat, endBeat);
     };

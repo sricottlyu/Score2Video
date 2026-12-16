@@ -24,6 +24,7 @@ export interface SpatialMap {
   startScoreX: number;
   endScoreX: number;
   beatToX: (beat: number) => number;
+  xToBeat: (scoreX: number) => number;
   getMeasureHighlight: (beat: number) => MeasureHighlightRect | null;
 }
 
@@ -296,6 +297,31 @@ export function buildSpatialMap(
     return a.x + ratio * (b.x - a.x);
   };
 
+  const xToBeat = (scoreX: number): number => {
+    if (points.length === 0) return 0;
+    if (scoreX <= points[0].x) return points[0].beat;
+    const last = points[points.length - 1];
+    if (scoreX >= last.x) return last.beat;
+
+    let lo = 0;
+    let hi = points.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid].x <= scoreX) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+
+    const a = points[lo];
+    const b = points[lo + 1];
+    const dx = b.x - a.x;
+    if (dx <= 1e-6) return a.beat;
+    const ratio = (scoreX - a.x) / dx;
+    return a.beat + ratio * (b.beat - a.beat);
+  };
+
   const getMeasureHighlight = (beat: number): MeasureHighlightRect | null => {
     if (measureEntries.length === 0) return null;
     if (beat < 0) {
@@ -334,6 +360,7 @@ export function buildSpatialMap(
     startScoreX,
     endScoreX,
     beatToX,
+    xToBeat,
     getMeasureHighlight
   };
 }

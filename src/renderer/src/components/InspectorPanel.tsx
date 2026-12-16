@@ -44,8 +44,11 @@ export function InspectorPanel() {
   const setExternalAudioEnabled = useProjectStore((s) => s.setExternalAudioEnabled);
   const removeExternalAudio = useProjectStore((s) => s.removeExternalAudio);
   const setExternalAudioOffsetSec = useProjectStore((s) => s.setExternalAudioOffsetSec);
+  const setExternalAudioGainDb = useProjectStore((s) => s.setExternalAudioGainDb);
   const setKeepPreZeroAudio = useProjectStore((s) => s.setKeepPreZeroAudio);
   const setExternalAudioTrim = useProjectStore((s) => s.setExternalAudioTrim);
+  const beginInteractiveEdit = useProjectStore((s) => s.beginInteractiveEdit);
+  const commitInteractiveEdit = useProjectStore((s) => s.commitInteractiveEdit);
   const updateVisual = useProjectStore((s) => s.updateVisual);
   const applyThemePreset = useProjectStore((s) => s.applyThemePreset);
   const undo = useProjectStore((s) => s.undo);
@@ -269,6 +272,40 @@ export function InspectorPanel() {
                     </label>
                   </div>
 
+                  <div className="slider-field">
+                    <div className="slider-header">
+                      <span>音频音量增益</span>
+                      <span className="gain-readout-row">
+                        {Math.abs(externalAudio.gainDb) > 0.01 && (
+                          <button
+                            type="button"
+                            className="btn-link-sm"
+                            onClick={() => setExternalAudioGainDb(0, true)}
+                            title="恢复 0.0 dB 原音音量"
+                          >
+                            归零
+                          </button>
+                        )}
+                        <strong>
+                          {externalAudio.gainDb > 0 ? '+' : ''}
+                          {externalAudio.gainDb.toFixed(1)} dB
+                        </strong>
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-24}
+                      max={12}
+                      step={0.5}
+                      value={externalAudio.gainDb}
+                      onPointerDown={beginInteractiveEdit}
+                      onChange={(e) => setExternalAudioGainDb(Number(e.target.value), false)}
+                      onPointerUp={commitInteractiveEdit}
+                      onDoubleClick={() => setExternalAudioGainDb(0, true)}
+                      title="调节外置音频音量增益 (-24dB ~ +12dB)，双击可快速归零"
+                    />
+                  </div>
+
                   <label className="checkbox-label">
                     <input
                       type="checkbox"
@@ -329,7 +366,7 @@ export function InspectorPanel() {
                 max={500}
                 step={0.5}
                 placeholder="待填写"
-                value={snapshot.initialBpm ?? ''}
+                value={snapshot.initialBpm !== null ? Number(snapshot.initialBpm.toFixed(2)) : ''}
                 onChange={(e) => setInitialBpm(e.target.value)}
               />
             </label>

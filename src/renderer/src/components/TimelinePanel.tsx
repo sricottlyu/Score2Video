@@ -4,15 +4,15 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react';
 import { Play } from 'lucide-react';
 import { sampleWaveformColumns } from '@core/audio/waveformPeaks';
+import { dbToLinearGain } from '@core/project/s2vProjectFile';
 import {
   DEFAULT_PX_PER_SEC,
-  MAX_PX_PER_SEC,
-  MIN_PX_PER_SEC,
   buildVisibleTimelineGrid,
   clampTimelineZoom,
   roundToMs,
@@ -29,6 +29,7 @@ import { TimelineToolbar } from '@renderer/components/TimelineToolbar';
 import { useProjectStore } from '@renderer/store/projectStore';
 
 const RULER_HEIGHT = 38;
+const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'];
 
 interface CachedTimelineLayout {
   width: number;
@@ -49,8 +50,16 @@ interface CachedTimelineLayout {
 type ActiveDragState =
   | { kind: 'playhead' }
   | { kind: 'keyframeBpm'; keyframeId: string; beat: number; startY: number; startBpm: number }
-  | { kind: 'bezierHandle'; keyframeId: string; handle: 'p1' | 'p2'; startBeat: number; endBeat: number; startBpm: number; endBpm: number }
-  | { kind: 'barline'; measureIndex: number }
+  | {
+      kind: 'bezierHandle';
+      keyframeId: string;
+      handle: 'p1' | 'p2';
+      startBeat: number;
+      endBeat: number;
+      startBpm: number;
+      endBpm: number;
+    }
+  | { kind: 'barline'; measureIndex: number; grabOffsetSec: number }
   | { kind: 'audioMove'; anchorPointerTimeSec: number; initialOffsetSec: number }
   | { kind: 'audioTrimStart' }
   | { kind: 'audioTrimEnd' };
@@ -72,6 +81,30 @@ type ContextPopoverState =
       valueStr: string;
     };
 
+interface AudioDropPreviewState {
+  timeSec: number;
+  x: number;
+  snappedKind: SnapCandidateKind | null;
+}
+
+function safeCapturePointer(el: HTMLCanvasElement, pointerId: number): void {
+  try {
+    el.setPointerCapture(pointerId);
+  } catch {
+    // 忽略非实机指针或合成事件捕获异常
+  }
+}
+
+function safeReleasePointer(el: HTMLCanvasElement, pointerId: number): void {
+  try {
+    if (el.hasPointerCapture(pointerId)) {
+      el.releasePointerCapture(pointerId);
+    }
+  } catch {
+    // 忽略指针释放异常
+  }
+}
+
 function bpmToLaneY(bpm: number, minBpm: number, maxBpm: number, top: number, height: number): number {
   const pad = 14;
   const usable = Math.max(12, height - pad * 2);
@@ -89,7 +122,7 @@ function laneYToBpm(y: number, minBpm: number, maxBpm: number, top: number, heig
 
 /**
  * 底部非线性缩放多泳道时间轴工作台：
- * 集成音乐与秒级混合标尺、速度曲线与贝塞尔控制柄、条件显示的外置波形与裁剪线、以及 [V]/[W] 工具交互
+ * 采用离屏双缓冲底图缓存提速，支持直接拖入外部音频实时预览起始落点、音量包络同步缩放及 [V]/[W] 对轨交互
  */
 export function TimelinePanel() {
   const scoreBundle = useProjectStore((s) => s.scoreBundle);
@@ -99,7 +132,6 @@ export function TimelinePanel() {
   const renderEndSec = useProjectStore((s) => s.renderEndSec);
   const scoreEndTimeSec = useProjectStore((s) => s.scoreEndTimeSec);
   const effectiveAudioWindow = useProjectStore((s) => s.effectiveAudioWindow);
-  const currentTimeSec = useProjectStore((s) => s.currentTimeSec);
   const activeTool = useProjectStore((s) => s.activeTool);
   const snapEnabled = useProjectStore((s) => s.snapEnabled);
   const selectedKeyframeId = useProjectStore((s) => s.selectedKeyframeId);
@@ -107,6 +139,8 @@ export function TimelinePanel() {
   const timelinePxPerSec = useProjectStore((s) => s.timelinePxPerSec);
   const externalAudioPeaks = useProjectStore((s) => s.externalAudioPeaks);
 
+  const loadScoreBytes = useProjectStore((s) => s.loadScoreBytes);
+  const importExternalAudioBytes = useProjectStore((s) => s.importExternalAudioBytes);
   const seekToTimeSec = useProjectStore((s) => s.seekToTimeSec);
   const setTimelineViewport = useProjectStore((s) => s.setTimelineViewport);
   const setSelectedKeyframeId = useProjectStore((s) => s.setSelectedKeyframeId);
@@ -124,20 +158,33 @@ export function TimelinePanel() {
   const [canvasSize, setCanvasSize] = useState({ width: 960, height: 180 });
   const [hoverBarline, setHoverBarline] = useState<TimelineBarlineTick | null>(null);
   const [snapGuide, setSnapGuide] = useState<{ x: number; kind: SnapCandidateKind } | null>(null);
+  const [audioDropPreview, setAudioDropPreview] = useState<AudioDropPreviewState | null>(null);
   const [contextPopover, setContextPopover] = useState<ContextPopoverState | null>(null);
 
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const layoutRef = useRef<CachedTimelineLayout | null>(null);
   const dragRef = useRef<ActiveDragState | null>(null);
+
+  const hoverBarlineRef = useRef<TimelineBarlineTick | null>(null);
+  const snapGuideRef = useRef<{ x: number; kind: SnapCandidateKind } | null>(null);
+  const audioDropPreviewRef = useRef<AudioDropPreviewState | null>(null);
+
+  hoverBarlineRef.current = hoverBarline;
+  snapGuideRef.current = snapGuide;
+  audioDropPreviewRef.current = audioDropPreview;
 
   const { keyframes, externalAudio, initialBpm } = snapshot;
   const canEditTempo = Boolean(scoreBundle) && initialBpm !== null;
   const showAudioLane = Boolean(scoreBundle && externalAudio && externalAudio.enabled);
 
-  // 计算时间轴全工程有效总跨度（供滚动条与缩放边界使用）
   const timelineBounds = useMemo(() => {
-    const minT = Math.min(renderStartSec - 0.5, externalAudio ? externalAudio.offsetSec - 0.5 : -0.5, -0.5);
+    const minT = Math.min(
+      renderStartSec - 0.5,
+      externalAudio ? externalAudio.offsetSec - 0.5 : -0.5,
+      -0.5
+    );
     const maxT = Math.max(
       renderEndSec + 1,
       scoreEndTimeSec + 1,
@@ -146,7 +193,6 @@ export function TimelinePanel() {
     return { minT, maxT };
   }, [renderStartSec, renderEndSec, scoreEndTimeSec, externalAudio]);
 
-  // 监听 Canvas 容器尺寸变化
   useEffect(() => {
     const el = canvasWrapRef.current;
     if (!el) return;
@@ -161,7 +207,6 @@ export function TimelinePanel() {
     return () => observer.disconnect();
   }, [scoreBundle]);
 
-  // 以鼠标/视口中心缩放辅助函数
   const zoomAroundPixel = useCallback(
     (cursorX: number, nextPx: number) => {
       const res = zoomTimelineAroundX({
@@ -191,7 +236,6 @@ export function TimelinePanel() {
     setTimelineViewport(timelineBounds.minT, targetPx);
   }, [canvasSize.width, setTimelineViewport, timelineBounds.maxT, timelineBounds.minT]);
 
-  // 非 passive 滚轮事件：支持 Ctrl+滚轮 指针中心缩放、Shift+滚轮或垂直滚轮平滑横移
   useEffect(() => {
     const el = canvasWrapRef.current;
     if (!el || !scoreBundle) return;
@@ -208,7 +252,10 @@ export function TimelinePanel() {
 
       const deltaPx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       const deltaSec = deltaPx / Math.max(10, timelinePxPerSec);
-      const maxStart = Math.max(timelineBounds.minT, timelineBounds.maxT - canvasSize.width / timelinePxPerSec * 0.5);
+      const maxStart = Math.max(
+        timelineBounds.minT,
+        timelineBounds.maxT - (canvasSize.width / timelinePxPerSec) * 0.5
+      );
       const nextStart = Math.min(maxStart, Math.max(timelineBounds.minT, timelineViewStartSec + deltaSec));
       setTimelineViewport(nextStart, timelinePxPerSec);
     };
@@ -226,14 +273,12 @@ export function TimelinePanel() {
     zoomAroundPixel
   ]);
 
-  // 启用外部音频时自动预留波形泳道空间，避免波形被压缩
   useEffect(() => {
     if (!hasUserResized) {
       setTracksHeight(showAudioLane ? 226 : 168);
     }
   }, [hasUserResized, showAudioLane]);
 
-  // 顶部拖拽条调整多泳道画布高度（确保属性条展开时不挤压波形与曲线高度）
   const handleSplitterPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const startY = e.clientY;
@@ -251,20 +296,124 @@ export function TimelinePanel() {
     window.addEventListener('pointerup', onUp);
   };
 
-  // 绘制高清多泳道 Canvas 时间轴
-  useEffect(() => {
-    if (!scoreBundle) return;
+  // 轻量前景合成：直接贴上离线缓存底图，只重绘动态播放头、悬停小节高亮、磁吸线与拖入音频预览
+  const paintDynamicOverlay = useCallback((timeSec: number) => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const offscreen = offscreenCanvasRef.current;
+    const layout = layoutRef.current;
+    if (!canvas || !offscreen || !layout) return;
 
-    const { width, height } = canvasSize;
     const dpr = window.devicePixelRatio || 1;
+    const { width, height, viewStartSec, pxPerSec } = layout;
     if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
     }
 
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(offscreen, 0, 0);
+    ctx.scale(dpr, dpr);
+
+    // 1. [W] 对轨悬停高亮小节线
+    const hovered = hoverBarlineRef.current;
+    if (hovered && hovered.x >= -10 && hovered.x <= width + 10) {
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(hovered.x, 0);
+      ctx.lineTo(hovered.x, height);
+      ctx.stroke();
+    }
+
+    // 2. 拖拽时的磁吸辅助竖线
+    const guide = snapGuideRef.current;
+    if (guide && guide.x >= 0 && guide.x <= width) {
+      ctx.strokeStyle =
+        guide.kind === 'zero' ? '#60a5fa' : guide.kind === 'barline' ? '#fbbf24' : '#38bdf8';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(guide.x, 0);
+      ctx.lineTo(guide.x, height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 3. 文件拖入时间轴实时落点幽灵预览（松手前直观对齐拍点/小节线）
+    const dropPrev = audioDropPreviewRef.current;
+    if (dropPrev) {
+      const bandTop = layout.showAudioLane ? layout.audioTop + 2 : Math.max(RULER_HEIGHT + 4, height - 64);
+      const bandHeight = height - bandTop - 2;
+      const ghostW = Math.max(48, Math.min(width - dropPrev.x, Math.max(80, pxPerSec * 4)));
+
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.fillRect(dropPrev.x, bandTop, ghostW, bandHeight);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(dropPrev.x, 0);
+      ctx.lineTo(dropPrev.x, height);
+      ctx.stroke();
+
+      const tag = `松开导入音频至 ${dropPrev.timeSec >= 0 ? '+' : ''}${dropPrev.timeSec.toFixed(3)}s`;
+      ctx.font = '600 11px "Microsoft YaHei UI", "Segoe UI", sans-serif';
+      const pillW = ctx.measureText(tag).width + 16;
+      const pillX = Math.min(width - pillW - 8, Math.max(8, dropPrev.x + 6));
+      const pillY = bandTop + 6;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, 22, 5);
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillText(tag, pillX + 8, pillY + 15);
+    }
+
+    // 4. 播放头竖线与顶部三角游标
+    const playheadX = timeToTimelineX(timeSec, viewStartSec, pxPerSec);
+    if (playheadX >= -8 && playheadX <= width + 8) {
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(playheadX, 0);
+      ctx.lineTo(playheadX, height);
+      ctx.stroke();
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(playheadX - 6, 0);
+      ctx.lineTo(playheadX + 6, 0);
+      ctx.lineTo(playheadX, 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }, []);
+
+  // 绘制高耗时静态底图到内存离屏 Canvas（仅数据/视野/缩放/波形增益变化时重建）
+  useEffect(() => {
+    if (!scoreBundle) return;
+    if (!offscreenCanvasRef.current) {
+      offscreenCanvasRef.current = document.createElement('canvas');
+    }
+    const offscreen = offscreenCanvasRef.current;
+
+    const { width, height } = canvasSize;
+    const dpr = window.devicePixelRatio || 1;
+    if (offscreen.width !== Math.floor(width * dpr) || offscreen.height !== Math.floor(height * dpr)) {
+      offscreen.width = Math.floor(width * dpr);
+      offscreen.height = Math.floor(height * dpr);
+    }
+
+    const ctx = offscreen.getContext('2d');
     if (!ctx) return;
     ctx.save();
     ctx.scale(dpr, dpr);
@@ -281,7 +430,6 @@ export function TimelinePanel() {
     const audioTop = tempoTop + tempoHeight;
     const audioHeight = showAudioLane ? Math.max(72, height - audioTop) : 0;
 
-    // 根据曲目 BPM 动态确定曲线纵轴视野，保证变速落差清晰易读
     let minKfBpm = initialBpm ?? 120;
     let maxKfBpm = initialBpm ?? 120;
     for (const kf of keyframes) {
@@ -289,7 +437,10 @@ export function TimelinePanel() {
       if (kf.bpm > maxKfBpm) maxKfBpm = kf.bpm;
     }
     const minDisplayBpm = Math.max(10, Math.floor((minKfBpm - 25) / 10) * 10);
-    const maxDisplayBpm = Math.min(500, Math.max(minDisplayBpm + 40, Math.ceil((maxKfBpm + 30) / 10) * 10));
+    const maxDisplayBpm = Math.min(
+      500,
+      Math.max(minDisplayBpm + 40, Math.ceil((maxKfBpm + 30) / 10) * 10)
+    );
 
     const grid = buildVisibleTimelineGrid({
       engine: tempoEngine,
@@ -314,7 +465,7 @@ export function TimelinePanel() {
       showAudioLane
     };
 
-    // 1. 背景分区底色（负时间区间与各泳道分隔线）
+    // 1. 背景分区底色
     ctx.fillStyle = '#12151d';
     ctx.fillRect(0, 0, width, height);
 
@@ -327,7 +478,7 @@ export function TimelinePanel() {
     ctx.fillStyle = '#181c25';
     ctx.fillRect(0, 0, width, RULER_HEIGHT);
 
-    // 2. 纵贯全高的小节线与拍点微网格
+    // 2. 小节线与拍点微网格
     for (const bt of grid.beatTicks) {
       if (bt.x < 0 || bt.x > width) continue;
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
@@ -340,19 +491,15 @@ export function TimelinePanel() {
 
     for (const bar of grid.barlines) {
       if (bar.x < -10 || bar.x > width + 10) continue;
-      const isHovered = activeTool === 'barline' && hoverBarline?.measureIndex === bar.measureIndex;
-      ctx.strokeStyle = isHovered
-        ? '#fbbf24'
-        : bar.isLockedAnchor
-          ? 'rgba(245, 158, 11, 0.58)'
-          : 'rgba(148, 163, 184, 0.22)';
-      ctx.lineWidth = isHovered ? 2 : 1;
+      ctx.strokeStyle = bar.isLockedAnchor
+        ? 'rgba(245, 158, 11, 0.58)'
+        : 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(bar.x, 0);
       ctx.lineTo(bar.x, height);
       ctx.stroke();
 
-      // 标尺第二行绘制拍号角标与小节号（与顶部秒刻度上下分层，彻底避免文字重叠）
       if (bar.x >= -24 && bar.x <= width + 24) {
         const barIdxNum = bar.measureIndex + 1;
         const barLabel =
@@ -372,7 +519,6 @@ export function TimelinePanel() {
         ctx.fillStyle = bar.isLockedAnchor ? '#fbbf24' : '#cbd5e1';
         ctx.fillText(barLabel, bar.x + labelOffsetX, RULER_HEIGHT - 6);
 
-        // 锁定时间锚点顶部琥珀色菱形锁钉
         if (bar.isLockedAnchor) {
           ctx.fillStyle = '#f59e0b';
           ctx.beginPath();
@@ -403,7 +549,6 @@ export function TimelinePanel() {
       }
     }
 
-    // 0.000s 基准蓝线
     if (zeroX >= 0 && zeroX <= width) {
       ctx.strokeStyle = 'rgba(96, 165, 250, 0.72)';
       ctx.lineWidth = 1.5;
@@ -413,7 +558,6 @@ export function TimelinePanel() {
       ctx.stroke();
     }
 
-    // 标尺底边分隔线
     ctx.strokeStyle = '#2c3240';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -421,7 +565,7 @@ export function TimelinePanel() {
     ctx.lineTo(width, RULER_HEIGHT);
     ctx.stroke();
 
-    // 4. 速度曲线泳道（BPM 折线 / 贝塞尔平滑曲线 + 关键帧手柄）
+    // 4. 速度曲线泳道
     const refBpms = [minDisplayBpm, Math.round((minDisplayBpm + maxDisplayBpm) / 2), maxDisplayBpm];
     ctx.font = '10px ui-monospace, Consolas, monospace';
     for (const rb of refBpms) {
@@ -461,7 +605,6 @@ export function TimelinePanel() {
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // 填充半透明曲线底色
         ctx.lineTo(curveEndX, tempoTop + tempoHeight);
         ctx.lineTo(curveStartX, tempoTop + tempoHeight);
         ctx.closePath();
@@ -469,7 +612,6 @@ export function TimelinePanel() {
         ctx.fill();
       }
 
-      // 绘制宽渐变段上的内联三次贝塞尔手柄
       for (let i = 0; i < keyframes.length - 1; i++) {
         const leftKf = keyframes[i];
         const rightKf = keyframes[i + 1];
@@ -482,7 +624,8 @@ export function TimelinePanel() {
         if (x1 - x0 < 56 || x1 < 0 || x0 > width) continue;
 
         const y0 = bpmToLaneY(leftKf.bpm, minDisplayBpm, maxDisplayBpm, tempoTop, tempoHeight);
-        const y1 = bpmToLaneY(rightKf.bpm, minDisplayBpm, maxDisplayBpm, tempoTop, tempoHeight);
+        const targetEndBpm = leftKf.endBpm ?? rightKf.bpm;
+        const y1 = bpmToLaneY(targetEndBpm, minDisplayBpm, maxDisplayBpm, tempoTop, tempoHeight);
         const cp = leftKf.bezierToNext;
         const h1x = x0 + cp.x1 * (x1 - x0);
         const h1y = y0 + cp.y1 * (y1 - y0);
@@ -514,7 +657,6 @@ export function TimelinePanel() {
         }
       }
 
-      // 绘制关键帧菱形节点
       for (const kf of keyframes) {
         const kt = tempoEngine.beatToTimeSec(kf.beat);
         const kx = timeToTimelineX(kt, viewStartSec, pxPerSec);
@@ -540,12 +682,11 @@ export function TimelinePanel() {
       }
     }
 
-    // 泳道标签（速度轨）
     ctx.font = '600 10px "Microsoft YaHei UI", "Segoe UI", sans-serif';
     ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
     ctx.fillText('速度曲线 (BPM)', 44, tempoTop + 13);
 
-    // 5. 条件渲染外部音频波形泳道（严格仅当导入且启用外部音频时渲染）
+    // 5. 条件渲染外部音频波形泳道（含 dB 增益实时视觉振幅）
     if (showAudioLane && externalAudio) {
       ctx.strokeStyle = '#2c3240';
       ctx.lineWidth = 1;
@@ -570,6 +711,7 @@ export function TimelinePanel() {
 
       const midY = audioTop + audioHeight / 2;
       const maxAmp = Math.max(10, audioHeight * 0.42);
+      const gainMul = dbToLinearGain(externalAudio.gainDb);
       const activeStart = effectiveAudioWindow?.startSec ?? 0;
       const activeEnd = effectiveAudioWindow?.endSec ?? externalAudio.clipEndSec;
 
@@ -588,15 +730,22 @@ export function TimelinePanel() {
 
           const colTime = timelineXToTime(px, viewStartSec, pxPerSec);
           const isMutedOut = colTime < activeStart - 1e-4 || colTime > activeEnd + 1e-4;
-          const topY = midY - maxV * maxAmp;
-          const botY = midY - minV * maxAmp;
+          const scaledMin = Math.max(-1, minV * gainMul);
+          const scaledMax = Math.min(1, maxV * gainMul);
+          const isClipping = !isMutedOut && (maxV * gainMul > 0.99 || minV * gainMul < -0.99);
 
-          ctx.fillStyle = isMutedOut ? 'rgba(100, 116, 139, 0.42)' : 'rgba(56, 189, 248, 0.85)';
+          const topY = midY - scaledMax * maxAmp;
+          const botY = midY - scaledMin * maxAmp;
+
+          ctx.fillStyle = isMutedOut
+            ? 'rgba(100, 116, 139, 0.42)'
+            : isClipping
+              ? 'rgba(245, 158, 11, 0.92)'
+              : 'rgba(56, 189, 248, 0.85)';
           ctx.fillRect(px, topY, 1, Math.max(1.5, botY - topY));
         }
       }
 
-      // 将被丢弃/裁剪置灰的区域叠加斜纹遮罩提示不可发声
       const drawMutedMask = (fromX: number, toX: number) => {
         const left = Math.max(visStartPx, fromX);
         const right = Math.min(visEndPx, toX);
@@ -621,7 +770,6 @@ export function TimelinePanel() {
       drawMutedMask(clipStartPx, timeToTimelineX(activeStart, viewStartSec, pxPerSec));
       drawMutedMask(timeToTimelineX(activeEnd, viewStartSec, pxPerSec), clipEndPx);
 
-      // 起始裁剪线手柄：严格仅在开启“保留 0 秒前音频”时绘制
       if (externalAudio.keepPreZeroAudio) {
         const trimStartX = timeToTimelineX(externalAudio.clipStartSec, viewStartSec, pxPerSec);
         if (trimStartX >= -10 && trimStartX <= width + 10) {
@@ -642,7 +790,6 @@ export function TimelinePanel() {
         }
       }
 
-      // 结束裁剪线手柄（启用音频时始终可用）
       const trimEndX = timeToTimelineX(externalAudio.clipEndSec, viewStartSec, pxPerSec);
       if (trimEndX >= -10 && trimEndX <= width + 10) {
         ctx.strokeStyle = '#f97316';
@@ -661,73 +808,53 @@ export function TimelinePanel() {
         ctx.fill();
       }
 
-      // 音频标题与偏移角标
       ctx.font = '600 10px "Microsoft YaHei UI", "Segoe UI", sans-serif';
-      const labelX = Math.max(8, Math.min(width - 180, visStartPx + 8));
-      const offsetTxt = `音频 · ${externalAudio.fileName} (${externalAudio.offsetSec >= 0 ? '+' : ''}${externalAudio.offsetSec.toFixed(3)}s)`;
+      const labelX = Math.max(8, Math.min(width - 240, visStartPx + 8));
+      const gainTag = `${externalAudio.gainDb >= 0 ? '+' : ''}${externalAudio.gainDb.toFixed(1)}dB`;
+      const offsetTxt = `音频 · ${externalAudio.fileName} (${externalAudio.offsetSec >= 0 ? '+' : ''}${externalAudio.offsetSec.toFixed(3)}s · ${gainTag})`;
       ctx.fillStyle = '#bae6fd';
       ctx.fillText(offsetTxt, labelX, audioTop + 13);
     }
 
-    // 6. 拖拽时的磁吸指示竖线
-    if (snapGuide && snapGuide.x >= 0 && snapGuide.x <= width) {
-      ctx.strokeStyle =
-        snapGuide.kind === 'zero' ? '#60a5fa' : snapGuide.kind === 'barline' ? '#fbbf24' : '#38bdf8';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      ctx.moveTo(snapGuide.x, 0);
-      ctx.lineTo(snapGuide.x, height);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-
-    // 7. 当前播放头竖线与顶部三角游标
-    const playheadX = timeToTimelineX(currentTimeSec, viewStartSec, pxPerSec);
-    if (playheadX >= -8 && playheadX <= width + 8) {
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(playheadX, 0);
-      ctx.lineTo(playheadX, height);
-      ctx.stroke();
-
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.moveTo(playheadX - 6, 0);
-      ctx.lineTo(playheadX + 6, 0);
-      ctx.lineTo(playheadX, 8);
-      ctx.closePath();
-      ctx.fill();
-    }
-
     ctx.restore();
+    paintDynamicOverlay(useProjectStore.getState().currentTimeSec);
   }, [
-    activeTool,
     canEditTempo,
     canvasSize,
-    currentTimeSec,
     effectiveAudioWindow,
     externalAudio,
     externalAudioPeaks,
-    hoverBarline,
     initialBpm,
     keyframes,
+    paintDynamicOverlay,
     scoreBundle,
     scoreEndTimeSec,
     selectedKeyframeId,
     showAudioLane,
-    snapGuide,
     snapshot.measures.length,
     tempoEngine,
     timelinePxPerSec,
     timelineViewStartSec
   ]);
 
-  // 统一处理画布鼠标交互
+  // 悬停、磁吸或文件拖入预览状态变化时，只重绘极轻的前景叠加层
+  useEffect(() => {
+    paintDynamicOverlay(useProjectStore.getState().currentTimeSec);
+  }, [hoverBarline, snapGuide, audioDropPreview, paintDynamicOverlay]);
+
+  // 订阅 currentTimeSec 变化（包括 60fps 播放期间），绕过 React 重渲染直接增量更新前景游标
+  useEffect(() => {
+    if (!scoreBundle) return;
+    return useProjectStore.subscribe((state, prevState) => {
+      if (state.currentTimeSec !== prevState.currentTimeSec) {
+        paintDynamicOverlay(state.currentTimeSec);
+      }
+    });
+  }, [scoreBundle, paintDynamicOverlay]);
+
   const handleCanvasPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!scoreBundle || !layoutRef.current) return;
-    if (e.button === 2) return; // 右键交由 onContextMenu 处理
+    if (e.button === 2) return;
 
     setContextPopover(null);
     const rect = e.currentTarget.getBoundingClientRect();
@@ -736,7 +863,6 @@ export function TimelinePanel() {
     const layout = layoutRef.current;
     const rawTime = timelineXToTime(x, layout.viewStartSec, layout.pxPerSec);
 
-    // [W] 小节线对轨模式：标尺点击走带，其余区域抓取小节线对齐
     if (activeTool === 'barline' && canEditTempo) {
       let nearestBar: TimelineBarlineTick | null = null;
       let bestDist = 9;
@@ -749,24 +875,27 @@ export function TimelinePanel() {
       }
 
       if (nearestBar) {
-        e.currentTarget.setPointerCapture(e.pointerId);
+        safeCapturePointer(e.currentTarget, e.pointerId);
         beginInteractiveEdit();
-        dragRef.current = { kind: 'barline', measureIndex: nearestBar.measureIndex };
+        dragRef.current = {
+          kind: 'barline',
+          measureIndex: nearestBar.measureIndex,
+          // 锁定鼠标按住点与小节线原时刻的微小偏差，杜绝按下首帧瞬间跳变
+          grabOffsetSec: nearestBar.timeSec - rawTime
+        };
         return;
       }
 
       if (y <= RULER_HEIGHT) {
-        e.currentTarget.setPointerCapture(e.pointerId);
+        safeCapturePointer(e.currentTarget, e.pointerId);
         dragRef.current = { kind: 'playhead' };
         seekToTimeSec(roundToMs(rawTime));
       }
       return;
     }
 
-    // [V] 常规指针模式
-    // 1. 标尺区：拖动定位播放头（支持磁吸）
     if (y <= RULER_HEIGHT) {
-      e.currentTarget.setPointerCapture(e.pointerId);
+      safeCapturePointer(e.currentTarget, e.pointerId);
       dragRef.current = { kind: 'playhead' };
       const snapped = snapTimelineTime({
         rawTimeSec: rawTime,
@@ -780,13 +909,12 @@ export function TimelinePanel() {
       return;
     }
 
-    // 2. 速度曲线泳道：命中关键帧节点或内联贝塞尔控制柄
     if (y < layout.audioTop && canEditTempo) {
       for (const kf of keyframes) {
         const kx = timeToTimelineX(tempoEngine.beatToTimeSec(kf.beat), layout.viewStartSec, layout.pxPerSec);
         const ky = bpmToLaneY(kf.bpm, layout.minDisplayBpm, layout.maxDisplayBpm, layout.tempoTop, layout.tempoHeight);
         if (Math.hypot(x - kx, y - ky) <= 10) {
-          e.currentTarget.setPointerCapture(e.pointerId);
+          safeCapturePointer(e.currentTarget, e.pointerId);
           setSelectedKeyframeId(kf.id);
           beginInteractiveEdit();
           dragRef.current = {
@@ -812,7 +940,13 @@ export function TimelinePanel() {
         if (x1 - x0 < 56) continue;
 
         const y0 = bpmToLaneY(leftKf.bpm, layout.minDisplayBpm, layout.maxDisplayBpm, layout.tempoTop, layout.tempoHeight);
-        const y1 = bpmToLaneY(rightKf.bpm, layout.minDisplayBpm, layout.maxDisplayBpm, layout.tempoTop, layout.tempoHeight);
+        const y1 = bpmToLaneY(
+          leftKf.endBpm ?? rightKf.bpm,
+          layout.minDisplayBpm,
+          layout.maxDisplayBpm,
+          layout.tempoTop,
+          layout.tempoHeight
+        );
         const cp = leftKf.bezierToNext;
         const h1x = x0 + cp.x1 * (x1 - x0);
         const h1y = y0 + cp.y1 * (y1 - y0);
@@ -821,7 +955,7 @@ export function TimelinePanel() {
 
         if (Math.hypot(x - h1x, y - h1y) <= 9 || Math.hypot(x - h2x, y - h2y) <= 9) {
           const handle = Math.hypot(x - h1x, y - h1y) <= Math.hypot(x - h2x, y - h2y) ? 'p1' : 'p2';
-          e.currentTarget.setPointerCapture(e.pointerId);
+          safeCapturePointer(e.currentTarget, e.pointerId);
           setSelectedKeyframeId(leftKf.id);
           beginInteractiveEdit();
           dragRef.current = {
@@ -831,25 +965,24 @@ export function TimelinePanel() {
             startBeat: leftKf.beat,
             endBeat: rightKf.beat,
             startBpm: leftKf.bpm,
-            endBpm: rightKf.bpm
+            endBpm: leftKf.endBpm ?? rightKf.bpm
           };
           return;
         }
       }
 
       setSelectedKeyframeId(null);
-      e.currentTarget.setPointerCapture(e.pointerId);
+      safeCapturePointer(e.currentTarget, e.pointerId);
       dragRef.current = { kind: 'playhead' };
       seekToTimeSec(roundToMs(rawTime));
       return;
     }
 
-    // 3. 外部音频波形泳道（严格前置条件：已启用外部音频）
     if (layout.showAudioLane && externalAudio && y >= layout.audioTop) {
       if (externalAudio.keepPreZeroAudio) {
         const startTrimX = timeToTimelineX(externalAudio.clipStartSec, layout.viewStartSec, layout.pxPerSec);
         if (Math.abs(x - startTrimX) <= 9) {
-          e.currentTarget.setPointerCapture(e.pointerId);
+          safeCapturePointer(e.currentTarget, e.pointerId);
           beginInteractiveEdit();
           dragRef.current = { kind: 'audioTrimStart' };
           return;
@@ -858,7 +991,7 @@ export function TimelinePanel() {
 
       const endTrimX = timeToTimelineX(externalAudio.clipEndSec, layout.viewStartSec, layout.pxPerSec);
       if (Math.abs(x - endTrimX) <= 9) {
-        e.currentTarget.setPointerCapture(e.pointerId);
+        safeCapturePointer(e.currentTarget, e.pointerId);
         beginInteractiveEdit();
         dragRef.current = { kind: 'audioTrimEnd' };
         return;
@@ -871,7 +1004,7 @@ export function TimelinePanel() {
         layout.pxPerSec
       );
       if (x >= clipLeftX - 4 && x <= clipRightX + 4) {
-        e.currentTarget.setPointerCapture(e.pointerId);
+        safeCapturePointer(e.currentTarget, e.pointerId);
         beginInteractiveEdit();
         dragRef.current = {
           kind: 'audioMove',
@@ -967,7 +1100,7 @@ export function TimelinePanel() {
     }
 
     if (drag.kind === 'barline') {
-      const targetTime = roundToMs(rawTime);
+      const targetTime = roundToMs(rawTime + drag.grabOffsetSec);
       dragBarlineAnchor(drag.measureIndex, targetTime, false);
       return;
     }
@@ -1029,9 +1162,7 @@ export function TimelinePanel() {
 
   const handleCanvasPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!dragRef.current) return;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
+    safeReleasePointer(e.currentTarget, e.pointerId);
     const kind = dragRef.current.kind;
     dragRef.current = null;
     setSnapGuide(null);
@@ -1106,7 +1237,70 @@ export function TimelinePanel() {
     }
   };
 
-  // 未加载曲谱时保持极简底栏，不暴露无意义的标尺与空泳道
+  // 支持从资源管理器直接把音频文件拖入时间轴并实时预览起始落点
+  const handleTimelineDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (!scoreBundle || !layoutRef.current || !canvasWrapRef.current) return;
+    const rect = canvasWrapRef.current.getBoundingClientRect();
+    const x = Math.min(layoutRef.current.width, Math.max(0, e.clientX - rect.left));
+    const rawTime = timelineXToTime(x, layoutRef.current.viewStartSec, layoutRef.current.pxPerSec);
+    const snapped = snapTimelineTime({
+      rawTimeSec: rawTime,
+      pxPerSec: layoutRef.current.pxPerSec,
+      snapEnabled,
+      altPressed: e.altKey,
+      barlines: layoutRef.current.grid.barlines,
+      beatTicks: layoutRef.current.grid.beatTicks
+    });
+
+    setAudioDropPreview({
+      timeSec: snapped.timeSec,
+      x: timeToTimelineX(snapped.timeSec, layoutRef.current.viewStartSec, layoutRef.current.pxPerSec),
+      snappedKind: snapped.snappedKind
+    });
+  };
+
+  const handleTimelineDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    const related = e.relatedTarget as Node | null;
+    if (related && e.currentTarget.contains(related)) return;
+    setAudioDropPreview(null);
+  };
+
+  const handleTimelineDrop = async (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const previewTimeSec = audioDropPreview?.timeSec ?? 0;
+    setAudioDropPreview(null);
+
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    const filePath = window.score2videoApi?.getPathForFile(file) || null;
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+
+    if (AUDIO_EXTENSIONS.includes(ext)) {
+      if (!scoreBundle) return;
+      let targetOffsetSec = previewTimeSec;
+      if (layoutRef.current && canvasWrapRef.current) {
+        const rect = canvasWrapRef.current.getBoundingClientRect();
+        const x = Math.min(layoutRef.current.width, Math.max(0, e.clientX - rect.left));
+        const rawTime = timelineXToTime(x, layoutRef.current.viewStartSec, layoutRef.current.pxPerSec);
+        targetOffsetSec = snapTimelineTime({
+          rawTimeSec: rawTime,
+          pxPerSec: layoutRef.current.pxPerSec,
+          snapEnabled,
+          altPressed: e.altKey,
+          barlines: layoutRef.current.grid.barlines,
+          beatTicks: layoutRef.current.grid.beatTicks
+        }).timeSec;
+      }
+      await importExternalAudioBytes(bytes, file.name, filePath, targetOffsetSec);
+      return;
+    }
+
+    loadScoreBytes(bytes, file.name, filePath);
+  };
+
   if (!scoreBundle) {
     return (
       <footer className="timeline-panel timeline-panel--empty">
@@ -1154,6 +1348,9 @@ export function TimelinePanel() {
         ref={canvasWrapRef}
         className="timeline-canvas-wrap"
         style={{ height: `${tracksHeight}px` }}
+        onDragOver={handleTimelineDragOver}
+        onDragLeave={handleTimelineDragLeave}
+        onDrop={(e) => void handleTimelineDrop(e)}
       >
         <canvas
           ref={canvasRef}

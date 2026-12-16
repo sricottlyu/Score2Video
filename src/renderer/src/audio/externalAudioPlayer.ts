@@ -2,10 +2,12 @@ import {
   buildWaveformPeakPyramid,
   type WaveformPeakData
 } from '@core/audio/waveformPeaks';
+import { dbToLinearGain } from '@core/project/s2vProjectFile';
 
-// 懒加载单例 Web Audio 上下文，保证桌面端实时播放零卡顿
+// 懒加载单例 Web Audio 上下文，保证桌面端实时播放与 dB 增益调节零卡顿
 let sharedAudioCtx: AudioContext | null = null;
 let activeSourceNode: AudioBufferSourceNode | null = null;
+let activeGainNode: GainNode | null = null;
 
 function getAudioContext(): AudioContext {
   if (!sharedAudioCtx) {
@@ -52,22 +54,40 @@ export function stopExternalAudio(): void {
     }
     activeSourceNode = null;
   }
+  if (activeGainNode) {
+    try {
+      activeGainNode.disconnect();
+    } catch {
+      // 忽略断连异常
+    }
+    activeGainNode = null;
+  }
 }
 
 /**
- * 按当前时间轴位置、外部音频偏移以及裁剪窗口预约同步播放：
+ * 在音频播放过程中无爆音实时调节音量增益（dB），不中断或重启音频流
+ */
+export function updatePlayingExternalAudioGain(gainDb: number): void {
+  if (!activeGainNode || !sharedAudioCtx) return;
+  const linear = dbToLinearGain(gainDb);
+  activeGainNode.gain.setTargetAtTime(linear, sharedAudioCtx.currentTime, 0.015);
+}
+
+/**
+ * 按当前时间轴位置、外部音频偏移、dB 增益以及裁剪窗口预约同步播放：
  * 若未勾选“保留 0 秒前音频”且播放头处于预备拍负时间区间，会自动延迟至 0.000s 准点切入
  */
 export function startSyncedExternalAudio(params: {
   audioBuffer: AudioBuffer | null;
   currentTimeSec: number;
   offsetSec: number;
+  gainDb?: number;
   effectiveWindow: { startSec: number; endSec: number } | null;
   stopAtTimeSec?: number | null;
 }): void {
   stopExternalAudio();
 
-  const { audioBuffer, currentTimeSec, offsetSec, effectiveWindow, stopAtTimeSec } = params;
+  const { audioBuffer, currentTimeSec, offsetSec, gainDb = 0, effectiveWindow, stopAtTimeSec } = params;
   if (!audioBuffer || !effectiveWindow) return;
 
   const effectiveEnd =
@@ -95,14 +115,27 @@ export function startSyncedExternalAudio(params: {
     void ctx.resume();
   }
 
+  const gainNode = ctx.createGain();
+  gainNode.gain.value = dbToLinearGain(gainDb);
+  gainNode.connect(ctx.destination);
+
   const source = ctx.createBufferSource();
   source.buffer = audioBuffer;
-  source.connect(ctx.destination);
+  source.connect(gainNode);
   source.onended = () => {
     if (activeSourceNode === source) {
       activeSourceNode = null;
+      try {
+        gainNode.disconnect();
+      } catch {
+        // 忽略断连异常
+      }
+      if (activeGainNode === gainNode) {
+        activeGainNode = null;
+      }
     }
   };
   source.start(ctx.currentTime + delaySec, bufferOffsetSec, playDurationSec);
   activeSourceNode = source;
+  activeGainNode = gainNode;
 }

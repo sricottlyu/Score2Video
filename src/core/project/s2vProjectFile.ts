@@ -12,6 +12,18 @@ import {
 
 export const S2V_PROJECT_FORMAT = 'score2video-project' as const;
 export const S2V_PROJECT_VERSION = 1 as const;
+export const MIN_AUDIO_GAIN_DB = -24;
+export const MAX_AUDIO_GAIN_DB = 12;
+
+export function clampAudioGainDb(db: number): number {
+  if (!Number.isFinite(db)) return 0;
+  const clamped = Math.min(MAX_AUDIO_GAIN_DB, Math.max(MIN_AUDIO_GAIN_DB, db));
+  return Math.round(clamped * 10) / 10;
+}
+
+export function dbToLinearGain(db: number): number {
+  return Math.pow(10, clampAudioGainDb(db) / 20);
+}
 
 export type VideoMode = 'fullscreen' | 'overlayStrip';
 export type ThemePreset = 'lightPaper' | 'darkStudio' | 'custom';
@@ -39,6 +51,7 @@ export interface ExternalAudioSnapshot {
   sampleRate: number;
   enabled: boolean;
   offsetSec: number;
+  gainDb: number;
   keepPreZeroAudio: boolean;
   clipStartSec: number;
   clipEndSec: number;
@@ -160,6 +173,9 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
       id: typeof k.id === 'string' && k.id.length > 0 ? k.id : `kf-loaded-${idx}`,
       beat: Math.max(0, asFiniteNumber(k.beat, 0)),
       bpm: clampBpm(asFiniteNumber(k.bpm, 120)),
+      ...(typeof k.endBpm === 'number' && Number.isFinite(k.endBpm)
+        ? { endBpm: clampBpm(k.endBpm) }
+        : {}),
       modeToNext,
       bezierToNext: clampBezierControlPoints({
         x1: asFiniteNumber(rawBezier.x1, BEZIER_PRESETS.linear.x1),
@@ -199,6 +215,7 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
       sampleRate: Math.max(8000, Math.round(asFiniteNumber(ea.sampleRate, 48000))),
       enabled: Boolean(ea.enabled),
       offsetSec,
+      gainDb: clampAudioGainDb(asFiniteNumber(ea.gainDb, 0)),
       keepPreZeroAudio: Boolean(ea.keepPreZeroAudio),
       clipStartSec,
       clipEndSec

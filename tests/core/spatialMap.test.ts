@@ -139,4 +139,18 @@ kickhit.1
     expect(map.beatToX(4.0)).toBeGreaterThanOrEqual(minVisualX - 0.1);
     expect(map.beatToX(4.0)).toBeLessThanOrEqual(bar1FirstOnX + 0.01);
   });
+
+  it('xToBeat 与 beatToX 在匀速与逐音符双模式下均保持精确往返反查与边界钳位', () => {
+    const { bundle, boundsLookup } = renderWithBounds(DEMO_ROCK_SCORE_TEX);
+    for (const mode of ['measureUniform', 'noteAligned'] as const) {
+      const map = buildSpatialMap(boundsLookup, bundle.measures, mode);
+      expect(map.xToBeat(map.startScoreX - 50)).toBe(0);
+      expect(map.xToBeat(map.endScoreX + 50)).toBeCloseTo(36, 4);
+
+      for (const sampleBeat of [0, 1.5, 4, 9.25, 16, 23.75, 32]) {
+        const px = map.beatToX(sampleBeat);
+        expect(map.xToBeat(px)).toBeCloseTo(sampleBeat, 3);
+      }
+    }
+  });
 });
