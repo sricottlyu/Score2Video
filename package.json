@@ -10,7 +10,8 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc -b",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:dev": "pnpm run dev --entry tests/dev-start.cjs"
   },
   "dependencies": {
     "@coderline/alphatab": "^1.9.0",

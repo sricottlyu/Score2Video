@@ -35,6 +35,9 @@ pnpm run dev
 # 运行核心领域单元测试
 pnpm test
 
+# 启动桌面窗口，检查开发页面、导入入口和示例谱面后自动退出
+pnpm run test:dev
+
 # 类型检查与生产构建
 pnpm run typecheck
 pnpm run build
@@ -79,6 +82,9 @@ pnpm run dev
 
 # Run core domain unit tests
 pnpm test
+
+# Launch the desktop window, check the dev page, import button and demo score, then exit
+pnpm run test:dev
 
 # Type-check and build production bundles
 pnpm run typecheck
