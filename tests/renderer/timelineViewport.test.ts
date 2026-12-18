@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useProjectStore } from '@renderer/store/projectStore';
-import { tempoAxis } from '@renderer/components/tempoLane';
+import { segmentBpmLabels, tempoAxis } from '@renderer/components/tempoLane';
+import { alignmentAt, speedEditFor } from '@renderer/store/tempoSelection';
 import { timeToTimelineX } from '@core/timeline/magneticSnap';
 
 const get = useProjectStore.getState;
 const beat = 720;
 const xAt = (sec: number) => timeToTimelineX(sec, get().timelineViewStartSec, get().timelinePxPerSec);
 const frameX = () => xAt(get().tempoEngine.beatToTimeSec(beat));
+const cursorBeat = () => get().tempoEngine.timeSecToBeat(get().currentTimeSec);
 
 describe('时间轴跟随编辑目标', () => {
   beforeEach(() => {
@@ -22,18 +24,224 @@ describe('时间轴跟随编辑目标', () => {
 
   it.each(['point', 'span'] as const)('左侧 %s 多次拖动和撤销重做后仍在同一横坐标', edit => {
     const id = get().selectedKeyframeId!;
+    get().seekToTimeSec(360);
     get().beginInteractiveEdit();
     for (const bpm of [116.8, 200, 10, 500, 120, 142]) {
       get().editSpeed(id, 'left', edit, bpm, false);
       expect(frameX()).toBeCloseTo(600, 7);
+      expect(cursorBeat()).toBeCloseTo(beat, 8);
+      expect(xAt(get().currentTimeSec)).toBeCloseTo(600, 7);
     }
     get().commitInteractiveEdit();
     expect(get().snapshot.keyframes[1].leftBpm).toBe(142);
+    expect(cursorBeat()).toBeCloseTo(beat, 8);
     get().undo();
+    expect(get().currentTimeSec).toBeCloseTo(360, 8);
     expect(get().snapshot.keyframes[1].leftBpm).toBe(120);
     expect(frameX()).toBeCloseTo(600, 7);
     get().redo();
+    expect(cursorBeat()).toBeCloseTo(beat, 8);
     expect(frameX()).toBeCloseTo(600, 7);
+  });
+
+  it('调速和改曲线保留任意小数拍，撤销按当前浏览的拍点换算', () => {
+    const id = get().selectedKeyframeId!;
+    get().seekToTimeSec(64.238);
+    const original = cursorBeat();
+    get().setInitialBpm(180);
+    expect(get().currentTimeSec).toBeCloseTo(original / 3, 9);
+    get().editSpeed(id, 'left', 'point', 55);
+    expect(cursorBeat()).toBeCloseTo(original, 8);
+    get().updateKeyframeTransition(get().snapshot.keyframes[0].id, 'easeIn');
+    expect(cursorBeat()).toBeCloseTo(original, 8);
+    get().seekToTimeSec(15);
+    const moved = cursorBeat();
+    get().undo();
+    expect(cursorBeat()).toBeCloseTo(moved, 8);
+    get().redo();
+    expect(get().currentTimeSec).toBeCloseTo(15, 8);
+  });
+
+  it('取消拖动还原拍点和秒数，改速前后曲尾仍在曲尾', () => {
+    const id = get().selectedKeyframeId!;
+    get().seekToTimeSec(get().scoreEndTimeSec);
+    const original = get().currentTimeSec;
+    get().beginInteractiveEdit();
+    get().editSpeed(id, 'right', 'span', 60, false);
+    expect(get().currentTimeSec).toBeCloseTo(get().scoreEndTimeSec, 8);
+    get().cancelInteractiveEdit();
+    expect(get().currentTimeSec).toBe(original);
+    expect(get().scoreEndTimeSec).toBe(original);
+  });
+
+  it('预备拍跟开头速度一起换算，播放中的时钟保持连续', () => {
+    get().seekToTimeSec(-1.5);
+    get().setInitialBpm(240);
+    expect(get().currentTimeSec).toBeCloseTo(-0.75);
+    get().seekToTimeSec(42);
+    useProjectStore.setState({ isPlaying: true });
+    get().setInitialBpm(60);
+    expect(get().currentTimeSec).toBe(42);
+    expect(get().isPlaying).toBe(true);
+  });
+
+  it('对轨时游标保持原拍，时间轴不平移，切换工具再撤销重做仍按原拍定位', () => {
+    get().seekToTimeSec(360);
+    get().setActiveTool('barline');
+    get().beginInteractiveEdit();
+    get().alignBarline(180, 359, { left: 'span', right: 'keep' }, false);
+    expect(cursorBeat()).toBeCloseTo(beat, 8);
+    expect(xAt(get().currentTimeSec)).toBeCloseTo(440);
+    get().commitInteractiveEdit();
+    expect(get().currentTimeSec).toBeCloseTo(359);
+    get().setActiveTool('pointer');
+    get().undo();
+    expect(get().currentTimeSec).toBe(360);
+    expect(frameX()).toBeCloseTo(600);
+    get().redo();
+    expect(get().currentTimeSec).toBeCloseTo(359);
+    expect(frameX()).toBeCloseTo(440);
+  });
+
+  it('M186 拖回原像素时精确还原 138 BPM，不产生多余历史，仍可接着拖', () => {
+    get().setInitialBpm(138);
+    get().editSpeed(get().selectedKeyframeId!, 'right', 'span', 138);
+    get().insertKeyframe(740);
+    get().setActiveTool('barline');
+    const start = get().tempoEngine.beatToTimeSec(740);
+    const options = { left: 'span', right: 'point' } as const;
+    get().seekToTimeSec(start + 0.12);
+    const before = get().snapshot;
+    const at = cursorBeat();
+    get().beginInteractiveEdit();
+    for (const dx of [43, 0, -15, 0]) {
+      const target = start + dx / 315;
+      get().alignBarline(185, target, options, false);
+      if (!dx) {
+        expect(get().snapshot.keyframes[2].rightBpm).toBe(138);
+        expect(get().snapshot).toBe(before);
+      }
+      expect(get().tempoEngine.beatToTimeSec(740)).toBeCloseTo(target, 9);
+      expect(cursorBeat()).toBeCloseTo(at, 8);
+    }
+    get().commitInteractiveEdit();
+    get().undo();
+    expect(get().snapshot.keyframes).toHaveLength(3);
+  });
+
+  it('精确输入框确认原毫秒值不改变对轨，改动一毫秒时保留游标小数拍', () => {
+    get().setInitialBpm(138);
+    const old = get().snapshot;
+    const time = get().tempoEngine.beatToTimeSec(beat);
+    const ms = Number(time.toFixed(3));
+    const options = { left: 'point', right: 'point' } as const;
+    get().seekToTimeSec(time - 0.12);
+    const at = cursorBeat();
+    get().alignBarline(180, ms, options);
+    expect(get().snapshot).toBe(old);
+    get().alignBarline(180, ms + 0.001, options);
+    expect(get().tempoEngine.beatToTimeSec(beat)).toBeCloseTo(ms + 0.001, 9);
+    expect(cursorBeat()).toBeCloseTo(at, 8);
+  });
+
+  it('拖动无关键帧的小节线回原位，不残留临时关键帧，也不破坏重做', () => {
+    get().insertKeyframe(400);
+    get().undo();
+    const before = get().snapshot;
+    get().beginInteractiveEdit();
+    for (const t of [200.5, 200]) get().alignBarline(100, t, { left: 'span', right: 'span' }, false);
+    get().commitInteractiveEdit();
+    expect(get().snapshot).toBe(before);
+    expect(get().canRedo).toBe(true);
+  });
+
+  it('匀速默认段操作，W 两侧各自判断，手选只留在同一目标上', () => {
+    const id = get().selectedKeyframeId!;
+    expect(get().speedEdit).toBe('span');
+    expect(get().alignment).toEqual({ left: 'span', right: 'span' });
+    get().setSpeedEdit('point');
+    get().setAlignment({ left: 'point', right: 'keep' });
+    get().setSelectedKeyframeId(id, 'right');
+    expect(get().speedEdit).toBe('point');
+    expect(get().alignment.right).toBe('keep');
+    get().setSelectedKeyframeId(id, 'left');
+    expect(get().speedEdit).toBe('span');
+    expect(get().alignment.right).toBe('keep');
+    get().insertKeyframe(740);
+    expect(get().alignment).toEqual({ left: 'span', right: 'span' });
+    get().setSelectedKeyframeId(id);
+    expect(get().speedEdit).toBe('span');
+    expect(get().alignment.right).toBe('span');
+  });
+
+  it('悬停和直接拖动另一小节线使用新目标的默认值，不改动当前手选', () => {
+    const id = get().selectedKeyframeId!;
+    get().editSpeed(id, 'left', 'point', 137);
+    const at = (target: number) => alignmentAt(get().snapshot.keyframes, id, get().alignment, target).options;
+    expect(speedEditFor(false, get().speedEdit)).toBe('point');
+    expect(at(beat)).toEqual({ left: 'point', right: 'span' });
+    get().setAlignment({ left: 'point', right: 'keep' });
+    expect(at(beat - 4)).toEqual({ left: 'point', right: 'point' });
+    expect(at(beat + 4)).toEqual({ left: 'span', right: 'span' });
+    expect(at(beat)).toEqual({ left: 'point', right: 'keep' });
+    const t = get().tempoEngine.beatToTimeSec(beat + 4);
+    get().beginInteractiveEdit();
+    get().alignBarline(181, t + 0.05, at(beat + 4), false);
+    expect(get().alignment).toEqual({ left: 'span', right: 'span' });
+    get().cancelInteractiveEdit();
+    expect(get().alignment.right).toBe('keep');
+    expect(get().selectedKeyframeId).toBe(id);
+  });
+
+  it('真实微变速只增加区分两端所需的小数位，不抹平有效对轨', () => {
+    expect(segmentBpmLabels(137.99958, 138)).toEqual(['137.9996', '138']);
+    expect(segmentBpmLabels(138, 138.00001)).toEqual(['138', '138.00001']);
+    expect(segmentBpmLabels(120.234, 138)).toEqual(['120.23', '138']);
+  });
+
+  it.each(['left', 'right'] as const)('以选中的 %s 侧为准转匀速，只用一步撤销重做并保留曲线', side => {
+    const id = get().selectedKeyframeId!;
+    const i = side === 'left' ? 0 : 1;
+    const start = get().snapshot.keyframes[i].id;
+    const custom = { x1: 0.27, y1: 0.68, x2: 0.5, y2: 0.8 };
+    get().setSelectedKeyframeId(id, side);
+    get().editSpeed(id, side, 'point', 168.12345);
+    get().updateKeyframeTransition(start, 'easeOut');
+    get().updateKeyframeTransition(start, 'customBezier', custom);
+    get().seekToTimeSec(get().tempoEngine.beatToTimeSec(beat + 1.5));
+    const before = structuredClone(get().snapshot);
+    const expected = structuredClone(before);
+    expected.keyframes[i].rightBpm = expected.keyframes[i + 1].leftBpm = 168.12345;
+    if (i === 0) expected.initialBpm = 168.12345;
+    get().makeSegmentUniform(id, side);
+    expect(get().snapshot).toEqual(expected);
+    expect(cursorBeat()).toBeCloseTo(beat + 1.5, 8);
+    expect(frameX()).toBeCloseTo(600, 7);
+    get().makeSegmentUniform(id, side);
+    get().undo();
+    expect(get().snapshot).toEqual(before);
+    expect(cursorBeat()).toBeCloseTo(beat + 1.5, 8);
+    get().redo();
+    expect(get().snapshot).toEqual(expected);
+    get().editSpeed(id, side, 'point', 90);
+    expect(get().snapshot.keyframes[i].curveToNext).toEqual({ preset: 'easeOut', custom });
+    expect(get().selectedSide).toBe(side);
+  });
+
+  it('回到游标只移动视图，在画面内也可主动居中，不产生撤销记录', () => {
+    for (const time of [68.175, 69]) {
+      get().seekToTimeSec(time);
+      const before = get();
+      get().centerTimelineOnPlayhead();
+      expect(xAt(time)).toBeCloseTo(500);
+      expect(get().currentTimeSec).toBe(time);
+      expect(get().timelinePxPerSec).toBe(before.timelinePxPerSec);
+      expect(get().snapshot).toBe(before.snapshot);
+      expect(get().selectedKeyframeId).toBe(before.selectedKeyframeId);
+      expect(get().videoPreviewSnapToken).toBe(before.videoPreviewSnapToken);
+    }
+    get().undo();
+    expect(get().snapshot.keyframes).toHaveLength(2);
   });
 
   it('拖动跨过自动刻度的十位边界，节点纵坐标仍跟随鼠标', () => {

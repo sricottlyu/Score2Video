@@ -760,6 +760,18 @@ body,
   accent-color: #475569;
 }
 
+.locate-playhead {
+  padding: 2px 7px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.locate-playhead:hover,
+.kf-transition .kf-mode-pills button:not(.is-active):hover {
+  color: #fff;
+  background: #334155;
+}
+
 .timeline-zoom-label {
   font-family: ui-monospace, Consolas, monospace;
   font-size: 11px;

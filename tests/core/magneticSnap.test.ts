@@ -22,6 +22,21 @@ function makeMeasures(count: number, numerator = 4, denominator = 4): MeasureTim
 }
 
 describe('magneticSnap 时间轴缩放与拍/小节磁力吸附', () => {
+  it('吸附保留小节线的精确时刻，调速时不会把毫秒舍入误差放大', () => {
+    const engine = new TempoMapEngine({
+      measures: makeMeasures(2), keyframes: [{ id: 'a', beat: 0, rightBpm: 487 }]
+    });
+    const grid = buildVisibleTimelineGrid({
+      engine, viewStartSec: 0, viewEndSec: 1, pxPerSec: 500
+    });
+    const snap = snapTimelineTime({
+      rawTimeSec: 0.493, pxPerSec: 500, snapEnabled: true,
+      barlines: grid.barlines, beatTicks: grid.beatTicks
+    });
+    expect(snap.snappedKind).toBe('barline');
+    expect(engine.timeSecToBeat(snap.timeSec)).toBeCloseTo(4, 10);
+  });
+
   it('以鼠标指针横坐标为中心缩放后，指针正下方对应的时间戳恒定不变', () => {
     const cursorX = 360;
     const viewStartSec = -1.5;

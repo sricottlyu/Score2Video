@@ -9,7 +9,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react';
-import { Play } from 'lucide-react';
+import { LocateFixed, Play } from 'lucide-react';
 import { sampleWaveformColumns } from '@core/audio/waveformPeaks';
 import { dbToLinearGain } from '@core/project/s2vProjectFile';
 import {
@@ -31,6 +31,7 @@ import type { Alignment, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
 import { AlignmentBar, KeyframePopoverBar } from '@renderer/components/KeyframePopoverBar';
 import { TimelineToolbar } from '@renderer/components/TimelineToolbar';
 import { useProjectStore } from '@renderer/store/projectStore';
+import { alignmentAt, speedEditFor } from '@renderer/store/tempoSelection';
 
 const RULER_HEIGHT = 38;
 const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'];
@@ -111,6 +112,22 @@ function nearestBarline(layout: CachedTimelineLayout, x: number) {
   return nearest;
 }
 
+function LocatePlayheadButton() {
+  const locate = useProjectStore(s => s.centerTimelineOnPlayhead);
+  // 只订阅是否离屏，播放时不让整条时间轴跟着时钟重绘。
+  const offscreen = useProjectStore(s => {
+    const x = timeToTimelineX(s.currentTimeSec, s.timelineViewStartSec, s.timelinePxPerSec);
+    return x < 0 || x >= s.timelineWidthPx;
+  });
+  return (
+    <button type="button" className={`btn-tool-toggle locate-playhead${offscreen ? ' is-on' : ''}`}
+      onClick={locate} title="将时间轴视图移到当前游标，保留播放位置和缩放">
+      <LocateFixed size={13} />
+      回到游标
+    </button>
+  );
+}
+
 /**
  * 底部非线性缩放多泳道时间轴工作台：
  * 采用离屏双缓冲底图缓存提速，支持直接拖入外部音频实时预览起始落点、音量包络同步缩放及 [V]/[W] 对轨交互
@@ -140,8 +157,6 @@ export function TimelinePanel() {
   const { insertKeyframe, editSpeed, updateKeyframeTransition, alignBarline,
     cancelInteractiveEdit } = useProjectStore.getState();
   const selectedSide = useProjectStore(s => s.selectedSide);
-  const alignment = useProjectStore(s => s.alignment);
-  const speedEdit = useProjectStore(s => s.speedEdit);
   const laneRef = useRef<TempoLane>({ markers: [], handles: [], lines: [] });
   const setExternalAudioOffsetSec = useProjectStore((s) => s.setExternalAudioOffsetSec);
   const setExternalAudioTrim = useProjectStore((s) => s.setExternalAudioTrim);
@@ -761,6 +776,11 @@ export function TimelinePanel() {
     });
   }, [scoreBundle, paintDynamicOverlay]);
 
+  function barlineOptions(beat: number) {
+    const state = useProjectStore.getState();
+    return alignmentAt(state.snapshot.keyframes, state.selectedKeyframeId, state.alignment, beat).options;
+  }
+
   const handleCanvasPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!scoreBundle || !layoutRef.current) return;
     if (e.button !== 0 || dragRef.current) return;
@@ -783,7 +803,7 @@ export function TimelinePanel() {
         beginInteractiveEdit();
         setHoverBarline(bar);
         dragRef.current = {
-          kind: 'barline', bar, startX: e.clientX, scale: layout.pxPerSec, moved: false, options: alignment
+          kind: 'barline', bar, startX: e.clientX, scale: layout.pxPerSec, moved: false, options: barlineOptions(bar.beat)
         };
         return;
       }
@@ -828,7 +848,7 @@ export function TimelinePanel() {
         dragRef.current = {
           kind: 'keyframeBpm', id, side, toggle, startY: e.clientY, startBpm: marker.bpm,
           scale: layout.axis.perPixel,
-          edit: marker.uniform ? speedEdit : 'point', moved: false
+          edit: speedEditFor(marker.uniform, useProjectStore.getState().speedEdit), moved: false
         };
         return;
       }
@@ -1064,6 +1084,8 @@ export function TimelinePanel() {
       const nearestBar = nearestBarline(layout, x);
       if (!nearestBar?.measureIndex) return;
 
+      const frame = keyframes.find(k => Math.abs(k.beat - nearestBar.beat) < 1e-8);
+      setSelectedKeyframeId(frame?.id ?? null, 'left');
       setContextPopover({
         kind: 'barline',
         x: Math.min(layout.width - 230, Math.max(8, x + 8)),
@@ -1149,6 +1171,15 @@ export function TimelinePanel() {
     loadScoreBytes(bytes, file.name, filePath);
   };
 
+  function applyBarlineTime() {
+    if (contextPopover?.kind !== 'barline') return;
+    const { valueStr, measureIndex } = contextPopover;
+    const value = Number(valueStr);
+    if (!valueStr.trim() || !Number.isFinite(value)) return;
+    alignBarline(measureIndex, value, barlineOptions(tempoEngine.getBarStartBeat(measureIndex)));
+    setContextPopover(null);
+  }
+
   if (!scoreBundle) {
     return (
       <footer className="timeline-panel timeline-panel--empty">
@@ -1233,11 +1264,7 @@ export function TimelinePanel() {
                     }
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
-                        const v = Number(contextPopover.valueStr);
-                        if (contextPopover.valueStr.trim() && Number.isFinite(v)) {
-                          alignBarline(contextPopover.measureIndex, v, alignment);
-                          setContextPopover(null);
-                        }
+                        applyBarlineTime();
                       } else if (e.key === 'Escape') {
                         setContextPopover(null);
                       }
@@ -1246,13 +1273,7 @@ export function TimelinePanel() {
                   <button
                     type="button"
                     className="btn-primary btn-xs"
-                    onClick={() => {
-                      const v = Number(contextPopover.valueStr);
-                      if (contextPopover.valueStr.trim() && Number.isFinite(v)) {
-                        alignBarline(contextPopover.measureIndex, v, alignment);
-                        setContextPopover(null);
-                      }
-                    }}
+                    onClick={applyBarlineTime}
                   >
                     应用 (s)
                   </button>
@@ -1342,6 +1363,7 @@ export function TimelinePanel() {
         <span className="timeline-zoom-label">
           {Math.round((timelinePxPerSec / DEFAULT_PX_PER_SEC) * 100)}%
         </span>
+        <LocatePlayheadButton />
       </div>
     </section>
   );

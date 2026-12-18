@@ -184,6 +184,19 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
     return { engine, id };
   }
 
+  it('转匀速只覆盖同段对端，允许首尾帧的有效侧，拒绝匀速及不存在的侧', () => {
+    const { engine, id } = standard();
+    engine.editSpeed(id, 'left', 'point', 140);
+    engine.editSpeed(id, 'right', 'point', 170);
+    expect(engine.makeSegmentUniform('start', 'left')).toBe(false);
+    expect(engine.makeSegmentUniform('end', 'right')).toBe(false);
+    expect(engine.makeSegmentUniform('start', 'right')).toBe(true);
+    expect(engine.getKeyframes()[1]).toMatchObject({ leftBpm: 120, rightBpm: 170 });
+    expect(engine.makeSegmentUniform('start', 'right')).toBe(false);
+    expect(engine.makeSegmentUniform('end', 'left')).toBe(true);
+    expect(engine.getKeyframes()[1]).toMatchObject({ leftBpm: 120, rightBpm: 120 });
+  });
+
   it('点操作只改入速，段操作同步后段，跳变处采用右速度', () => {
     const { engine, id } = standard();
     engine.editSpeed(id, 'left', 'point', 160);

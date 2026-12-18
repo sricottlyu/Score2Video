@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 
 // 输入期间保留草稿，避免清空数字重输时误删关键帧或产生中间撤销记录。
-export function SpeedInput({ bpm, commit }: { bpm: number | null; commit: (value: number) => void }) {
-  const label = bpm === null ? '' : String(Number(bpm.toFixed(2)));
+export function SpeedInput({ bpm, label = bpm === null ? '' : String(Number(bpm.toFixed(2))), commit }: {
+  bpm: number | null; label?: string; commit: (value: number) => void
+}) {
   const [value, setValue] = useState(label);
   useEffect(() => setValue(label), [label]);
   return <input type="number" min={10} max={500} step="any" placeholder="待填写" value={value}

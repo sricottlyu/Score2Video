@@ -1,9 +1,11 @@
 import { SpeedInput } from './SpeedInput';
+import { segmentBpmLabels } from './tempoLane';
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { Headphones, RotateCcw, Trash2, X } from 'lucide-react';
 import type { BezierControlPoints, BezierPresetName } from '@core/tempo/cubicBezier';
 import { curvePoints, isUniform, type SpeedEdit, type SpeedSide } from '@core/tempo/tempoSegment';
 import { useProjectStore } from '@renderer/store/projectStore';
+import { alignmentAt, speedEditFor } from '@renderer/store/tempoSelection';
 
 const PRESETS = { linear: '线性', easeIn: '缓入', easeOut: '缓出', customBezier: '自定义曲线' };
 const EDITS = { point: '点操作', span: '段操作', keep: '不变' };
@@ -14,12 +16,11 @@ function EditButtons({ value, uniform, allowKeep, onChange }: {
   allowKeep?: boolean;
   onChange: (edit: SpeedEdit | 'keep') => void;
 }) {
-  const effective = !uniform && value === 'span' ? 'point' : value;
   return <div className="kf-mode-pills">
     {(['point', 'span', 'keep'] as const).map(edit =>
       (allowKeep || edit !== 'keep') && (
         <button key={edit} type="button" disabled={edit === 'span' && !uniform}
-          className={effective === edit ? 'is-active' : ''} aria-pressed={effective === edit}
+          className={value === edit ? 'is-active' : ''} aria-pressed={value === edit}
           title={edit === 'span' ? '仅限匀速段，同时调整本段两端速度' :
             edit === 'point' ? '只调整本侧速度' : '保持后段速度，后续整体平移'}
           onClick={() => onChange(edit)}>{EDITS[edit]}</button>
@@ -27,26 +28,23 @@ function EditButtons({ value, uniform, allowKeep, onChange }: {
   </div>;
 }
 
-// W 的按钮显示目标小节线实际可用的操作，偏好保留到下次遇到匀速段。
 export function AlignmentBar({ beat }: { beat?: number }) {
   const frames = useProjectStore(s => s.snapshot.keyframes);
   const engine = useProjectStore(s => s.tempoEngine);
-  const options = useProjectStore(s => s.alignment);
+  const preference = useProjectStore(s => s.alignment);
   const setOptions = useProjectStore(s => s.setAlignment);
   const selectedId = useProjectStore(s => s.selectedKeyframeId);
-  const target = beat ?? frames.find(k => k.id === selectedId)?.beat;
-  const before = target === undefined ? -1 : frames.findIndex(k => k.beat >= target - 1e-8) - 1;
-  const after = frames.findIndex(k => k.beat > (target ?? 0) + 1e-8);
-  const at = frames.find(k => k.beat === target);
+  const { target, at, leftUniform, rightUniform, hasRight, choices, options } =
+    alignmentAt(frames, selectedId, preference, beat);
   return (
     <div className="keyframe-popover-bar alignment-bar">
       <div className="kf-section"><span className="kf-label-muted">左侧</span>
-        <EditButtons value={options.left} uniform={before < 0 || isUniform(frames[before], frames[before + 1])}
-          onChange={left => left !== 'keep' && setOptions({ ...options, left })} />
+        <EditButtons value={options.left} uniform={leftUniform}
+          onChange={left => left !== 'keep' && setOptions({ ...choices, left })} />
       </div>
-      {after !== -1 && <div className="kf-section"><span className="kf-label-muted">右侧</span>
-        <EditButtons value={options.right} uniform={target === undefined || isUniform(frames[after - 1], frames[after])}
-          allowKeep onChange={right => setOptions({ ...options, right })} />
+      {hasRight && <div className="kf-section"><span className="kf-label-muted">右侧</span>
+        <EditButtons value={options.right} uniform={rightUniform}
+          allowKeep onChange={right => setOptions({ ...choices, right })} />
       </div>}
       <span className="kf-label-muted">
         {target !== undefined ? engine.beatToTimeSec(target).toFixed(3) + ' s　' : ''}
@@ -63,9 +61,9 @@ export function KeyframePopoverBar() {
   const measures = useProjectStore(s => s.snapshot.measures);
   const id = useProjectStore(s => s.selectedKeyframeId);
   const side = useProjectStore(s => s.selectedSide);
-  const edit = useProjectStore(s => s.speedEdit);
+  const preference = useProjectStore(s => s.speedEdit);
   const setMeasureTimeSignature = useProjectStore(s => s.setMeasureTimeSignature);
-  const { setSelectedKeyframeId, updateKeyframeTransition, editSpeed, setSpeedEdit,
+  const { setSelectedKeyframeId, updateKeyframeTransition, editSpeed, setSpeedEdit, makeSegmentUniform,
     startSegmentAudition, deleteKeyframe } = useProjectStore.getState();
   const index = keyframes.findIndex(k => k.id === id);
   const selectedKf = keyframes[index];
@@ -75,6 +73,10 @@ export function KeyframePopoverBar() {
   if (!selectedKf || !a || !b) return null;
 
   const uniform = isUniform(a, b);
+  const edit = speedEditFor(uniform, preference);
+  const selectedBpm = side === 'left' ? b.leftBpm! : a.rightBpm!;
+  const labels = segmentBpmLabels(a.rightBpm!, b.leftBpm!);
+  const selectedLabel = labels[side === 'left' ? 1 : 0];
   const memory = a.curveToNext;
   const preset = memory?.preset ?? 'linear';
   const mode = memory?.custom ? 'customBezier' : preset;
@@ -88,7 +90,7 @@ export function KeyframePopoverBar() {
     if (bpm === undefined) return null;
     return <button type="button" className={which === side ? 'is-active' : ''}
       aria-pressed={which === side} onClick={() => setSelectedKeyframeId(selectedKf.id, which)}>
-      {which === 'left' ? '◀ 左 ' : '右 ▶ '}{Number(bpm.toFixed(2))}
+      {which === 'left' ? '◀ 左 ' : '右 ▶ '}{which === side ? selectedLabel : Number(bpm.toFixed(2))}
     </button>;
   }
 
@@ -101,8 +103,8 @@ export function KeyframePopoverBar() {
           {sideButton('right', selectedKf.rightBpm)}
         </div>
         <label className="kf-inline-field">BPM
-          <SpeedInput key={selectedKf.id + side} bpm={side === 'left' ? b.leftBpm! : a.rightBpm!}
-            commit={value => editSpeed(selectedKf.id, side, uniform ? edit : 'point', value)} />
+          <SpeedInput key={selectedKf.id + side} bpm={selectedBpm} label={selectedLabel}
+            commit={value => editSpeed(selectedKf.id, side, edit, value)} />
         </label>
         <EditButtons value={edit} uniform={uniform} onChange={v => v !== 'keep' && setSpeedEdit(v)} />
         {ownerMeasure && (
@@ -143,12 +145,14 @@ export function KeyframePopoverBar() {
         )}
       </div>
       <div className="kf-section kf-transition">
-        <span className="kf-label-muted">{side === 'left' ? '前段' : '后段'} {uniform ? '匀速' :
-          Number(a.rightBpm!.toFixed(2)) + ' → ' + Number(b.leftBpm!.toFixed(2))}</span>
-        {legacy && <span className="kf-badge" title="沿用原工程的节奏。选择右侧曲线会改为按秒计算，可能改变后续对轨位置。">
+        <span className="kf-label-muted">{side === 'left' ? '前段' : '后段'} {uniform ? '匀速' : labels.join(' → ')}</span>
+        {legacy && <span className="kf-badge" title="沿用原工程的节奏。重新选变速曲线会改为按秒计算，可能改变后续对轨位置。">
           旧版按拍 · {PRESETS[mode]}
         </span>}
         {!uniform && <div className="kf-mode-pills">
+          <button type="button"
+            title={`将${side === 'left' ? '上一帧的右速度' : '下一帧的左速度'}改为本侧的 ${selectedLabel} BPM，保留曲线记忆。可用 Ctrl+Z 撤销。`}
+            onClick={() => makeSegmentUniform(selectedKf.id, side)}>匀速</button>
           {(Object.keys(PRESETS) as (keyof typeof PRESETS)[]).map(key =>
             <button type="button" key={key} className={!legacy && mode === key ? 'is-active' : ''}
               title={legacy ? '切换到按秒变速，会重新计算时长。可用 Ctrl+Z 撤销。' : '横轴为时间，纵轴为 BPM'}

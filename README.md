@@ -18,11 +18,13 @@
 ## 导入与速度编辑
 
 1. 在空白谱面中央点击 **导入曲谱文件**。也可以用下方的内置示例练习。
-2. 按 `V` 进入指针模式。选中关键帧的左侧或右侧三角形，上下拖动或输入速度。**点操作**只改选中的一侧，**段操作**同时改变相邻匀速段的两端。点击曲线可选中该段起点的右侧。
+2. 按 `V` 进入指针模式。选中关键帧的左侧或右侧三角形，上下拖动或输入速度。**点操作**只改选中的一侧，**段操作**同时改变相邻匀速段的两端。点击曲线可选中该段起点的右侧。匀速段默认使用段操作，变速段默认使用点操作。
 3. 例如，要从 120 渐快到 160，随后立刻回到 120，在原本 120 的段落中间加一帧，用点操作把左侧改成 160。要让后段保持 160，再选右侧，用段操作改成 160。
-4. 按 `W` 进入对轨模式。单击小节线插入或选中关键帧，左右拖动对齐波形，右键可输入精确到毫秒的秒数。默认调整左侧匀速段，右侧速度不变，后续内容随之平移。右侧改用点或段操作可保持下一帧的时刻。第一小节线固定在零秒，要移动录音请拖动音频块。
-5. 拖动时按 `Esc` 取消。用 `Ctrl+Z` 撤销，`Ctrl+Y` 重做。上下拖动调速时，关键帧的横向位置保持不动。在谱面上点击定位时，时间轴会将跑出画面的游标带回视野，保留当前缩放。
+4. 按 `W` 进入对轨模式。单击小节线插入或选中关键帧，左右拖动对齐波形，右键可输入精确到毫秒的秒数。左右两侧分别按曲线选择默认操作，下一帧的时刻保持不变。若希望后段保持原速并随之平移，请在右侧选**不变**。第一小节线固定在零秒，要移动录音请拖动音频块。
+5. 拖动时按 `Esc` 取消。用 `Ctrl+Z` 撤销，`Ctrl+Y` 重做。暂停时调速、改曲线或对轨，游标留在曲谱的同一拍，秒数随之更新。上下拖动调速时，关键帧的横向位置保持不动。手动选项在同一目标上保留。指针模式换帧或换侧、对轨模式换小节线后恢复自动选择。
 6. 曲线小图和时间轴都按经过的时间显示速度。选择线性从 120 渐快到 160 时，经过一半时间恰好是 140 BPM。缓入、缓出和自定义曲线也按时间计算。
+7. 要把变速段改成匀速，选中想保留的那一侧，点击 **匀速**。例如从 120 渐快到 160 的一段，选终点左侧就全段保持 160，选起点右侧就全段保持 120。按一次 `Ctrl+Z` 可以恢复原速度和曲线。
+8. 左右浏览时间轴后，点击底部滚动条旁的 **回到游标** 可以找回播放位置，缩放保持不变。游标离开视野时按钮会亮起。在谱面上点击定位也会自动将离屏游标带回视野。
 
 可以打开第 1、2 版 `.s2v` 工程。已有的变速段会标注“旧版按拍”，保持原来的时刻。重新选择曲线会把这一段改为按秒计算，可能影响后续对轨位置。保存时使用第 3 版格式。若还要用旧软件打开原工程，请另存一份。
 
@@ -69,11 +71,13 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 ## Importing a Score and Editing Tempo
 
 1. Click **Import Score File** in the center of the empty score area. The built-in example below it is available for practice.
-2. Press `V` for the pointer. Select a keyframe’s left or right triangle, then drag vertically or type a tempo. **Point** changes the selected side. **Span** changes both ends of the adjacent constant-tempo segment. Clicking a curve selects the right side of its starting keyframe.
+2. Press `V` for the pointer. Select a keyframe’s left or right triangle, then drag vertically or type a tempo. **Point** changes the selected side. **Span** changes both ends of the adjacent constant-tempo segment. Clicking a curve selects the right side of its starting keyframe. Constant segments default to Span and ramps default to Point.
 3. To accelerate from 120 to 160 and immediately return to 120, add a keyframe halfway through a passage at 120. Use Point to change its left side to 160. To continue at 160 instead, select its right side and use Span to set it to 160.
-4. Press `W` for alignment. Click a barline to insert or select a keyframe, drag horizontally to match the waveform, or right-click to enter seconds with millisecond precision. By default, the preceding constant-tempo segment changes and later music shifts in time with its tempo intact. Choose Point or Span on the right to keep the next keyframe’s time fixed. The first barline stays at zero. Drag the audio clip to move the recording.
-5. Press `Esc` to cancel a drag. Undo with `Ctrl+Z` and redo with `Ctrl+Y`. A tempo drag keeps the keyframe at the same horizontal position. Clicking the score brings an off-screen playhead back into view at the current zoom.
+4. Press `W` for alignment. Click a barline to insert or select a keyframe, drag horizontally to match the waveform, or right-click to enter seconds with millisecond precision. Each side defaults to the operation for its own curve, keeping the next keyframe’s time fixed. Choose **Keep** on the right to shift the following music without changing its tempo. The first barline stays at zero. Drag the audio clip to move the recording.
+5. Press `Esc` to cancel a drag. Undo with `Ctrl+Z` and redo with `Ctrl+Y`. While paused, tempo edits, curve changes and barline alignment keep the playhead on the same beat and update the elapsed time. A tempo drag keeps the keyframe at the same horizontal position. Manual choices stay with the current target. Switching keyframes or sides in Pointer mode or switching barlines in Alignment mode restores automatic selection.
 6. The curve editor and timeline both use elapsed time. A linear ramp from 120 to 160 reaches 140 BPM halfway through its duration. Ease-in, ease-out and custom curves use the same time scale.
+7. To flatten a ramp, select the side whose tempo you want to keep and click **Constant**. For a ramp from 120 to 160, select the left side of the end keyframe for a steady 160 or the right side of the start keyframe for a steady 120. Press `Ctrl+Z` once to restore the original tempo and curve.
+8. After panning, click **Return to Playhead** beside the timeline scrollbar to find the playhead at the current zoom. The button lights up when the playhead is off screen. Clicking the score to seek also brings an off-screen playhead back into view.
 
 The editor opens version 1 and 2 `.s2v` projects. Existing ramps keep their original timing and carry a legacy beat-based label. Choosing a curve converts that segment to elapsed time, which may shift later alignment points. New saves use version 3. Save a separate copy if you still need the original in an older editor.
 

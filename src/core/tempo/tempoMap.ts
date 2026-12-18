@@ -169,9 +169,23 @@ export class TempoMapEngine {
     return true;
   }
 
-  public editSpeed(id: string, side: SpeedSide, edit: SpeedEdit, bpm: number): boolean {
+  private segmentForSide(id: string, side: SpeedSide) {
     const i = this.keyframes.findIndex(k => k.id === id);
-    const s = this.segments[side === 'left' ? i - 1 : i];
+    return this.segments[side === 'left' ? i - 1 : i];
+  }
+
+  // 以选中端为准，只改同段的另一端。两端相同即为匀速，原来的曲线记忆不用动。
+  public makeSegmentUniform(id: string, side: SpeedSide): boolean {
+    const s = this.segmentForSide(id, side);
+    if (!s || isUniform(s.a, s.b)) return false;
+    if (side === 'left') s.a.rightBpm = s.end;
+    else s.b.leftBpm = s.start;
+    this.rebuild();
+    return true;
+  }
+
+  public editSpeed(id: string, side: SpeedSide, edit: SpeedEdit, bpm: number): boolean {
+    const s = this.segmentForSide(id, side);
     if (!s || !Number.isFinite(bpm) || (edit === 'span' && !isUniform(s.a, s.b))) return false;
     const value = clampBpm(bpm);
     if (side === 'left' || edit === 'span') s.b.leftBpm = value;
@@ -181,7 +195,7 @@ export class TempoMapEngine {
   }
 
   public setCurve(id: string, mode: BezierPresetName | 'customBezier', cp?: BezierControlPoints): boolean {
-    const s = this.segments[this.keyframes.findIndex(k => k.id === id)];
+    const s = this.segmentForSide(id, 'right');
     if (!s || isUniform(s.a, s.b)) return false;
     s.a.curveToNext = mode === 'customBezier'
       ? { preset: s.a.curveToNext?.preset ?? 'linear', custom: clampBezierControlPoints(cp ?? curvePoints(s.a), curvePoints(s.a)) }

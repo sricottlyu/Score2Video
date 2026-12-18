@@ -1,5 +1,5 @@
 import type { TempoMapEngine } from '@core/tempo/tempoMap';
-import { curvePoints, isDiagonal, isUniform, MIN_BPM, MAX_BPM, type SpeedSide, type TempoKeyframe } from '@core/tempo/tempoSegment';
+import { curvePoints, isDiagonal, isUniform, sameSpeed, MIN_BPM, MAX_BPM, type SpeedSide, type TempoKeyframe } from '@core/tempo/tempoSegment';
 import type { BezierControlPoints } from '@core/tempo/cubicBezier';
 
 // 绘图和拖动共用纵轴比例。拖动中不按十位跳动刻度，超出原范围时才扩展。
@@ -21,11 +21,21 @@ export function tempoAxis(
   return { min, max, perPixel, yAt };
 }
 
+// 长段的毫秒级对轨可能只改变千分之几 BPM。保留真实速度，仅在读数相撞时补小数位。
+export function segmentBpmLabels(start: number, end: number): [string, string] {
+  let digits = 2;
+  if (!sameSpeed(start, end)) {
+    while (digits < 8 && start.toFixed(digits) === end.toFixed(digits)) digits++;
+  }
+  return [String(Number(start.toFixed(digits))), String(Number(end.toFixed(digits)))];
+}
+
 interface Point { x: number; y: number }
 interface Marker extends Point {
   id: string;
   side: SpeedSide;
   bpm: number;
+  label: string;
   uniform: boolean;
 }
 
@@ -76,8 +86,9 @@ export function drawTempoLane(
     const y0 = yAt(a.rightBpm!);
     const y1 = yAt(b.leftBpm!);
     const uniform = isUniform(a, b);
-    markers.push({ x: x0 + 5, y: y0, id: a.id, side: 'right', bpm: a.rightBpm!, uniform });
-    markers.push({ x: x1 - 5, y: y1, id: b.id, side: 'left', bpm: b.leftBpm!, uniform });
+    const [startLabel, endLabel] = segmentBpmLabels(a.rightBpm!, b.leftBpm!);
+    markers.push({ x: x0 + 5, y: y0, id: a.id, side: 'right', bpm: a.rightBpm!, label: startLabel, uniform });
+    markers.push({ x: x1 - 5, y: y1, id: b.id, side: 'left', bpm: b.leftBpm!, label: endLabel, uniform });
 
     const sample = (x: number) => yAt(engine.bpmAtTimeSec(viewStartSec + x / pxPerSec));
     const cp = curvePoints(a);
@@ -131,7 +142,7 @@ export function drawTempoLane(
 
   ctx.font = '600 10px "Segoe UI", sans-serif';
   for (const marker of markers) {
-    const { id, side: which, x, y, bpm } = marker;
+    const { id, side: which, x, y, label: text } = marker;
     if (x < -10 || x > width + 10) continue;
     const sign = which === 'left' ? -1 : 1;
     const selectedSide = id === selected && which === side;
@@ -146,7 +157,6 @@ export function drawTempoLane(
     ctx.lineWidth = 1.3;
     ctx.fill();
     ctx.stroke();
-    const text = String(Number(bpm.toFixed(2)));
     const label = sign === 1 ? x + 10 : x - 10 - ctx.measureText(text).width;
     ctx.fillStyle = selectedSide ? '#7dd3fc' : '#e2e8f0';
     ctx.fillText(text, label, y - 5);

@@ -1,3 +1,4 @@
+import { emptySelection, selectTempoSide, type TempoSelection } from './tempoSelection';
 import { create } from 'zustand';
 import type { WaveformPeakData } from '@core/audio/waveformPeaks';
 import { CommandHistory } from '@core/history/commandHistory';
@@ -127,17 +128,20 @@ function computePlaybackBounds(snap: EditableProjectSnapshot, engine: TempoMapEn
   };
 }
 
-const commandHistory = new CommandHistory<EditableProjectSnapshot>({
-  initialState: createEmptySnapshot(),
+// 撤销和重做沿用原操作的定位规则。调速与对轨均保留拍点，只有调速需要跟随关键帧平移。
+type EditKind = 'tempo' | 'alignment' | 'other';
+type ProjectRevision = { snapshot: EditableProjectSnapshot; editKind: EditKind };
+const commandHistory = new CommandHistory<ProjectRevision>({
+  initialState: { snapshot: createEmptySnapshot(), editKind: 'other' },
   maxDepth: 100
 });
 
 // 交互式连续拖拽的起点基线，用于松手时合并为单条撤回快照
-type DragBaseline = Pick<ProjectStoreState,
-  'snapshot' | 'tempoEngine' | 'timelineViewStartSec' | 'selectedKeyframeId' | 'selectedSide' | 'currentTimeSec' | 'statusNotice'>;
-let dragBaseline: DragBaseline | null = null;
+type DragBaseline = TempoSelection & Pick<ProjectStoreState,
+  'snapshot' | 'tempoEngine' | 'timelineViewStartSec' | 'currentTimeSec' | 'statusNotice'>;
+let drag: { base: DragBaseline; editKind: EditKind } | null = null;
 
-export interface ProjectStoreState {
+export interface ProjectStoreState extends TempoSelection {
   scoreBundle: LoadedScoreBundle | null;
   fileName: string | null;
   scoreFilePath: string | null;
@@ -158,10 +162,6 @@ export interface ProjectStoreState {
   videoPreviewSnapToken: number;
   activeTool: TimelineToolMode;
   snapEnabled: boolean;
-  selectedKeyframeId: string | null;
-  selectedSide: SpeedSide;
-  speedEdit: SpeedEdit;
-  alignment: Alignment;
   timelineViewStartSec: number;
   timelinePxPerSec: number;
   timelineWidthPx: number;
@@ -195,6 +195,7 @@ export interface ProjectStoreState {
   setSpeedEdit: (edit: SpeedEdit) => void;
   setAlignment: (alignment: Alignment) => void;
   setTimelineViewport: (viewStartSec: number, pxPerSec: number) => void;
+  centerTimelineOnPlayhead: () => void;
 
   beginInteractiveEdit: () => void;
   commitInteractiveEdit: () => void;
@@ -202,6 +203,7 @@ export interface ProjectStoreState {
   cancelInteractiveEdit: () => void;
   insertKeyframe: (beat: number) => void;
   editSpeed: (id: string, side: SpeedSide, edit: SpeedEdit, bpm: number, commit?: boolean) => void;
+  makeSegmentUniform: (id: string, side: SpeedSide) => void;
   deleteKeyframe: (keyframeId: string) => void;
   updateKeyframeTransition: (
     keyframeId: string, mode: BezierPresetName | 'customBezier', cp?: BezierControlPoints, commit?: boolean
@@ -243,19 +245,37 @@ function keepFrameInPlace(
   return start + (after.beatToTimeSec(frame.beat) - oldTime);
 }
 
+// 暂停时按旧速度找回拍点，再按新速度求秒数。播放中和谱外录音保留原时钟。
+function playheadAfterEdit(
+  before: DragBaseline, after: ReturnType<typeof applyNewSnapshot>, editKind: EditKind, state: ProjectStoreState
+): number {
+  const { tempoEngine: old, snapshot, currentTimeSec: time } = before;
+  let next = state.isPlaying ? state.currentTimeSec : time;
+  if (!state.isPlaying && editKind !== 'other' && time <= old.getScoreEndTimeSec()) {
+    const inScore = time >= 0 || (snapshot.countInEnabled &&
+      time >= old.computeCountInWindow(snapshot.countInBars).preStartSec);
+    if (inScore) next = after.tempoEngine.beatToTimeSec(old.timeSecToBeat(time));
+  }
+  return Math.min(after.renderEndSec, Math.max(after.renderStartSec, next));
+}
+
+function centeredTimelineStart(state: ProjectStoreState, time: number): number {
+  const min = timelineMinTime(state.renderStartSec, state.snapshot.externalAudio?.offsetSec);
+  return Math.max(min, time - state.timelineWidthPx / (2 * state.timelinePxPerSec));
+}
+
 function revealScoreSeek(state: ProjectStoreState, time: number): number {
   const { timelineViewStartSec: start, timelinePxPerSec: scale, timelineWidthPx: width } = state;
   const x = timeToTimelineX(time, start, scale);
   // 只在游标贴边或离屏时移动，连续点击相邻音符不打断浏览。
-  if (x >= 24 && x <= width - 24) return start;
-  const min = timelineMinTime(state.renderStartSec, state.snapshot.externalAudio?.offsetSec);
-  return Math.max(min, time - width / (2 * scale));
+  return x >= 24 && x <= width - 24 ? start : centeredTimelineStart(state, time);
 }
 
 function applyNewSnapshot(
   nextSnapshot: EditableProjectSnapshot,
   pushToHistory: boolean,
-  engine = buildEngineFromSnapshot(nextSnapshot)
+  engine = buildEngineFromSnapshot(nextSnapshot),
+  editKind: EditKind = 'other'
 ): Pick<
   ProjectStoreState,
   | 'snapshot'
@@ -268,7 +288,7 @@ function applyNewSnapshot(
   | 'canRedo'
 > {
   if (pushToHistory) {
-    commandHistory.push(nextSnapshot);
+    commandHistory.push({ snapshot: nextSnapshot, editKind });
   }
   const bounds = computePlaybackBounds(nextSnapshot, engine);
   return {
@@ -306,7 +326,7 @@ function initializeFromBundle(
   scoreSource: { scoreFilePath: string | null; isDemoScore: boolean }
 ): Partial<ProjectStoreState> {
   stopExternalAudio();
-  dragBaseline = null;
+  drag = null;
 
   const trackStaffModes: Record<number, StaffDisplayMode> = {};
   const visibleTrackIndices: number[] = [];
@@ -330,7 +350,7 @@ function initializeFromBundle(
     visual: { ...prevVisual }
   };
 
-  commandHistory.reset(nextSnapshot);
+  commandHistory.reset({ snapshot: nextSnapshot, editKind: 'other' });
   const engine = buildEngineFromSnapshot(nextSnapshot);
   const bounds = computePlaybackBounds(nextSnapshot, engine);
 
@@ -353,10 +373,7 @@ function initializeFromBundle(
     auditionEndSec: null,
     videoPreviewSnapToken: 0,
     activeTool: 'pointer',
-    selectedKeyframeId: null,
-    selectedSide: 'right',
-    speedEdit: 'point',
-    alignment: { left: 'span', right: 'keep' },
+    ...emptySelection,
     timelineViewStartSec: Math.min(bounds.renderStartSec - 0.4, -0.5),
     timelinePxPerSec: DEFAULT_PX_PER_SEC,
     externalAudioBuffer: null,
@@ -376,43 +393,53 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
   function changeTempo(
     commit: boolean,
     change: (engine: TempoMapEngine) => Partial<ProjectStoreState> | false,
-    fixedFrameId?: string | null
+    { fixedFrameId, editKind = 'tempo' }: { fixedFrameId?: string | null; editKind?: EditKind } = {}
   ) {
     const state = get();
-    if (!state.scoreBundle || (!commit && !dragBaseline)) return;
-    const base = commit ? state : dragBaseline!;
+    const base = commit ? state : drag?.base;
+    if (!state.scoreBundle || !base) return;
     const engine = buildEngineFromSnapshot(base.snapshot);
     const patch = change(engine);
     if (!patch) return;
     const keyframes = engine.getKeyframes();
     const next = { ...base.snapshot, keyframes, initialBpm: keyframes[0]?.rightBpm ?? null };
-    const applied = applyNewSnapshot(next, commit, engine);
-    const time = state.isPlaying ? state.currentTimeSec : base.currentTimeSec;
+    if (!commit && drag) drag.editKind = editKind;
+    const applied = applyNewSnapshot(next, commit, engine, editKind);
     set({
       ...applied,
       timelineViewStartSec: fixedFrameId ? keepFrameInPlace(base, engine, fixedFrameId, state) : state.timelineViewStartSec,
-      currentTimeSec: Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, time)),
+      currentTimeSec: playheadAfterEdit(base, applied, editKind, state),
       ...patch
     });
+    syncAudioDuringPlaybackIfNeeded(get());
+  }
+
+  // 对轨拖回起点和按 Esc 共用快照还原。前者保留这次手势，允许继续往另一侧拖。
+  function restoreDragBase(before: DragBaseline) {
+    const applied = applyNewSnapshot(before.snapshot, false, before.tempoEngine);
+    set({ ...before, ...applied, currentTimeSec: playheadAfterEdit(before, applied, 'other', get()) });
     syncAudioDuringPlaybackIfNeeded(get());
   }
 
   function restoreHistory(action: 'undo' | 'redo') {
     if (action === 'undo' ? !commandHistory.canUndo() : !commandHistory.canRedo()) return;
     stopExternalAudio();
-    dragBaseline = null;
+    drag = null;
     const state = get();
-    const snapshot = commandHistory[action]();
+    const from = commandHistory.current;
+    const to = commandHistory[action]();
+    const { snapshot } = to;
+    const editKind = (action === 'undo' ? from : to).editKind;
     const applied = applyNewSnapshot(snapshot, false);
     const previous = state.snapshot.keyframes.find(k => k.id === state.selectedKeyframeId);
     const selected = snapshot.keyframes.find(k => k.id === state.selectedKeyframeId);
-    const keep = state.activeTool === 'pointer' && selected && selected.beat === previous?.beat;
+    const keep = editKind === 'tempo' && selected && selected.beat === previous?.beat;
     set({
       ...applied,
       isPlaying: false,
       auditionEndSec: null,
-      currentTimeSec: Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, state.currentTimeSec)),
-      selectedKeyframeId: selected?.id ?? null,
+      currentTimeSec: playheadAfterEdit(state, applied, editKind, state),
+      ...selectTempoSide(state, selected?.id ?? null, state.selectedSide),
       timelineViewStartSec: keep
         ? keepFrameInPlace(state, applied.tempoEngine, selected.id, state)
         : state.timelineViewStartSec
@@ -439,10 +466,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     videoPreviewSnapToken: 0,
     activeTool: 'pointer',
     snapEnabled: true,
-    selectedKeyframeId: null,
-    selectedSide: 'right',
-    speedEdit: 'point',
-    alignment: { left: 'span', right: 'keep' },
+    ...emptySelection,
     timelineViewStartSec: -0.5,
     timelinePxPerSec: DEFAULT_PX_PER_SEC,
     timelineWidthPx: 960,
@@ -661,9 +685,10 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     setSelectedKeyframeId: (id, side = 'right') => {
-      const k = get().snapshot.keyframes.find(frame => frame.id === id);
-      set({ selectedKeyframeId: id, selectedSide: !k || k.leftBpm === undefined ? 'right'
-        : k.rightBpm === undefined ? 'left' : side });
+      const state = get();
+      const k = state.snapshot.keyframes.find(frame => frame.id === id);
+      const validSide = k?.leftBpm === undefined ? 'right' : k.rightBpm === undefined ? 'left' : side;
+      set(selectTempoSide(state, k?.id ?? null, validSide));
     },
     setSpeedEdit: speedEdit => set({ speedEdit }),
     setAlignment: alignment => set({ alignment }),
@@ -675,27 +700,35 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       });
     },
 
+    centerTimelineOnPlayhead: () => {
+      set(state => ({ timelineViewStartSec: centeredTimelineStart(state, state.currentTimeSec) }));
+    },
+
     beginInteractiveEdit: () => {
-      const { snapshot, tempoEngine, timelineViewStartSec, selectedKeyframeId, selectedSide, currentTimeSec, statusNotice } = get();
-      dragBaseline = { snapshot, tempoEngine, timelineViewStartSec, selectedKeyframeId, selectedSide, currentTimeSec, statusNotice };
+      const { snapshot, tempoEngine, timelineViewStartSec, currentTimeSec, statusNotice,
+        selectedKeyframeId, selectedSide, speedEdit, alignment } = get();
+      drag = {
+        base: { snapshot, tempoEngine, timelineViewStartSec, currentTimeSec, statusNotice,
+          selectedKeyframeId, selectedSide, speedEdit, alignment },
+        editKind: 'other'
+      };
     },
 
     commitInteractiveEdit: () => {
-      if (!dragBaseline) return;
+      if (!drag) return;
       const current = get().snapshot;
-      if (current !== dragBaseline.snapshot) {
-        commandHistory.push(current);
+      if (current !== drag.base.snapshot) {
+        commandHistory.push({ snapshot: current, editKind: drag.editKind });
         set({ canUndo: commandHistory.canUndo(), canRedo: commandHistory.canRedo() });
       }
-      dragBaseline = null;
+      drag = null;
     },
 
     cancelInteractiveEdit: () => {
-      if (!dragBaseline) return;
-      const before = dragBaseline;
-      dragBaseline = null;
-      set({ ...before, ...applyNewSnapshot(before.snapshot, false, before.tempoEngine) });
-      syncAudioDuringPlaybackIfNeeded(get());
+      if (!drag) return;
+      const before = drag.base;
+      drag = null;
+      restoreDragBase(before);
     },
 
     insertKeyframe: beat => {
@@ -704,19 +737,23 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const clamped = Math.max(0, Math.min(beat, state.tempoEngine.getTotalBeats()));
       const existing = state.snapshot.keyframes.find(k => Math.abs(k.beat - clamped) < 1e-8);
       if (existing) return state.setSelectedKeyframeId(existing.id);
-      changeTempo(true, engine => ({ selectedKeyframeId: engine.insertKeyframe(clamped), selectedSide: 'right' }));
+      changeTempo(true, engine => selectTempoSide(state, engine.insertKeyframe(clamped), 'right'));
     },
 
     editSpeed: (id, side, edit, bpm, commit = true) => {
-      changeTempo(commit, engine => engine.editSpeed(id, side, edit, bpm) && {}, id);
+      changeTempo(commit, engine => engine.editSpeed(id, side, edit, bpm) && {}, { fixedFrameId: id });
+    },
+
+    makeSegmentUniform: (id, side) => {
+      changeTempo(true, engine => engine.makeSegmentUniform(id, side) && {}, { fixedFrameId: id });
     },
 
     deleteKeyframe: id => {
-      changeTempo(true, engine => engine.deleteTempoKeyframe(id) && { selectedKeyframeId: null });
+      changeTempo(true, engine => engine.deleteTempoKeyframe(id) && emptySelection);
     },
 
     updateKeyframeTransition: (id, mode, cp, commit = true) => {
-      changeTempo(commit, engine => engine.setCurve(id, mode, cp) && {}, get().selectedKeyframeId);
+      changeTempo(commit, engine => engine.setCurve(id, mode, cp) && {}, { fixedFrameId: get().selectedKeyframeId });
     },
 
     setMeasureTimeSignature: (measureIndex, numerator, denominator) => {
@@ -737,15 +774,24 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     alignBarline: (index, time, options, commit = true) => {
-      if (get().snapshot.initialBpm === null || !Number.isFinite(time)) return;
+      const state = get();
+      const base = commit ? state : drag?.base;
+      if (!base || base.snapshot.initialBpm === null || !Number.isFinite(time)) return;
+      const original = base.tempoEngine.beatToTimeSec(base.tempoEngine.getBarStartBeat(index));
+      // 右键输入框展示到毫秒，确认原值不能改变底层时刻。拖动全程使用原始时间加鼠标位移。
+      const target = commit ? roundToMs(time) : time;
+      if (target === (commit ? Number(original.toFixed(3)) : original)) {
+        if (!commit && state.snapshot !== base.snapshot) restoreDragBase(base);
+        return;
+      }
       changeTempo(commit, engine => {
-        const result = engine.alignBarline(index, roundToMs(time), options);
+        const result = engine.alignBarline(index, target, options);
         if (!result) return false;
         return {
-          selectedKeyframeId: result.id, selectedSide: 'left',
+          ...selectTempoSide(base, result.id, 'left'),
           statusNotice: result.limited ? '已达到当前速度范围的边界。' : null
         };
-      });
+      }, { editKind: 'alignment' });
     },
 
     startSegmentAudition: (keyframeId) => {
@@ -866,7 +912,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     setExternalAudioOffsetSec: (nextOffsetSec, commit = true) => {
       const state = get();
-      const baseSnap = !commit && dragBaseline ? dragBaseline.snapshot : state.snapshot;
+      const baseSnap = !commit && drag ? drag.base.snapshot : state.snapshot;
       const prev = baseSnap.externalAudio;
       if (!prev || !Number.isFinite(nextOffsetSec)) return;
 
@@ -891,7 +937,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     setExternalAudioGainDb: (gainDb, commit = true) => {
       const state = get();
-      const baseSnap = !commit && dragBaseline ? dragBaseline.snapshot : state.snapshot;
+      const baseSnap = !commit && drag ? drag.base.snapshot : state.snapshot;
       const prev = baseSnap.externalAudio;
       if (!prev) return;
 
@@ -935,7 +981,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     setExternalAudioTrim: (clipStartSec, clipEndSec, commit = true) => {
       const state = get();
-      const baseSnap = !commit && dragBaseline ? dragBaseline.snapshot : state.snapshot;
+      const baseSnap = !commit && drag ? drag.base.snapshot : state.snapshot;
       const prev = baseSnap.externalAudio;
       if (!prev) return;
 
@@ -1035,8 +1081,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         };
 
         stopExternalAudio();
-        dragBaseline = null;
-        commandHistory.reset(restoredSnapshot);
+        drag = null;
+        commandHistory.reset({ snapshot: restoredSnapshot, editKind: 'other' });
         const engine = buildEngineFromSnapshot(restoredSnapshot);
         const bounds = computePlaybackBounds(restoredSnapshot, engine);
 
@@ -1075,10 +1121,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           currentTimeSec: bounds.renderStartSec,
           auditionEndSec: null,
           activeTool: 'pointer',
-          selectedKeyframeId: null,
-          selectedSide: 'right',
-          speedEdit: 'point',
-          alignment: { left: 'span', right: 'keep' },
+          ...emptySelection,
           timelineViewStartSec: Math.min(bounds.renderStartSec - 0.4, -0.5),
           timelinePxPerSec: DEFAULT_PX_PER_SEC,
           externalAudioBuffer: decodedAudio?.buffer ?? null,

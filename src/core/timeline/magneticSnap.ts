@@ -248,7 +248,8 @@ export function snapTimelineTime(params: {
       bestDist = dist;
       bestPriority = priority;
       bestResult = {
-        timeSec: roundToMs(candidateTimeSec),
+        // 拍点使用引擎的精确秒数，避免调慢后放大舍入误差。音频编辑在写入时再取整。
+        timeSec: candidateTimeSec,
         snappedKind: kind,
         snappedMeasureIndex: measureIndex,
         snappedBeat: beat

@@ -137,10 +137,12 @@ flowchart LR
    - 时间轴小节与展开后的谱面小节一一对应。修改拍号时重算拍点网格，保留关键帧在各自小节中的相对位置。
 3. **指针与小节线对轨**
    - 在 `V` 模式下，点击曲线选中该段起点右侧。左右同时命中时优先选右侧，再次点击已选标记可切换侧别。上下拖动或输入速度，点操作只改当前侧，段操作同步改变同一匀速段的两端。变速段仅允许点操作。
+   - 变速段可一键改为匀速。选中 B 的左侧，以该速度覆盖 A 的右侧。选中 B 的右侧，以该速度覆盖 C 的左侧。保留该段原有的预设、控制点和计时方式。再次通过点操作拉开两端速度时恢复原曲线。转为匀速可单步撤销和重做。
    - 调速时，时间轴随当前关键帧的时刻变化等量平移，保持它原来的横坐标。上下拖动时维持按下时的速度刻度，超出显示范围才扩展。取消操作会恢复原视图。
-   - 拖动谱面仅浏览。点击谱面定位时，若播放头在时间轴视野外或靠近边缘，则保持缩放并尽量将播放头移到中间。点击相邻可见位置时保留视图。
-   - 在 `W` 模式下，单击小节线插入或选中关键帧，左右拖动或右键输入精确到毫秒的秒数。第一小节线固定在零秒，录音偏移通过拖动音频块调整。
-   - 对连续三帧 A、B、C，移动 B 时保持 A 的时刻。左侧可选点操作或段操作。右侧选择点操作或段操作时保持 C 的时刻，选择不变时保留 B 到 C 的速度，后续内容与 B 平移相同的时间。默认左侧段操作、右侧不变。两种工具均只在对应侧匀速时允许段操作。
+   - 暂停调速、修改曲线或对轨时，先按原速度求出游标所在的拍点，再按新速度换算该拍点的时刻。预备拍同样按拍点换算。播放中及谱外录音区域保留秒数。撤销或重做沿用对应编辑的定位规则，以当前浏览位置为准。
+   - 拖动谱面仅浏览。点击谱面定位时，若播放头在时间轴视野外或靠近边缘，则保持缩放并尽量将播放头移到中间。点击相邻可见位置时保留视图。底部滚动条旁的“回到游标”可手动执行相同的居中操作，离屏时高亮。该操作只平移视图，不计入撤销历史。
+   - 在 `W` 模式下，单击小节线插入或选中关键帧，左右拖动或右键输入精确到毫秒的秒数。第一小节线固定在零秒，录音偏移通过拖动音频块调整。拖动按原始时刻加鼠标位移计算，视图保持不动。同一次拖动回到起点时恢复原快照，不留下临时关键帧或撤销记录。确认未改动的毫秒读数保留原始精度。
+   - 对连续三帧 A、B、C，移动 B 时保持 A 的时刻。左侧可选点操作或段操作。右侧选择点操作或段操作时保持 C 的时刻，选择不变时保留 B 到 C 的速度，后续内容与 B 平移相同的时间。两种工具均按对应侧的曲线分别选择默认操作，匀速用段操作，变速用点操作且禁用段操作。手选保留到切换目标，指针模式区分关键帧和侧别，对轨模式区分小节线。悬停仅预览。
    - 根据两侧在 10 至 500 BPM 内能达到的时长求出共同可行范围，限制目标时刻。每次预览均从按下鼠标时的状态计算，松手只产生一次可撤销的编辑，按 `Esc` 取消。时间约束只作用于本次操作。
 4. **局部助跑试听与撤回栈**：
    - 选中任一渐变变速区间点击“局部试听”时，播放头自动定位至该变速区间起点前 **1 整小节**（若起点即为第 1 小节则从头开始）启动实时合成试听，播完该变速区间后后延 1 拍自动停止。
@@ -332,10 +334,12 @@ flowchart LR
    - Each timeline measure corresponds to one unrolled score measure. A time signature change updates the beat grid and preserves each keyframe’s relative position within its measure.
 3. **Pointer and barline alignment**
    - In `V`, clicking a curve selects the right side of its starting keyframe. Overlapping hits favor the right side. Clicking the selected marker again switches sides. Drag vertically or enter a tempo. Point changes only that side. Span changes both ends of the same constant-tempo segment. Editing a ramp allows Point only.
+   - The Constant action flattens a ramp in one step. Selecting B’s left side copies its tempo to A’s right side. Selecting B’s right side copies its tempo to C’s left side. The segment retains its preset, control points and timing basis. Making the endpoints differ with Point restores the previous curve. The action supports single-step undo and redo.
    - During a tempo edit, the timeline pans by the change in the keyframe’s time to keep its horizontal position fixed. A vertical drag keeps the initial tempo scale until it exceeds that range. Cancelling restores the original view.
-   - Drag the score to browse. Clicking the score to seek centers an offscreen or near-edge playhead where possible, preserving zoom. Clicks on nearby visible positions leave the timeline in place.
-   - In `W`, click a barline to insert or select its keyframe. Drag horizontally or right-click to enter seconds to millisecond precision. The first barline stays at zero. Move the audio clip to adjust the recording offset.
-   - With consecutive keyframes A, B and C, moving B preserves A’s time. The left side offers Point or Span. On the right, Point or Span preserves C’s time. Keep retains the tempo of B–C and shifts subsequent music by the same time delta as B. The default is Span on the left and Keep on the right. Span requires constant tempo on that side in both tools.
+   - While paused, tempo edits, curve changes and barline alignment locate the playhead’s beat using the original tempo map and calculate its time using the new map. This also applies to the count-in. Playback and audio outside the score and count-in retain elapsed time. Undo and redo apply the corresponding edit’s rule at the current browsing position.
+   - Drag the score to browse. Clicking the score to seek centers an offscreen or near-edge playhead where possible, preserving zoom. Clicks on nearby visible positions leave the timeline in place. Return to Playhead beside the timeline scrollbar requests the same centering manually and lights up when the playhead is off screen. It only pans the view and adds no undo entry.
+   - In `W`, click a barline to insert or select its keyframe. Drag horizontally or right-click to enter seconds to millisecond precision. The first barline stays at zero. Move the audio clip to adjust the recording offset. A drag adds the pointer displacement to the exact original time without panning. Returning to the starting position during the same drag restores the original snapshot without leaving an extra keyframe or undo entry. Confirming the unchanged millisecond display preserves the original precision.
+   - With consecutive keyframes A, B and C, moving B preserves A’s time. The left side offers Point or Span. On the right, Point or Span preserves C’s time. Keep retains the tempo of B–C and shifts subsequent music by the same time delta as B. Both tools choose independently for each side. Constant segments default to Span. Ramps default to Point and disable Span. Manual choices apply to the current keyframe side in Pointer mode or barline in Alignment mode. Hovering only previews the options.
    - The solver limits the requested time to the interval allowed by both sides at 10–500 BPM. Each preview uses the state at drag start. Releasing commits one undoable edit, and `Esc` cancels it. Time constraints apply only to this gesture.
 4. **Lead-In Segment Audition & Undo/Redo Stack**:
    - Clicking "Audition Segment" on a continuous tempo transition starts real-time preview **1 full measure prior** to the transition start (or from Measure 1 if at the beginning) and stops 1 beat after the transition end.
