@@ -1,5 +1,5 @@
 import {
-  clampBezierControlPoints, evaluateCubicBezierEasing, splitBezier, type BezierControlPoints, type BezierPresetName
+  clampBezierControlPoints, splitBezier, type BezierControlPoints, type BezierPresetName
 } from './cubicBezier';
 import {
   TempoSegment, clampBpm, curvePoints, durationEditor, floorIndex, isUniform,
@@ -104,13 +104,23 @@ export class TempoMapEngine {
     return this.segments[floorIndex(this.segments, beat, s => s.a.beat)];
   }
 
+  private atTime(time: number) {
+    return this.segments[floorIndex(this.segments, time, s => s.startTime)];
+  }
+
+  public bpmAtTimeSec(time: number): number {
+    if (!this.segments.length) return 120;
+    if (time <= 0) return this.segments[0].start;
+    if (time >= this.totalTime) return this.segments.at(-1)!.end;
+    return this.atTime(time).bpmAtTime(time);
+  }
+
   public bpmAtBeat(beat: number): number {
     if (!this.segments.length) return 120;
     if (beat >= this.totalBeats) return this.segments.at(-1)!.end;
     const s = this.atBeat(beat);
     if (beat <= s.a.beat || isUniform(s.a, s.b)) return s.start;
-    const u = (beat - s.a.beat) / s.beats;
-    return s.start + (s.end - s.start) * evaluateCubicBezierEasing(u, s.cp);
+    return s.bpmAtProgress(s.progressAtBeat(beat));
   }
 
   public beatToTimeSec(beat: number): number {
@@ -124,7 +134,7 @@ export class TempoMapEngine {
     if (!Number.isFinite(time)) return 0;
     if (time <= 0) return time * this.bpmAtBeat(0) / 60;
     if (time >= this.totalTime) return this.totalBeats + (time - this.totalTime) * this.bpmAtBeat(this.totalBeats) / 60;
-    return this.segments[floorIndex(this.segments, time, s => s.startTime)].beatAt(time);
+    return this.atTime(time).beatAt(time);
   }
 
   public insertKeyframe(beat: number): string {
@@ -139,9 +149,9 @@ export class TempoMapEngine {
     if (memory) {
       k.curveToNext = memory;
       if (!isUniform(s.a, s.b) && (memory.custom || memory.preset !== 'linear')) {
-        const [left, right] = splitBezier(s.cp, (beat - s.a.beat) / s.beats);
-        s.a.curveToNext = { preset: memory.preset, custom: left };
-        k.curveToNext = { preset: memory.preset, custom: right };
+        const [left, right] = splitBezier(s.cp, s.progressAtBeat(beat));
+        s.a.curveToNext = { ...memory, custom: left };
+        k.curveToNext = { ...memory, custom: right };
       }
     }
     this.keyframes.splice(this.keyframes.indexOf(s.b), 0, k);

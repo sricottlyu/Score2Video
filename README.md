@@ -21,7 +21,10 @@
 2. 按 `V` 进入指针模式。选中关键帧的左侧或右侧三角形，上下拖动或输入速度。**点操作**只改选中的一侧，**段操作**同时改变相邻匀速段的两端。点击曲线可选中该段起点的右侧。
 3. 例如，要从 120 渐快到 160，随后立刻回到 120，在原本 120 的段落中间加一帧，用点操作把左侧改成 160。要让后段保持 160，再选右侧，用段操作改成 160。
 4. 按 `W` 进入对轨模式。单击小节线插入或选中关键帧，左右拖动对齐波形，右键可输入精确到毫秒的秒数。默认调整左侧匀速段，右侧速度不变，后续内容随之平移。右侧改用点或段操作可保持下一帧的时刻。第一小节线固定在零秒，要移动录音请拖动音频块。
-5. 拖动时按 `Esc` 取消。用 `Ctrl+Z` 撤销，`Ctrl+Y` 重做。新版可以读入第 1 版 `.s2v` 工程，保存时使用第 2 版。需要继续使用旧软件时，请另存一份。
+5. 拖动时按 `Esc` 取消。用 `Ctrl+Z` 撤销，`Ctrl+Y` 重做。上下拖动调速时，关键帧的横向位置保持不动。在谱面上点击定位时，时间轴会将跑出画面的游标带回视野，保留当前缩放。
+6. 曲线小图和时间轴都按经过的时间显示速度。选择线性从 120 渐快到 160 时，经过一半时间恰好是 140 BPM。缓入、缓出和自定义曲线也按时间计算。
+
+可以打开第 1、2 版 `.s2v` 工程。已有的变速段会标注“旧版按拍”，保持原来的时刻。重新选择曲线会把这一段改为按秒计算，可能影响后续对轨位置。保存时使用第 3 版格式。若还要用旧软件打开原工程，请另存一份。
 
 ## 开发与验证指令
 
@@ -69,7 +72,10 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 2. Press `V` for the pointer. Select a keyframe’s left or right triangle, then drag vertically or type a tempo. **Point** changes the selected side. **Span** changes both ends of the adjacent constant-tempo segment. Clicking a curve selects the right side of its starting keyframe.
 3. To accelerate from 120 to 160 and immediately return to 120, add a keyframe halfway through a passage at 120. Use Point to change its left side to 160. To continue at 160 instead, select its right side and use Span to set it to 160.
 4. Press `W` for alignment. Click a barline to insert or select a keyframe, drag horizontally to match the waveform, or right-click to enter seconds with millisecond precision. By default, the preceding constant-tempo segment changes and later music shifts in time with its tempo intact. Choose Point or Span on the right to keep the next keyframe’s time fixed. The first barline stays at zero. Drag the audio clip to move the recording.
-5. Press `Esc` to cancel a drag. Undo with `Ctrl+Z` and redo with `Ctrl+Y`. The editor reads version 1 `.s2v` projects and saves version 2. Save a separate copy if you still need to use the old editor.
+5. Press `Esc` to cancel a drag. Undo with `Ctrl+Z` and redo with `Ctrl+Y`. A tempo drag keeps the keyframe at the same horizontal position. Clicking the score brings an off-screen playhead back into view at the current zoom.
+6. The curve editor and timeline both use elapsed time. A linear ramp from 120 to 160 reaches 140 BPM halfway through its duration. Ease-in, ease-out and custom curves use the same time scale.
+
+The editor opens version 1 and 2 `.s2v` projects. Existing ramps keep their original timing and carry a legacy beat-based label. Choosing a curve converts that segment to elapsed time, which may shift later alignment points. New saves use version 3. Save a separate copy if you still need the original in an older editor.
 
 ## Development Commands
 

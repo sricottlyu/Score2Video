@@ -76,8 +76,10 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
     ];
 
     const engine = new TempoMapEngine({ measures, keyframes });
-    // 解析积分结果：∫_0^8 60 / (60 + 7.5s) ds = 8 * ln(2) ≈ 5.545177444s
-    const expectedAtBeat8 = 8 * Math.log(2);
+    // 60 到 120 的平均速度为 90 BPM。前半程时间内经过 10/3 拍。
+    const expectedAtBeat8 = 8 * 60 / 90;
+    expect(engine.timeSecToBeat(expectedAtBeat8 / 2)).toBeCloseTo(10 / 3, 10);
+    expect(engine.bpmAtBeat(10 / 3)).toBeCloseTo(90, 10);
     expect(Math.abs(engine.beatToTimeSec(8) - expectedAtBeat8)).toBeLessThan(1e-5);
 
     for (const beat of [0.5, 2.3, 4, 6.75, 8, 12.25]) {
@@ -86,6 +88,58 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
       const roundTripTime = engine.beatToTimeSec(roundTripBeat);
       expect(Math.abs(roundTripTime - t)).toBeLessThan(1e-5); // < 0.01ms
     }
+  });
+
+  it.each([[10, 109.8], [109.8, 10], [10, 500], [500, 10]])(
+    '线性变速 %d → %d 在秒轴上是直线，按拍反查、分割后结果一致', (start, end) => {
+      const engine = new TempoMapEngine({ measures: createStandardMeasures(2), keyframes: [
+        { id: 'a', beat: 0, rightBpm: start }, { id: 'b', beat: 8, leftBpm: end }
+      ] });
+      const seconds = 960 / (start + end);
+      expect(engine.getScoreEndTimeSec()).toBeCloseTo(seconds, 10);
+      for (const split of [false, true]) {
+        if (split) engine.insertKeyframe(2.25);
+        for (let i = 0; i <= 20; i++) {
+          const u = i / 20;
+          const bpm = start + (end - start) * u;
+          const time = seconds * u;
+          const beat = time * (start + bpm) / 120;
+          expect(engine.timeSecToBeat(time)).toBeCloseTo(beat, 9);
+          expect(engine.beatToTimeSec(beat)).toBeCloseTo(time, 9);
+          expect(engine.bpmAtTimeSec(time)).toBeCloseTo(bpm, 8);
+          expect(engine.bpmAtBeat(beat)).toBeCloseTo(bpm, 8);
+        }
+      }
+    }
+  );
+
+  it('缓动与自定义曲线的横轴都使用秒数，切换到同形自定义曲线不改变时间', () => {
+    const { engine, id } = standard();
+    engine.editSpeed(id, 'left', 'point', 300);
+    const total = engine.beatToTimeSec(8);
+    engine.setCurve('start', 'customBezier');
+    expect(engine.beatToTimeSec(8)).toBeCloseTo(total, 10);
+    // x(t) = t，y(t) = t³，平均值 1/4。
+    engine.setCurve('start', 'customBezier', { x1: 1 / 3, y1: 0, x2: 2 / 3, y2: 0 });
+    const seconds = 480 / (120 + 180 / 4);
+    expect(engine.beatToTimeSec(8)).toBeCloseTo(seconds, 10);
+    expect(engine.bpmAtBeat(engine.timeSecToBeat(seconds / 2))).toBeCloseTo(142.5, 9);
+    engine.alignBarline(2, 3, { left: 'point', right: 'keep' });
+    expect(engine.getKeyframes()[1].leftBpm).toBeCloseTo(280, 8);
+  });
+
+  it('秒轴和小图在同一时间进度读到相同的自定义渐慢，突变处按右侧速度播放', () => {
+    const { engine, id } = standard();
+    engine.editSpeed(id, 'left', 'point', 30);
+    const cp = { x1: 0.25, y1: 0.85, x2: 0.5, y2: 1 };
+    engine.setCurve('start', 'customBezier', cp);
+    const duration = engine.beatToTimeSec(8);
+    for (const u of [0, 0.05, 0.25, 0.5, 0.75, 0.99]) {
+      const expected = 120 - 90 * evaluateCubicBezierEasing(u, cp);
+      expect(engine.bpmAtTimeSec(duration * u)).toBeCloseTo(expected, 9);
+      expect(engine.bpmAtBeat(engine.timeSecToBeat(duration * u))).toBeCloseTo(expected, 9);
+    }
+    expect(engine.bpmAtTimeSec(duration)).toBe(120);
   });
 
   it('中途修改拍号保持与谱面小节 1:1 绑定并即时重算拍长，且支持弱起小节', () => {
@@ -133,12 +187,12 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
   it('点操作只改入速，段操作同步后段，跳变处采用右速度', () => {
     const { engine, id } = standard();
     engine.editSpeed(id, 'left', 'point', 160);
-    expect(engine.bpmAtBeat(4)).toBe(140);
+    expect(engine.bpmAtBeat(engine.timeSecToBeat(240 / 140))).toBeCloseTo(140, 8);
     expect(engine.bpmAtBeat(8)).toBe(120);
     expect(engine.editSpeed(id, 'left', 'span', 100)).toBe(false);
-    expect(engine.getScoreEndTimeSec()).toBeCloseTo(7.45218, 4);
+    expect(engine.getScoreEndTimeSec()).toBeCloseTo(480 / 140 + 4, 8);
     engine.editSpeed(id, 'right', 'span', 160);
-    expect(engine.getScoreEndTimeSec()).toBeCloseTo(6.45218, 4);
+    expect(engine.getScoreEndTimeSec()).toBeCloseTo(480 / 140 + 3, 8);
   });
 
   for (const left of ['span', 'point'] as const) {
@@ -150,8 +204,8 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
         expect(engine.beatToTimeSec(8)).toBeCloseTo(3.5, 8);
         expect(engine.beatToTimeSec(16)).toBeCloseTo(right === 'keep' ? 7.5 : 8, 8);
         expect(a.rightBpm).toBeCloseTo(left === 'span' ? 480 / 3.5 : 120, 7);
-        expect(b.leftBpm).toBeCloseTo(left === 'span' ? 480 / 3.5 : 155.84544, 4);
-        expect(b.rightBpm).toBeCloseTo(right === 'keep' ? 120 : right === 'point' ? 94.35958 : 480 / 4.5, 4);
+        expect(b.leftBpm).toBeCloseTo(left === 'span' ? 480 / 3.5 : 960 / 3.5 - 120, 4);
+        expect(b.rightBpm).toBeCloseTo(right === 'keep' ? 120 : right === 'point' ? 960 / 4.5 - 120 : 480 / 4.5, 4);
         expect(c.leftBpm).toBeCloseTo(right === 'span' ? 480 / 4.5 : 120, 7);
       });
     }
@@ -191,7 +245,7 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
     engine.setCurve('start', 'easeIn');
     expect(engine.deleteTempoKeyframe(id)).toBe(true);
     expect(engine.getKeyframes()[0].curveToNext).toBeUndefined();
-    expect(engine.bpmAtBeat(8)).toBe(110);
+    expect(engine.bpmAtBeat(engine.timeSecToBeat(480 / 110))).toBeCloseTo(110, 8);
     expect(engine.deleteTempoKeyframe('start')).toBe(false);
     expect(engine.deleteTempoKeyframe('end')).toBe(false);
   });
@@ -233,12 +287,13 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
     expect(engine.bpmAtBeat(12)).toBe(138);
     expect(engine.setCurve('first', 'easeIn')).toBe(false);
     engine.editSpeed(result.id, 'left', 'point', 138);
-    const mid = engine.bpmAtBeat(6);
+    const atHalfTime = () => engine.bpmAtBeat(engine.timeSecToBeat(engine.beatToTimeSec(12) / 2));
+    const mid = atHalfTime();
     expect(mid).toBeCloseTo((720 / 3.756 + 138) / 2, 6);
     engine.setCurve('first', 'easeIn');
-    expect(engine.bpmAtBeat(6)).toBeGreaterThan(mid);
+    expect(atHalfTime()).toBeGreaterThan(mid);
     engine.setCurve('first', 'customBezier', { x1: 0.1, y1: 0.9, x2: 0.8, y2: 1 });
-    expect(engine.bpmAtBeat(6)).toBeLessThan(mid);
+    expect(atHalfTime()).toBeLessThan(mid);
     expect(engine.getKeyframes()[0].curveToNext?.preset).toBe('easeIn');
     expect(engine.bpmAtBeat(12)).toBe(138);
   });
@@ -264,6 +319,6 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
     expect(engine.getKeyframes()[0].curveToNext).toBeUndefined();
     expect(engine.bpmAtBeat(8)).toBe(120);
     engine.editSpeed('end', 'left', 'point', 160);
-    expect(engine.bpmAtBeat(8)).toBe(140);
+    expect(engine.bpmAtBeat(engine.timeSecToBeat(480 / 140))).toBeCloseTo(140, 8);
   });
 });

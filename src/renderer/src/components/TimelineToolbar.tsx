@@ -53,7 +53,7 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
   const isAuditioning = isPlaying && auditionEndSec !== null;
 
   const beat = tempoEngine.timeSecToBeat(Math.max(0, currentTimeSec));
-  const currentBpm = tempoEngine.bpmAtBeat(Math.max(0, beat));
+  const currentBpm = tempoEngine.bpmAtTimeSec(currentTimeSec);
   const currentMeasure =
     measures.find(
       (m) => beat >= m.startBeat - 1e-5 && beat < m.startBeat + m.durationBeats - 1e-5

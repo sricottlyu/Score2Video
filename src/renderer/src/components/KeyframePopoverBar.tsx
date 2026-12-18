@@ -78,6 +78,7 @@ export function KeyframePopoverBar() {
   const memory = a.curveToNext;
   const preset = memory?.preset ?? 'linear';
   const mode = memory?.custom ? 'customBezier' : preset;
+  const legacy = !uniform && memory?.legacyBeat;
   const ownerMeasure = measures.find(m => selectedKf.beat >= m.startBeat - 1e-8 &&
     selectedKf.beat < m.startBeat + m.durationBeats - 1e-8);
   const timeLabel = ownerMeasure ? 'M' + ownerMeasure.originalBarNumber +
@@ -144,14 +145,19 @@ export function KeyframePopoverBar() {
       <div className="kf-section kf-transition">
         <span className="kf-label-muted">{side === 'left' ? '前段' : '后段'} {uniform ? '匀速' :
           Number(a.rightBpm!.toFixed(2)) + ' → ' + Number(b.leftBpm!.toFixed(2))}</span>
+        {legacy && <span className="kf-badge" title="沿用原工程的节奏。选择右侧曲线会改为按秒计算，可能改变后续对轨位置。">
+          旧版按拍 · {PRESETS[mode]}
+        </span>}
         {!uniform && <div className="kf-mode-pills">
           {(Object.keys(PRESETS) as (keyof typeof PRESETS)[]).map(key =>
-            <button type="button" key={key} className={mode === key ? 'is-active' : ''}
+            <button type="button" key={key} className={!legacy && mode === key ? 'is-active' : ''}
+              title={legacy ? '切换到按秒变速，会重新计算时长。可用 Ctrl+Z 撤销。' : '横轴为时间，纵轴为 BPM'}
               onClick={() => updateKeyframeTransition(a.id, key)}>{PRESETS[key]}</button>
           )}
         </div>}
       </div>
-      {!uniform && <CurveEditor key={a.id} id={a.id} cp={curvePoints(a)} preset={preset} custom={!!memory?.custom} />}
+      {!uniform && !legacy && <CurveEditor key={a.id} id={a.id} cp={curvePoints(a)}
+        descending={b.leftBpm! < a.rightBpm!} preset={preset} custom={!!memory?.custom} />}
       <div className="kf-section kf-actions-right">
         <button type="button" className="btn-secondary kf-audition-btn" onClick={() => startSegmentAudition(a.id)}
           title="带一小节助跑试听本段"><Headphones size={13} /> 试听</button>
@@ -165,8 +171,8 @@ export function KeyframePopoverBar() {
   );
 }
 
-function CurveEditor({ id, cp, preset, custom }: {
-  id: string; cp: BezierControlPoints; preset: BezierPresetName; custom: boolean
+function CurveEditor({ id, cp, preset, custom, descending }: {
+  id: string; cp: BezierControlPoints; preset: BezierPresetName; custom: boolean; descending: boolean
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ point: number; original: BezierControlPoints; x: number; y: number; size: number } | null>(null);
@@ -176,10 +182,11 @@ function CurveEditor({ id, cp, preset, custom }: {
   const extra = Math.max(0, shape.x1 - 1, shape.y1 - 1, -shape.x2, -shape.y2);
   const SIZE = 60 / (1 + 2 * extra);
   const PAD = (76 - SIZE) / 2;
+  const yAt = (fraction: number) => PAD + (descending ? fraction : 1 - fraction) * SIZE;
   const p1x = PAD + cp.x1 * SIZE;
-  const p1y = PAD + (1 - cp.y1) * SIZE;
+  const p1y = yAt(cp.y1);
   const p2x = PAD + cp.x2 * SIZE;
-  const p2y = PAD + (1 - cp.y2) * SIZE;
+  const p2y = yAt(cp.y2);
 
   function startDrag(e: ReactPointerEvent, point: number) {
     drag.current = { point, original: cp, x: e.clientX, y: e.clientY, size: SIZE };
@@ -191,7 +198,7 @@ function CurveEditor({ id, cp, preset, custom }: {
     if (!drag.current) return;
     const { point, original, x, y, size } = drag.current;
     const dx = (e.clientX - x) / size;
-    const dy = (y - e.clientY) / size;
+    const dy = (descending ? e.clientY - y : y - e.clientY) / size;
     updateKeyframeTransition(id, 'customBezier', point === 1 ?
       { ...original, x1: original.x1 + dx, y1: original.y1 + dy } :
       { ...original, x2: original.x2 + dx, y2: original.y2 + dy }, false);
@@ -226,15 +233,15 @@ function CurveEditor({ id, cp, preset, custom }: {
       <rect x={PAD} y={PAD} width={SIZE} height={SIZE} className="bezier-pad-grid" />
       <line
         x1={PAD}
-        y1={PAD + SIZE}
+        y1={yAt(0)}
         x2={PAD + SIZE}
-        y2={PAD}
+        y2={yAt(1)}
         className="bezier-pad-diag"
       />
-      <line x1={PAD} y1={PAD + SIZE} x2={p1x} y2={p1y} className="bezier-pad-arm" />
-      <line x1={PAD + SIZE} y1={PAD} x2={p2x} y2={p2y} className="bezier-pad-arm" />
+      <line x1={PAD} y1={yAt(0)} x2={p1x} y2={p1y} className="bezier-pad-arm" />
+      <line x1={PAD + SIZE} y1={yAt(1)} x2={p2x} y2={p2y} className="bezier-pad-arm" />
       <path
-        d={`M ${PAD} ${PAD + SIZE} C ${p1x} ${p1y}, ${p2x} ${p2y}, ${PAD + SIZE} ${PAD}`}
+        d={`M ${PAD} ${yAt(0)} C ${p1x} ${p1y}, ${p2x} ${p2y}, ${PAD + SIZE} ${yAt(1)}`}
         className="bezier-pad-curve"
       />
       <circle

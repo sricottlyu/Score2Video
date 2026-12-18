@@ -1,5 +1,5 @@
 import type { TempoMapEngine } from '@core/tempo/tempoMap';
-import { curvePoints, isUniform, MIN_BPM, MAX_BPM, type SpeedSide, type TempoKeyframe } from '@core/tempo/tempoSegment';
+import { curvePoints, isDiagonal, isUniform, MIN_BPM, MAX_BPM, type SpeedSide, type TempoKeyframe } from '@core/tempo/tempoSegment';
 import type { BezierControlPoints } from '@core/tempo/cubicBezier';
 
 // 绘图和拖动共用纵轴比例。拖动中不按十位跳动刻度，超出原范围时才扩展。
@@ -79,13 +79,16 @@ export function drawTempoLane(
     markers.push({ x: x0 + 5, y: y0, id: a.id, side: 'right', bpm: a.rightBpm!, uniform });
     markers.push({ x: x1 - 5, y: y1, id: b.id, side: 'left', bpm: b.leftBpm!, uniform });
 
-    const sample = (x: number) => yAt(engine.bpmAtBeat(engine.timeSecToBeat(viewStartSec + x / pxPerSec)));
+    const sample = (x: number) => yAt(engine.bpmAtTimeSec(viewStartSec + x / pxPerSec));
+    const cp = curvePoints(a);
+    const legacy = a.curveToNext?.legacyBeat;
     let prev = { x: Math.max(0, x0), y: x0 < 0 ? sample(0) : y0 };
     const start = prev.x;
     const end = Math.min(width, x1);
     ctx.beginPath();
     ctx.moveTo(start, prev.y);
-    if (!uniform) {
+    // 秒轴上的线性段只需一条线，绘图与命中共用相同端点。
+    if (!uniform && (legacy || !isDiagonal(cp))) {
       for (let x = start + 2; x < end; x += 2) {
         const point = { x, y: sample(x) };
         line(prev, point, a.id);
@@ -104,8 +107,7 @@ export function drawTempoLane(
     ctx.fillStyle = active === i ? 'rgba(56,189,248,0.14)' : 'rgba(59,130,246,0.09)';
     ctx.fill();
 
-    if (uniform || i !== active || x1 - x0 < 56) continue;
-    const cp = curvePoints(a);
+    if (uniform || legacy || i !== active || x1 - x0 < 56) continue;
     for (const point of [1, 2] as const) {
       const x = x0 + cp[point === 1 ? 'x1' : 'x2'] * (x1 - x0);
       const y = y0 + cp[point === 1 ? 'y1' : 'y2'] * (y1 - y0);

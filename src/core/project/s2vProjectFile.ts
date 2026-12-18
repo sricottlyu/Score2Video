@@ -2,15 +2,17 @@ import type { StaffDisplayMode } from '@core/score/scoreLoader';
 import type { ScrollMappingMode } from '@core/spatial/spatialMap';
 import { clampAnchorRatio } from '@core/spatial/playheadChoreography';
 import { clampBezierControlPoints } from '@core/tempo/cubicBezier';
+import { isUniform } from '@core/tempo/tempoSegment';
 import {
   clampBpm,
+  completeKeyframes,
   TempoMapEngine,
   type MeasureTimingInfo,
   type TempoKeyframe
 } from '@core/tempo/tempoMap';
 
 export const S2V_PROJECT_FORMAT = 'score2video-project' as const;
-export const S2V_PROJECT_VERSION = 2 as const;
+export const S2V_PROJECT_VERSION = 3 as const;
 export const MIN_AUDIO_GAIN_DB = -24;
 export const MAX_AUDIO_GAIN_DB = 12;
 
@@ -116,7 +118,7 @@ function readKeyframes(
       x1: asFiniteNumber(cp.x1, 0), y1: asFiniteNumber(cp.y1, 0),
       x2: asFiniteNumber(cp.x2, 1), y2: asFiniteNumber(cp.y2, 1)
     };
-    const custom = clampBezierControlPoints(points, version === 2 ? points : undefined);
+    const custom = clampBezierControlPoints(points, version >= 2 ? points : undefined);
     return { preset, custom } as const;
   }
 
@@ -142,19 +144,29 @@ function readKeyframes(
       if (k.curveToNext) {
         const curve = assertRecord(k.curveToNext, '曲线记忆');
         frame.curveToNext = readCurve(curve.preset, curve.custom);
+        if (curve.legacyBeat === true) frame.curveToNext.legacyBeat = true;
       }
     }
     return frame;
   });
-  const engine = new TempoMapEngine({
-    measures, keyframes: frames.length ? frames : [{ id: 'start', beat: 0, rightBpm: initial }]
-  });
-  if (version === 1 && Array.isArray(snapshot.anchors)) {
-    // 时间已经编码在实际速度中。只补旧工程没有对应节点的小节线，不重复拉伸。
-    for (const item of snapshot.anchors) {
-      const i = asFiniteNumber(assertRecord(item, '旧锚点').measureIndex, -1);
-      if (Number.isInteger(i) && i > 0 && i <= measures.length) engine.insertKeyframe(engine.getBarStartBeat(i));
+  const total = measures.reduce((sum, m) => sum + m.durationBeats, 0);
+  const keyframes = completeKeyframes(frames, total, initial);
+  if (version < 3) {
+    // 第 2 版允许不写默认线性曲线。先补全首尾，再识别真正影响旧工程时刻的变速段。
+    for (let i = 0; i < keyframes.length - 1; i++) {
+      const a = keyframes[i];
+      if (!isUniform(a, keyframes[i + 1])) {
+        a.curveToNext = { ...(a.curveToNext ?? { preset: 'linear' }), legacyBeat: true };
+      }
     }
+  }
+  if (version !== 1 || !Array.isArray(snapshot.anchors)) return keyframes;
+
+  // 时间已经编码在实际速度中。只补旧工程没有对应节点的小节线，不重复拉伸。
+  const engine = new TempoMapEngine({ measures, keyframes });
+  for (const item of snapshot.anchors) {
+    const i = asFiniteNumber(assertRecord(item, '旧锚点').measureIndex, -1);
+    if (Number.isInteger(i) && i > 0 && i <= measures.length) engine.insertKeyframe(engine.getBarStartBeat(i));
   }
   return engine.getKeyframes();
 }
@@ -181,7 +193,7 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
   if (root.format !== S2V_PROJECT_FORMAT) {
     throw new Error('不是有效的 Score2Video 工程文件（缺少 format 标识）。');
   }
-  if (root.version !== 1 && root.version !== S2V_PROJECT_VERSION) {
+  if (root.version !== 1 && root.version !== 2 && root.version !== S2V_PROJECT_VERSION) {
     throw new Error(`不支持的工程版本号：${String(root.version)}`);
   }
 

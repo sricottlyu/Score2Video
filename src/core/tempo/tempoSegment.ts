@@ -1,5 +1,5 @@
 import {
-  BEZIER_PRESETS, bezierParameter, sampleBezierAxis, sampleBezierDerivative,
+  BEZIER_PRESETS, bezierParameter, evaluateCubicBezierEasing, sampleBezierAxis, sampleBezierDerivative,
   type BezierControlPoints, type BezierPresetName
 } from './cubicBezier';
 
@@ -20,6 +20,8 @@ export interface Alignment {
 export interface CurveMemory {
   preset: BezierPresetName;
   custom?: BezierControlPoints;
+  // 仅旧工程正在使用的按拍曲线保留该标记。新建和重新选择的曲线均按秒。
+  legacyBeat?: true;
 }
 
 export interface TempoKeyframe {
@@ -64,37 +66,6 @@ const GL8_WEIGHTS = [
   0.1012285362903763
 ];
 
-// 在贝塞尔参数 t 上积分 60 × 拍数 × x'(t) / BPM(y(t))。
-// 无需对每个积分采样点再反解贝塞尔。每段计算量不随小节数增加。
-const CELLS = 32;
-
-function integrate(cp: BezierControlPoints, start: number, end: number, lo: number, hi: number): number {
-  const mid = (lo + hi) / 2;
-  const half = (hi - lo) / 2;
-  let sum = 0;
-  for (let i = 0; i < 8; i++) {
-    const t = mid + half * GL8_NODES[i];
-    const bpm = start + (end - start) * sampleBezierAxis(t, cp.y1, cp.y2);
-    sum += GL8_WEIGHTS[i] * sampleBezierDerivative(t, cp.x1, cp.x2) / bpm;
-  }
-  return sum * half;
-}
-
-// 匀速和线性用解析解，其他曲线仅在构建播放映射时保存分段积分表。
-function duration(beats: number, start: number, end: number, cp: BezierControlPoints, table?: number[]) {
-  if (sameSpeed(start, end)) return 60 * beats / start;
-  if (cp.x1 === cp.y1 && cp.x2 === cp.y2) {
-    return 60 * beats * Math.log1p((end - start) / start) / (end - start);
-  }
-  let sum = 0;
-  table?.push(0);
-  for (let i = 0; i < CELLS; i++) {
-    sum += beats * 60 * integrate(cp, start, end, i / CELLS, (i + 1) / CELLS);
-    table?.push(sum);
-  }
-  return sum;
-}
-
 export function floorIndex<T>(array: T[], value: number, key: (item: T) => number) {
   let lo = 0;
   let hi = array.length;
@@ -106,8 +77,46 @@ export function floorIndex<T>(array: T[], value: number, key: (item: T) => numbe
   return lo;
 }
 
+export function isDiagonal(cp: BezierControlPoints) {
+  return cp.x1 === cp.y1 && cp.x2 === cp.y2;
+}
+
+// 在归一化横轴上积分。秒轴累计 BPM 得到拍数，旧版拍轴累计 1/BPM 得到秒数。
+// 用曲线参数 t 积分，避免每个采样点都要反解 x(t)。
+function integrate(
+  cp: BezierControlPoints, start: number, end: number, legacy: boolean, lo: number, hi: number
+): number {
+  const mid = (lo + hi) / 2;
+  const half = (hi - lo) / 2;
+  let sum = 0;
+  for (let i = 0; i < GL8_NODES.length; i++) {
+    const t = mid + half * GL8_NODES[i];
+    const bpm = start + (end - start) * sampleBezierAxis(t, cp.y1, cp.y2);
+    const dx = sampleBezierDerivative(t, cp.x1, cp.x2);
+    sum += GL8_WEIGHTS[i] * dx * (legacy ? 1 / bpm : bpm);
+  }
+  return sum * half;
+}
+
+// 秒轴的被积函数是五次多项式，一次高斯积分即可。旧版的倒数曲线仍需分段。
+function legacyMean(cp: BezierControlPoints, start: number, end: number, table?: number[]) {
+  if (sameSpeed(start, end)) return 1 / start;
+  if (isDiagonal(cp)) return Math.log1p((end - start) / start) / (end - start);
+  const cells = 32;
+  let sum = 0;
+  table?.push(0);
+  for (let i = 0; i < cells; i++) {
+    sum += integrate(cp, start, end, true, i / cells, (i + 1) / cells);
+    table?.push(sum);
+  }
+  return sum;
+}
+
 export class TempoSegment {
   private readonly table: number[] = [];
+  private readonly mean: number;
+  private readonly linear: boolean;
+  readonly legacy: boolean;
   readonly seconds: number;
   readonly beats: number;
   readonly start: number;
@@ -119,43 +128,88 @@ export class TempoSegment {
     this.start = a.rightBpm!;
     this.end = b.leftBpm!;
     this.cp = curvePoints(a);
-    this.seconds = duration(this.beats, this.start, this.end, this.cp, this.table);
+    this.linear = isDiagonal(this.cp);
+    this.legacy = !!a.curveToNext?.legacyBeat;
+    if (this.legacy) {
+      this.mean = legacyMean(this.cp, this.start, this.end, this.table);
+      this.seconds = 60 * this.beats * this.mean;
+    } else {
+      this.mean = this.linear ? (this.start + this.end) / 2 : integrate(this.cp, this.start, this.end, false, 0, 1);
+      this.seconds = 60 * this.beats / this.mean;
+    }
+  }
+
+  // 将曲线横坐标换成另一轴上的累计进度。两者都归一化至 [0, 1]。
+  private cumulative(x: number): number {
+    if (x <= 0 || x >= 1 || sameSpeed(this.start, this.end)) return x;
+    if (this.linear) {
+      const delta = this.end - this.start;
+      return this.legacy
+        ? Math.log1p(x * delta / this.start) / (delta * this.mean)
+        : x * (this.start + x * delta / 2) / this.mean;
+    }
+    const t = bezierParameter(x, this.cp);
+    if (!this.legacy) return integrate(this.cp, this.start, this.end, false, 0, t) / this.mean;
+    const cells = this.table.length - 1;
+    const i = Math.min(cells - 1, Math.floor(t * cells));
+    return (this.table[i] + integrate(this.cp, this.start, this.end, true, i / cells, t)) / this.mean;
+  }
+
+  private inverse(fraction: number): number {
+    if (fraction <= 0 || fraction >= 1 || sameSpeed(this.start, this.end)) return fraction;
+    const delta = this.end - this.start;
+    if (this.linear) {
+      if (this.legacy) return this.start * Math.expm1(fraction * this.mean * delta) / delta;
+      // 用有理化的二次方程根，避免两端速度接近时相减丢精度。
+      const bpm = Math.sqrt(this.start ** 2 + fraction * (this.end ** 2 - this.start ** 2));
+      return 2 * fraction * this.mean / (this.start + bpm);
+    }
+
+    const target = fraction * this.mean;
+    const cells = this.legacy ? this.table.length - 1 : 1;
+    const i = this.legacy ? floorIndex(this.table, target, x => x) : 0;
+    const base = this.table[i] ?? 0;
+    let lo = i / cells;
+    let hi = (i + 1) / cells;
+    let t = lo + (hi - lo) * (target - base) / ((this.table[i + 1] ?? this.mean) - base);
+    // 牛顿迭代遇到水平切线或越出区间时退回二分。
+    for (let n = 0; n < 48; n++) {
+      const err = base + integrate(this.cp, this.start, this.end, this.legacy, i / cells, t) - target;
+      if (Math.abs(err) <= this.mean * 1e-14) break;
+      if (err < 0) lo = t;
+      else hi = t;
+      const bpm = this.start + delta * sampleBezierAxis(t, this.cp.y1, this.cp.y2);
+      const slope = sampleBezierDerivative(t, this.cp.x1, this.cp.x2) * (this.legacy ? 1 / bpm : bpm);
+      const next = t - err / slope;
+      t = next > lo && next < hi ? next : (lo + hi) / 2;
+    }
+    return sampleBezierAxis(t, this.cp.x1, this.cp.x2);
+  }
+
+  progressAtBeat(beat: number): number {
+    const fraction = (beat - this.a.beat) / this.beats;
+    return this.legacy ? fraction : this.inverse(fraction);
+  }
+
+  bpmAtProgress(x: number): number {
+    if (sameSpeed(this.start, this.end)) return this.start;
+    const weight = this.linear ? x : evaluateCubicBezierEasing(x, this.cp);
+    return this.start + (this.end - this.start) * weight;
+  }
+
+  bpmAtTime(time: number): number {
+    const fraction = (time - this.startTime) / this.seconds;
+    return this.bpmAtProgress(this.legacy ? this.inverse(fraction) : fraction);
   }
 
   timeAt(beat: number): number {
-    const offset = beat - this.a.beat;
-    if (!this.table.length) {
-      const delta = (this.end - this.start) * offset / this.beats;
-      return this.startTime + duration(offset, this.start, this.start + delta, BEZIER_PRESETS.linear);
-    }
-    const t = bezierParameter(offset / this.beats, this.cp);
-    const i = Math.min(CELLS - 1, Math.floor(t * CELLS));
-    return this.startTime + this.table[i] +
-      this.beats * 60 * integrate(this.cp, this.start, this.end, i / CELLS, t);
+    const fraction = (beat - this.a.beat) / this.beats;
+    return this.startTime + this.seconds * (this.legacy ? this.cumulative(fraction) : this.inverse(fraction));
   }
 
   beatAt(time: number): number {
-    const elapsed = time - this.startTime;
-    if (sameSpeed(this.start, this.end)) return this.a.beat + elapsed * this.start / 60;
-    if (!this.table.length) {
-      const slope = (this.end - this.start) / this.beats;
-      return this.a.beat + this.start * Math.expm1(elapsed * slope / 60) / slope;
-    }
-
-    const i = Math.min(CELLS - 1, floorIndex(this.table, elapsed, x => x));
-    let lo = i / CELLS;
-    let hi = (i + 1) / CELLS;
-    let t = lo + (hi - lo) * (elapsed - this.table[i]) / (this.table[i + 1] - this.table[i]);
-    for (let n = 0; n < 32; n++) {
-      const err = this.table[i] + this.beats * 60 * integrate(this.cp, this.start, this.end, i / CELLS, t) - elapsed;
-      if (Math.abs(err) < 1e-10) break;
-      if (err < 0) lo = t;
-      else hi = t;
-      const bpm = this.start + (this.end - this.start) * sampleBezierAxis(t, this.cp.y1, this.cp.y2);
-      const next = t - err * bpm / (60 * this.beats * sampleBezierDerivative(t, this.cp.x1, this.cp.x2));
-      t = next > lo && next < hi ? next : (lo + hi) / 2;
-    }
-    return this.a.beat + this.beats * sampleBezierAxis(t, this.cp.x1, this.cp.x2);
+    const fraction = (time - this.startTime) / this.seconds;
+    return this.a.beat + this.beats * (this.legacy ? this.inverse(fraction) : this.cumulative(fraction));
   }
 }
 
@@ -165,15 +219,21 @@ export function durationEditor(segment: TempoSegment, side: SpeedSide, edit: Spe
   const span = edit === 'span' && isUniform(a, b);
   const changeStart = span || side === 'right';
   const changeEnd = span || side === 'left';
-  const at = (value: number) => duration(beats, changeStart ? value : start, changeEnd ? value : end, cp);
+  // 秒轴平均速度是两端速度的加权和，权重只由曲线形状决定。
+  const weight = isDiagonal(cp) ? 0.5 : integrate(cp, 0, 1, false, 0, 1);
+  const coefficient = span ? 1 : changeStart ? 1 - weight : weight;
+  const fixed = span ? 0 : changeStart ? end * weight : start * (1 - weight);
+  const at = (value: number) => segment.legacy
+    ? 60 * beats * legacyMean(cp, changeStart ? value : start, changeEnd ? value : end)
+    : 60 * beats / (fixed + coefficient * value);
 
   return {
     min: at(MAX_BPM),
     max: at(MIN_BPM),
     apply(seconds: number) {
       if (Math.abs(seconds - segment.seconds) < 1e-11) return;
-      let value = beats * 60 / seconds;
-      if (!span) {
+      let value = (beats * 60 / seconds - fixed) / coefficient;
+      if (segment.legacy && !span) {
         let lo = MIN_BPM;
         let hi = MAX_BPM;
         for (let i = 0; i < 48; i++) {
