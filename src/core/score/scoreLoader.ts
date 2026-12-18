@@ -1,7 +1,7 @@
 import * as alphaTab from '@coderline/alphatab';
-import { BEZIER_PRESETS } from '@core/tempo/cubicBezier';
+import { isUniform } from '@core/tempo/tempoSegment';
 import {
-  clampBpm,
+  clampBpm, completeKeyframes,
   type MeasureTimingInfo,
   type TempoKeyframe
 } from '@core/tempo/tempoMap';
@@ -96,7 +96,7 @@ function prepareLoadedScore(
   const initialBpm = initialBpmDetected ? clampBpm(unrolledScore.tempo || rawScore.tempo) : null;
 
   const measures: MeasureTimingInfo[] = [];
-  const extractedKeyframes: TempoKeyframe[] = [];
+  const markers = new Map<number, { bpm: number; linear: boolean }>();
   let cursorBeat = 0;
 
   for (let i = 0; i < unrolledScore.masterBars.length; i++) {
@@ -133,33 +133,28 @@ function prepareLoadedScore(
       const offsetBeats = Math.min(actualBeats, Math.max(0, auto.ratioPosition * fullBarBeats));
       const beatPos = cursorBeat + offsetBeats;
 
-      // 若曲谱标记了线性渐快/渐慢，则把前一段速度连线切换为线性过渡
-      if (auto.isLinear && extractedKeyframes.length > 0) {
-        extractedKeyframes[extractedKeyframes.length - 1].modeToNext = 'linear';
-      }
-
-      extractedKeyframes.push({
-        id: `kf-score-${i}-${k}`,
-        beat: beatPos,
-        bpm: clampBpm(auto.value),
-        modeToNext: 'step',
-        bezierToNext: { ...BEZIER_PRESETS.linear }
-      });
+      markers.set(beatPos, { bpm: clampBpm(auto.value), linear: auto.isLinear });
     }
-
     cursorBeat += actualBeats;
   }
 
-  // 若曲谱仅在文件头写了速度但第 0 拍无 automation，则补齐起点关键帧
-  if (initialBpm !== null && (extractedKeyframes.length === 0 || extractedKeyframes[0].beat > 1e-6)) {
-    extractedKeyframes.unshift({
-      id: 'kf-score-initial',
-      beat: 0,
-      bpm: initialBpm,
-      modeToNext: 'step',
-      bezierToNext: { ...BEZIER_PRESETS.linear }
-    });
+  const frames: TempoKeyframe[] = [];
+  if (initialBpm !== null) {
+    if (!markers.has(0)) markers.set(0, { bpm: initialBpm, linear: false });
+    for (const [beat, marker] of [...markers].sort(([a], [b]) => a - b)) {
+      const prev = frames.at(-1);
+      frames.push({
+        id: 'score-' + beat, beat, rightBpm: marker.bpm,
+        leftBpm: marker.linear ? marker.bpm : prev?.rightBpm
+      });
+    }
   }
+  const all = initialBpm === null ? [] : completeKeyframes(frames, cursorBeat, initialBpm);
+  // 两侧都匀速且边界无跳变才是冗余标记。保留即将开始渐变的等速标记。
+  const extractedKeyframes = all.filter((k, i) =>
+    !i || i === all.length - 1 || k.leftBpm !== k.rightBpm ||
+    !isUniform(all[i - 1], k) || !isUniform(k, all[i + 1])
+  );
 
   const tracks: ScoreTrackMetadata[] = unrolledScore.tracks.map((track, index) => {
     const isPercussion = track.staves.some((s) => s.isPercussion);

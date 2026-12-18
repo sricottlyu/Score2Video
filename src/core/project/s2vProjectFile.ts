@@ -1,17 +1,16 @@
 import type { StaffDisplayMode } from '@core/score/scoreLoader';
 import type { ScrollMappingMode } from '@core/spatial/spatialMap';
 import { clampAnchorRatio } from '@core/spatial/playheadChoreography';
-import { BEZIER_PRESETS, clampBezierControlPoints } from '@core/tempo/cubicBezier';
+import { clampBezierControlPoints } from '@core/tempo/cubicBezier';
 import {
   clampBpm,
-  type BarlineTimeAnchor,
+  TempoMapEngine,
   type MeasureTimingInfo,
-  type TempoKeyframe,
-  type TempoSegmentMode
+  type TempoKeyframe
 } from '@core/tempo/tempoMap';
 
 export const S2V_PROJECT_FORMAT = 'score2video-project' as const;
-export const S2V_PROJECT_VERSION = 1 as const;
+export const S2V_PROJECT_VERSION = 2 as const;
 export const MIN_AUDIO_GAIN_DB = -24;
 export const MAX_AUDIO_GAIN_DB = 12;
 
@@ -65,7 +64,6 @@ export interface EditableProjectSnapshot {
   openingDenominator: number;
   measures: MeasureTimingInfo[];
   keyframes: TempoKeyframe[];
-  anchors: BarlineTimeAnchor[];
   countInEnabled: boolean;
   countInBars: number;
   externalAudio: ExternalAudioSnapshot | null;
@@ -86,7 +84,6 @@ export interface S2vProjectDocument {
   snapshot: EditableProjectSnapshot;
 }
 
-const VALID_MODES: TempoSegmentMode[] = ['step', 'linear', 'easeIn', 'easeOut', 'customBezier'];
 const VALID_STAFF_MODES: StaffDisplayMode[] = ['both', 'tab', 'standard'];
 
 function assertRecord(value: unknown, label: string): Record<string, unknown> {
@@ -102,6 +99,64 @@ function asFiniteNumber(value: unknown, fallback: number): number {
 
 function roundMs(value: number): number {
   return Math.round(value * 1000) / 1000;
+}
+
+function readKeyframes(
+  snapshot: Record<string, unknown>, measures: MeasureTimingInfo[], initial: number, version: number
+): TempoKeyframe[] {
+  const items = Array.isArray(snapshot.keyframes) ? snapshot.keyframes : [];
+  const raw = items.map((item, i) => assertRecord(item, 'keyframes[' + i + ']'))
+    .sort((a, b) => asFiniteNumber(a.beat, 0) - asFiniteNumber(b.beat, 0));
+
+  function readCurve(mode: unknown, controls: unknown) {
+    const preset: 'linear' | 'easeIn' | 'easeOut' = mode === 'easeIn' || mode === 'easeOut' ? mode : 'linear';
+    const cp = controls ? assertRecord(controls, '贝塞尔控制点') : null;
+    if (!cp) return { preset } as const;
+    const points = {
+      x1: asFiniteNumber(cp.x1, 0), y1: asFiniteNumber(cp.y1, 0),
+      x2: asFiniteNumber(cp.x2, 1), y2: asFiniteNumber(cp.y2, 1)
+    };
+    const custom = clampBezierControlPoints(points, version === 2 ? points : undefined);
+    return { preset, custom } as const;
+  }
+
+  const frames = raw.map((k, i): TempoKeyframe => {
+    const frame: TempoKeyframe = {
+      id: typeof k.id === 'string' && k.id ? k.id : 'loaded-' + i,
+      beat: Math.max(0, asFiniteNumber(k.beat, 0))
+    };
+    if (version === 1) {
+      // 旧阶跃取上段起速，旧渐变取当时参与积分的终点，保留实际播放与跳变。
+      const prev = raw[i - 1];
+      frame.rightBpm = asFiniteNumber(k.bpm, 120);
+      if (prev) {
+        frame.leftBpm = prev.modeToNext === 'step' || !prev.modeToNext
+          ? asFiniteNumber(prev.bpm, 120) : asFiniteNumber(prev.endBpm, frame.rightBpm);
+      }
+      if (k.modeToNext && k.modeToNext !== 'step') {
+        frame.curveToNext = readCurve(k.modeToNext, k.modeToNext === 'customBezier' && k.bezierToNext);
+      }
+    } else {
+      if (typeof k.leftBpm === 'number') frame.leftBpm = k.leftBpm;
+      if (typeof k.rightBpm === 'number') frame.rightBpm = k.rightBpm;
+      if (k.curveToNext) {
+        const curve = assertRecord(k.curveToNext, '曲线记忆');
+        frame.curveToNext = readCurve(curve.preset, curve.custom);
+      }
+    }
+    return frame;
+  });
+  const engine = new TempoMapEngine({
+    measures, keyframes: frames.length ? frames : [{ id: 'start', beat: 0, rightBpm: initial }]
+  });
+  if (version === 1 && Array.isArray(snapshot.anchors)) {
+    // 时间已经编码在实际速度中。只补旧工程没有对应节点的小节线，不重复拉伸。
+    for (const item of snapshot.anchors) {
+      const i = asFiniteNumber(assertRecord(item, '旧锚点').measureIndex, -1);
+      if (Number.isInteger(i) && i > 0 && i <= measures.length) engine.insertKeyframe(engine.getBarStartBeat(i));
+    }
+  }
+  return engine.getKeyframes();
 }
 
 /**
@@ -126,7 +181,7 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
   if (root.format !== S2V_PROJECT_FORMAT) {
     throw new Error('不是有效的 Score2Video 工程文件（缺少 format 标识）。');
   }
-  if (root.version !== S2V_PROJECT_VERSION) {
+  if (root.version !== 1 && root.version !== S2V_PROJECT_VERSION) {
     throw new Error(`不支持的工程版本号：${String(root.version)}`);
   }
 
@@ -160,42 +215,8 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
     };
   });
 
-  const rawKeyframes = Array.isArray(rawSnap.keyframes) ? rawSnap.keyframes : [];
-  const keyframes: TempoKeyframe[] = rawKeyframes.map((item, idx) => {
-    const k = assertRecord(item, `keyframes[${idx}]`);
-    const modeRaw = k.modeToNext;
-    const modeToNext: TempoSegmentMode =
-      typeof modeRaw === 'string' && VALID_MODES.includes(modeRaw as TempoSegmentMode)
-        ? (modeRaw as TempoSegmentMode)
-        : 'step';
-    const rawBezier = k.bezierToNext && typeof k.bezierToNext === 'object' ? (k.bezierToNext as Record<string, unknown>) : {};
-    return {
-      id: typeof k.id === 'string' && k.id.length > 0 ? k.id : `kf-loaded-${idx}`,
-      beat: Math.max(0, asFiniteNumber(k.beat, 0)),
-      bpm: clampBpm(asFiniteNumber(k.bpm, 120)),
-      ...(typeof k.endBpm === 'number' && Number.isFinite(k.endBpm)
-        ? { endBpm: clampBpm(k.endBpm) }
-        : {}),
-      modeToNext,
-      bezierToNext: clampBezierControlPoints({
-        x1: asFiniteNumber(rawBezier.x1, BEZIER_PRESETS.linear.x1),
-        y1: asFiniteNumber(rawBezier.y1, BEZIER_PRESETS.linear.y1),
-        x2: asFiniteNumber(rawBezier.x2, BEZIER_PRESETS.linear.x2),
-        y2: asFiniteNumber(rawBezier.y2, BEZIER_PRESETS.linear.y2)
-      })
-    };
-  });
-
-  const rawAnchors = Array.isArray(rawSnap.anchors) ? rawSnap.anchors : [];
-  const anchors: BarlineTimeAnchor[] = rawAnchors
-    .map((item, idx) => {
-      const a = assertRecord(item, `anchors[${idx}]`);
-      return {
-        measureIndex: Math.round(asFiniteNumber(a.measureIndex, -1)),
-        targetTimeSec: roundMs(asFiniteNumber(a.targetTimeSec, 0))
-      };
-    })
-    .filter((a) => a.measureIndex >= 1 && a.measureIndex <= measures.length);
+  const initialBpm = typeof rawSnap.initialBpm === 'number' ? clampBpm(rawSnap.initialBpm) : null;
+  const keyframes = initialBpm === null ? [] : readKeyframes(rawSnap, measures, initialBpm, root.version);
 
   let externalAudio: ExternalAudioSnapshot | null = null;
   if (rawSnap.externalAudio !== null && rawSnap.externalAudio !== undefined) {
@@ -265,17 +286,13 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
     snapshot: {
       visibleTrackIndices,
       trackStaffModes,
-      initialBpm:
-        typeof rawSnap.initialBpm === 'number' && Number.isFinite(rawSnap.initialBpm)
-          ? clampBpm(rawSnap.initialBpm)
-          : null,
+      initialBpm: keyframes[0]?.rightBpm ?? initialBpm,
       openingNumerator: Math.min(32, Math.max(1, Math.round(asFiniteNumber(rawSnap.openingNumerator, measures[0].numerator)))),
       openingDenominator: [1, 2, 4, 8, 16].includes(Math.round(asFiniteNumber(rawSnap.openingDenominator, 4)))
         ? Math.round(asFiniteNumber(rawSnap.openingDenominator, 4))
         : measures[0].denominator,
       measures,
       keyframes,
-      anchors,
       countInEnabled: rawSnap.countInEnabled !== false,
       countInBars: Math.min(4, Math.max(1, Math.round(asFiniteNumber(rawSnap.countInBars, 1)))),
       externalAudio,

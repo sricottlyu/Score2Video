@@ -1,162 +1,109 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { SpeedInput } from './SpeedInput';
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { Headphones, RotateCcw, Trash2, X } from 'lucide-react';
-import { BEZIER_PRESETS, type BezierPresetName } from '@core/tempo/cubicBezier';
-import { clampBpm, type TempoSegmentMode } from '@core/tempo/tempoMap';
+import type { BezierControlPoints, BezierPresetName } from '@core/tempo/cubicBezier';
+import { curvePoints, isUniform, type SpeedEdit, type SpeedSide } from '@core/tempo/tempoSegment';
 import { useProjectStore } from '@renderer/store/projectStore';
 
-const PRESET_LABELS: Record<BezierPresetName, string> = {
-  linear: '线性',
-  easeIn: '缓入',
-  easeOut: '缓出'
-};
+const PRESETS = { linear: '线性', easeIn: '缓入', easeOut: '缓出', customBezier: '自定义曲线' };
+const EDITS = { point: '点操作', span: '段操作', keep: '不变' };
 
-/**
- * 选中速度关键帧时展开的紧凑属性与三次贝塞尔曲线微调条：
- * 严格遵循前置条件——仅在选中关键帧时出现，且末节点与阶跃段自动隐藏曲线手柄与助跑试听
- */
+function EditButtons({ value, uniform, allowKeep, onChange }: {
+  value: SpeedEdit | 'keep';
+  uniform: boolean;
+  allowKeep?: boolean;
+  onChange: (edit: SpeedEdit | 'keep') => void;
+}) {
+  const effective = !uniform && value === 'span' ? 'point' : value;
+  return <div className="kf-mode-pills">
+    {(['point', 'span', 'keep'] as const).map(edit =>
+      (allowKeep || edit !== 'keep') && (
+        <button key={edit} type="button" disabled={edit === 'span' && !uniform}
+          className={effective === edit ? 'is-active' : ''} aria-pressed={effective === edit}
+          title={edit === 'span' ? '仅限匀速段，同时调整本段两端速度' :
+            edit === 'point' ? '只调整本侧速度' : '保持后段速度，后续整体平移'}
+          onClick={() => onChange(edit)}>{EDITS[edit]}</button>
+      ))}
+  </div>;
+}
+
+// W 的按钮显示目标小节线实际可用的操作，偏好保留到下次遇到匀速段。
+export function AlignmentBar({ beat }: { beat?: number }) {
+  const frames = useProjectStore(s => s.snapshot.keyframes);
+  const engine = useProjectStore(s => s.tempoEngine);
+  const options = useProjectStore(s => s.alignment);
+  const setOptions = useProjectStore(s => s.setAlignment);
+  const selectedId = useProjectStore(s => s.selectedKeyframeId);
+  const target = beat ?? frames.find(k => k.id === selectedId)?.beat;
+  const before = target === undefined ? -1 : frames.findIndex(k => k.beat >= target - 1e-8) - 1;
+  const after = frames.findIndex(k => k.beat > (target ?? 0) + 1e-8);
+  const at = frames.find(k => k.beat === target);
+  return (
+    <div className="keyframe-popover-bar alignment-bar">
+      <div className="kf-section"><span className="kf-label-muted">左侧</span>
+        <EditButtons value={options.left} uniform={before < 0 || isUniform(frames[before], frames[before + 1])}
+          onChange={left => left !== 'keep' && setOptions({ ...options, left })} />
+      </div>
+      {after !== -1 && <div className="kf-section"><span className="kf-label-muted">右侧</span>
+        <EditButtons value={options.right} uniform={target === undefined || isUniform(frames[after - 1], frames[after])}
+          allowKeep onChange={right => setOptions({ ...options, right })} />
+      </div>}
+      <span className="kf-label-muted">
+        {target !== undefined ? engine.beatToTimeSec(target).toFixed(3) + ' s　' : ''}
+        {at?.leftBpm !== undefined && '左 ' + Number(at.leftBpm.toFixed(2)) + '　'}
+        {at?.rightBpm !== undefined && '右 ' + Number(at.rightBpm.toFixed(2))}
+        {target === 0 ? ' BPM · 首线固定' : at ? ' BPM' : '单击加点 · 拖动对轨 · 右键输入时间'}
+      </span>
+    </div>
+  );
+}
+
 export function KeyframePopoverBar() {
-  const scoreBundle = useProjectStore((s) => s.scoreBundle);
-  const keyframes = useProjectStore((s) => s.snapshot.keyframes);
-  const measures = useProjectStore((s) => s.snapshot.measures);
-  const selectedKeyframeId = useProjectStore((s) => s.selectedKeyframeId);
+  const keyframes = useProjectStore(s => s.snapshot.keyframes);
+  const measures = useProjectStore(s => s.snapshot.measures);
+  const id = useProjectStore(s => s.selectedKeyframeId);
+  const side = useProjectStore(s => s.selectedSide);
+  const edit = useProjectStore(s => s.speedEdit);
+  const setMeasureTimeSignature = useProjectStore(s => s.setMeasureTimeSignature);
+  const { setSelectedKeyframeId, updateKeyframeTransition, editSpeed, setSpeedEdit,
+    startSegmentAudition, deleteKeyframe } = useProjectStore.getState();
+  const index = keyframes.findIndex(k => k.id === id);
+  const selectedKf = keyframes[index];
+  const segment = side === 'left' ? index - 1 : index;
+  const a = keyframes[segment];
+  const b = keyframes[segment + 1];
+  if (!selectedKf || !a || !b) return null;
 
-  const setSelectedKeyframeId = useProjectStore((s) => s.setSelectedKeyframeId);
-  const upsertKeyframeAtBeat = useProjectStore((s) => s.upsertKeyframeAtBeat);
-  const deleteKeyframe = useProjectStore((s) => s.deleteKeyframe);
-  const updateKeyframeTransition = useProjectStore((s) => s.updateKeyframeTransition);
-  const resetKeyframePreset = useProjectStore((s) => s.resetKeyframePreset);
-  const setMeasureTimeSignature = useProjectStore((s) => s.setMeasureTimeSignature);
-  const startSegmentAudition = useProjectStore((s) => s.startSegmentAudition);
-  const beginInteractiveEdit = useProjectStore((s) => s.beginInteractiveEdit);
-  const commitInteractiveEdit = useProjectStore((s) => s.commitInteractiveEdit);
+  const uniform = isUniform(a, b);
+  const memory = a.curveToNext;
+  const preset = memory?.preset ?? 'linear';
+  const mode = memory?.custom ? 'customBezier' : preset;
+  const ownerMeasure = measures.find(m => selectedKf.beat >= m.startBeat - 1e-8 &&
+    selectedKf.beat < m.startBeat + m.durationBeats - 1e-8);
+  const timeLabel = ownerMeasure ? 'M' + ownerMeasure.originalBarNumber +
+    (selectedKf.beat === ownerMeasure.startBeat ? ' 开头' : ' +' + Number((selectedKf.beat - ownerMeasure.startBeat).toFixed(2)) + '拍') : '曲尾';
 
-  const [lastPreset, setLastPreset] = useState<BezierPresetName>('linear');
-  const [bpmDraft, setBpmDraft] = useState('');
-  const dragHandleRef = useRef<'p1' | 'p2' | null>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
-
-  const kfIndex = keyframes.findIndex((k) => k.id === selectedKeyframeId);
-  const selectedKf = kfIndex >= 0 ? keyframes[kfIndex] : null;
-
-  useEffect(() => {
-    if (!selectedKf) return;
-    setBpmDraft(String(Number(selectedKf.bpm.toFixed(1))));
-    if (
-      selectedKf.modeToNext === 'linear' ||
-      selectedKf.modeToNext === 'easeIn' ||
-      selectedKf.modeToNext === 'easeOut'
-    ) {
-      setLastPreset(selectedKf.modeToNext);
-    }
-  }, [selectedKf]);
-
-  if (!scoreBundle || !selectedKf) {
-    return null;
+  function sideButton(which: SpeedSide, bpm?: number) {
+    if (bpm === undefined) return null;
+    return <button type="button" className={which === side ? 'is-active' : ''}
+      aria-pressed={which === side} onClick={() => setSelectedKeyframeId(selectedKf.id, which)}>
+      {which === 'left' ? '◀ 左 ' : '右 ▶ '}{Number(bpm.toFixed(2))}
+    </button>;
   }
 
-  const nextKf = kfIndex < keyframes.length - 1 ? keyframes[kfIndex + 1] : null;
-  const hasNextKeyframe = nextKf !== null;
-  const showBezierControls = hasNextKeyframe && selectedKf.modeToNext !== 'step';
-  const canDelete = selectedKf.beat > 1e-4 && keyframes.length > 1;
-
-  const ownerMeasure =
-    measures.find(
-      (m) =>
-        selectedKf.beat >= m.startBeat - 1e-5 &&
-        selectedKf.beat < m.startBeat + m.durationBeats - 1e-5
-    ) ?? measures[0];
-
-  const beatOffsetInMeasure = ownerMeasure
-    ? Math.max(0, selectedKf.beat - ownerMeasure.startBeat)
-    : 0;
-
-  const handleBpmCommit = (raw: string) => {
-    const val = Number(raw);
-    if (!Number.isFinite(val) || val <= 0) {
-      setBpmDraft(String(Number(selectedKf.bpm.toFixed(1))));
-      return;
-    }
-    const clamped = clampBpm(val);
-    upsertKeyframeAtBeat({ beat: selectedKf.beat, bpm: clamped, commit: true });
-  };
-
-  const handleModeSelect = (mode: TempoSegmentMode) => {
-    if (!hasNextKeyframe) return;
-    if (mode === 'linear' || mode === 'easeIn' || mode === 'easeOut') {
-      setLastPreset(mode);
-      updateKeyframeTransition(selectedKf.id, mode, { ...BEZIER_PRESETS[mode] }, true);
-      return;
-    }
-    updateKeyframeTransition(selectedKf.id, mode, selectedKf.bezierToNext, true);
-  };
-
-  // 76x76 贝塞尔交互小画板拖拽逻辑（内框边距 8px，有效坐标区 60x60）
-  const PAD = 8;
-  const SIZE = 60;
-  const cp = selectedKf.bezierToNext;
-  const p1x = PAD + cp.x1 * SIZE;
-  const p1y = PAD + (1 - cp.y1) * SIZE;
-  const p2x = PAD + cp.x2 * SIZE;
-  const p2y = PAD + (1 - cp.y2) * SIZE;
-
-  const updateHandleFromPointer = (clientX: number, clientY: number) => {
-    const svg = svgRef.current;
-    const handle = dragHandleRef.current;
-    if (!svg || !handle) return;
-
-    const rect = svg.getBoundingClientRect();
-    const normX = Math.min(1, Math.max(0, (clientX - rect.left - PAD) / SIZE));
-    const normY = Math.min(1, Math.max(0, 1 - (clientY - rect.top - PAD) / SIZE));
-
-    const nextCp =
-      handle === 'p1'
-        ? { ...cp, x1: Number(normX.toFixed(3)), y1: Number(normY.toFixed(3)) }
-        : { ...cp, x2: Number(normX.toFixed(3)), y2: Number(normY.toFixed(3)) };
-
-    updateKeyframeTransition(selectedKf.id, 'customBezier', nextCp, false);
-  };
-
-  const onSvgPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (!dragHandleRef.current) return;
-    updateHandleFromPointer(e.clientX, e.clientY);
-  };
-
-  const onSvgPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (!dragHandleRef.current) return;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-    dragHandleRef.current = null;
-    commitInteractiveEdit();
-  };
-
   return (
-    <div className="keyframe-popover-bar">
+    <div className={uniform ? "keyframe-popover-bar" : "keyframe-popover-bar ramp-bar"}>
       <div className="kf-section">
-        <span className="kf-badge">
-          {ownerMeasure ? `M${ownerMeasure.originalBarNumber}` : 'M1'}
-          {beatOffsetInMeasure > 0.01 ? ` +${beatOffsetInMeasure.toFixed(2)}拍` : ' 开头'}
-        </span>
-
-        <label className="kf-inline-field">
-          <span>BPM</span>
-          <input
-            type="number"
-            min={10}
-            max={500}
-            step={0.5}
-            value={bpmDraft}
-            onChange={(e) => setBpmDraft(e.target.value)}
-            onBlur={() => handleBpmCommit(bpmDraft)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                handleBpmCommit(bpmDraft);
-                (e.target as HTMLInputElement).blur();
-              }
-            }}
-          />
+        <span className="kf-badge">{timeLabel}</span>
+        <div className="kf-mode-pills">
+          {sideButton('left', selectedKf.leftBpm)}
+          {sideButton('right', selectedKf.rightBpm)}
+        </div>
+        <label className="kf-inline-field">BPM
+          <SpeedInput key={selectedKf.id + side} bpm={side === 'left' ? b.leftBpm! : a.rightBpm!}
+            commit={value => editSpeed(selectedKf.id, side, uniform ? edit : 'point', value)} />
         </label>
-
+        <EditButtons value={edit} uniform={uniform} onChange={v => v !== 'keep' && setSpeedEdit(v)} />
         {ownerMeasure && (
           <div className="kf-inline-field" title="修改该小节起生效的拍号（保持与曲谱小节 1:1 对齐）">
             <span>拍号</span>
@@ -194,132 +141,125 @@ export function KeyframePopoverBar() {
           </div>
         )}
       </div>
-
-      {hasNextKeyframe && (
-        <div className="kf-section">
-          <span className="kf-label-muted">
-            向下一节点 ({selectedKf.bpm.toFixed(0)} → {nextKf.bpm.toFixed(0)})：
-          </span>
-          <div className="kf-mode-pills">
-            <button
-              type="button"
-              className={selectedKf.modeToNext === 'step' ? 'is-active' : ''}
-              onClick={() => handleModeSelect('step')}
-            >
-              阶跃保持
-            </button>
-            {(['linear', 'easeIn', 'easeOut'] as BezierPresetName[]).map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                className={selectedKf.modeToNext === preset ? 'is-active' : ''}
-                onClick={() => handleModeSelect(preset)}
-              >
-                {PRESET_LABELS[preset]}
-              </button>
-            ))}
-            {selectedKf.modeToNext === 'customBezier' && (
-              <span className="kf-custom-tag">自定义曲线</span>
-            )}
-          </div>
-        </div>
-      )}
-
-      {showBezierControls && (
-        <div className="kf-section kf-bezier-group">
-          <svg
-            ref={svgRef}
-            width={76}
-            height={76}
-            className="bezier-pad-svg"
-            onPointerMove={onSvgPointerMove}
-            onPointerUp={onSvgPointerUp}
-          >
-            <rect x={PAD} y={PAD} width={SIZE} height={SIZE} className="bezier-pad-grid" />
-            <line
-              x1={PAD}
-              y1={PAD + SIZE}
-              x2={PAD + SIZE}
-              y2={PAD}
-              className="bezier-pad-diag"
-            />
-            <line x1={PAD} y1={PAD + SIZE} x2={p1x} y2={p1y} className="bezier-pad-arm" />
-            <line x1={PAD + SIZE} y1={PAD} x2={p2x} y2={p2y} className="bezier-pad-arm" />
-            <path
-              d={`M ${PAD} ${PAD + SIZE} C ${p1x} ${p1y}, ${p2x} ${p2y}, ${PAD + SIZE} ${PAD}`}
-              className="bezier-pad-curve"
-            />
-            <circle
-              cx={p1x}
-              cy={p1y}
-              r={5}
-              className="bezier-pad-handle is-p1"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                dragHandleRef.current = 'p1';
-                svgRef.current?.setPointerCapture(e.pointerId);
-                beginInteractiveEdit();
-              }}
-            />
-            <circle
-              cx={p2x}
-              cy={p2y}
-              r={5}
-              className="bezier-pad-handle is-p2"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                dragHandleRef.current = 'p2';
-                svgRef.current?.setPointerCapture(e.pointerId);
-                beginInteractiveEdit();
-              }}
-            />
-          </svg>
-
-          <div className="kf-bezier-actions">
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={selectedKf.modeToNext !== 'customBezier'}
-              onClick={() => resetKeyframePreset(selectedKf.id, lastPreset)}
-              title={`恢复为最近预设：${PRESET_LABELS[lastPreset]}`}
-            >
-              <RotateCcw size={12} />
-              <span>恢复预设</span>
-            </button>
-            <button
-              type="button"
-              className="btn-secondary kf-audition-btn"
-              onClick={() => startSegmentAudition(selectedKf.id)}
-              title="自动往前带 1 整小节助跑试听本段连续变速"
-            >
-              <Headphones size={12} />
-              <span>局部试听</span>
-            </button>
-          </div>
-        </div>
-      )}
-
+      <div className="kf-section kf-transition">
+        <span className="kf-label-muted">{side === 'left' ? '前段' : '后段'} {uniform ? '匀速' :
+          Number(a.rightBpm!.toFixed(2)) + ' → ' + Number(b.leftBpm!.toFixed(2))}</span>
+        {!uniform && <div className="kf-mode-pills">
+          {(Object.keys(PRESETS) as (keyof typeof PRESETS)[]).map(key =>
+            <button type="button" key={key} className={mode === key ? 'is-active' : ''}
+              onClick={() => updateKeyframeTransition(a.id, key)}>{PRESETS[key]}</button>
+          )}
+        </div>}
+      </div>
+      {!uniform && <CurveEditor key={a.id} id={a.id} cp={curvePoints(a)} preset={preset} custom={!!memory?.custom} />}
       <div className="kf-section kf-actions-right">
-        {canDelete && (
-          <button
-            type="button"
-            className="btn-danger-ghost"
-            onClick={() => deleteKeyframe(selectedKf.id)}
-            title="删除该中途速度关键帧 (Delete)"
-          >
-            <Trash2 size={13} />
-            <span>删除</span>
-          </button>
-        )}
-        <button
-          type="button"
-          className="icon-btn-sm"
-          onClick={() => setSelectedKeyframeId(null)}
-          title="收起关键帧属性条"
-        >
-          <X size={13} />
-        </button>
+        <button type="button" className="btn-secondary kf-audition-btn" onClick={() => startSegmentAudition(a.id)}
+          title="带一小节助跑试听本段"><Headphones size={13} /> 试听</button>
+        {index > 0 && index < keyframes.length - 1 &&
+          <button className="btn-danger-ghost" title="删除关键帧 (Delete)" onClick={() => deleteKeyframe(selectedKf.id)}>
+            <Trash2 size={13} /> 删除
+          </button>}
+        <button className="icon-btn-sm" title="收起编辑栏" onClick={() => setSelectedKeyframeId(null)}><X size={13} /></button>
       </div>
     </div>
   );
+}
+
+function CurveEditor({ id, cp, preset, custom }: {
+  id: string; cp: BezierControlPoints; preset: BezierPresetName; custom: boolean
+}) {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const drag = useRef<{ point: number; original: BezierControlPoints; x: number; y: number; size: number } | null>(null);
+  const { beginInteractiveEdit, commitInteractiveEdit, cancelInteractiveEdit, updateKeyframeTransition } = useProjectStore.getState();
+  // 切分交叉手柄时，缩小坐标框为伸出的控制点留出空间。
+  const shape = drag.current?.original ?? cp;
+  const extra = Math.max(0, shape.x1 - 1, shape.y1 - 1, -shape.x2, -shape.y2);
+  const SIZE = 60 / (1 + 2 * extra);
+  const PAD = (76 - SIZE) / 2;
+  const p1x = PAD + cp.x1 * SIZE;
+  const p1y = PAD + (1 - cp.y1) * SIZE;
+  const p2x = PAD + cp.x2 * SIZE;
+  const p2y = PAD + (1 - cp.y2) * SIZE;
+
+  function startDrag(e: ReactPointerEvent, point: number) {
+    drag.current = { point, original: cp, x: e.clientX, y: e.clientY, size: SIZE };
+    const svg = svgRef.current;
+    if (svg && e.isTrusted) svg.setPointerCapture(e.pointerId);
+    beginInteractiveEdit();
+  }
+  function onSvgPointerMove(e: ReactPointerEvent<SVGSVGElement>) {
+    if (!drag.current) return;
+    const { point, original, x, y, size } = drag.current;
+    const dx = (e.clientX - x) / size;
+    const dy = (y - e.clientY) / size;
+    updateKeyframeTransition(id, 'customBezier', point === 1 ?
+      { ...original, x1: original.x1 + dx, y1: original.y1 + dy } :
+      { ...original, x2: original.x2 + dx, y2: original.y2 + dy }, false);
+  }
+  function finishDrag() {
+    if (!drag.current) return;
+    drag.current = null;
+    commitInteractiveEdit();
+  }
+  function cancelDrag() {
+    if (!drag.current) return;
+    drag.current = null;
+    cancelInteractiveEdit();
+  }
+  useEffect(() => {
+    const reset = (e: KeyboardEvent) => { if (e.key === 'Escape') cancelDrag(); };
+    window.addEventListener('keydown', reset);
+    return () => window.removeEventListener('keydown', reset);
+  }, []);
+
+  return <div className="kf-section kf-bezier-group">
+    <svg
+      ref={svgRef}
+      width={76}
+      height={76}
+      className="bezier-pad-svg"
+      onPointerMove={onSvgPointerMove}
+      onPointerUp={finishDrag}
+      onPointerCancel={cancelDrag}
+      onLostPointerCapture={cancelDrag}
+    >
+      <rect x={PAD} y={PAD} width={SIZE} height={SIZE} className="bezier-pad-grid" />
+      <line
+        x1={PAD}
+        y1={PAD + SIZE}
+        x2={PAD + SIZE}
+        y2={PAD}
+        className="bezier-pad-diag"
+      />
+      <line x1={PAD} y1={PAD + SIZE} x2={p1x} y2={p1y} className="bezier-pad-arm" />
+      <line x1={PAD + SIZE} y1={PAD} x2={p2x} y2={p2y} className="bezier-pad-arm" />
+      <path
+        d={`M ${PAD} ${PAD + SIZE} C ${p1x} ${p1y}, ${p2x} ${p2y}, ${PAD + SIZE} ${PAD}`}
+        className="bezier-pad-curve"
+      />
+      <circle
+        cx={p1x}
+        cy={p1y}
+        r={5}
+        className="bezier-pad-handle is-p1"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          startDrag(e, 1);
+        }}
+      />
+      <circle
+        cx={p2x}
+        cy={p2y}
+        r={5}
+        className="bezier-pad-handle is-p2"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          startDrag(e, 2);
+        }}
+      />
+    </svg>
+
+    <button className="icon-btn-sm" disabled={!custom} title={'恢复预设 · ' + PRESETS[preset]}
+      onClick={() => updateKeyframeTransition(id, preset)}><RotateCcw size={13} /></button>
+  </div>;
 }

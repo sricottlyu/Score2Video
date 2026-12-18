@@ -284,6 +284,30 @@ body,
   line-height: 1.6;
 }
 
+.import-score {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.empty-stage-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.empty-stage-actions .import-score {
+  width: min(220px, 100%);
+  padding: 12px 20px;
+  font-size: 15px;
+}
+
+.empty-stage-actions .btn-secondary {
+  color: #c2cbd9;
+}
+
 /* 底部多泳道非线性时间轴与工具栏 */
 .timeline-panel {
   position: relative;
@@ -540,7 +564,7 @@ body,
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  padding: 3px 8px;
+  padding: 3px 6px;
   border-radius: 4px;
   font-size: 11px;
   cursor: pointer;
@@ -552,12 +576,31 @@ body,
   font-weight: 600;
 }
 
-.kf-custom-tag {
-  font-size: 10px;
-  color: #7dd3fc;
-  padding: 2px 6px;
-  background: rgba(56, 189, 248, 0.14);
-  border-radius: 4px;
+.alignment-bar {
+  justify-content: flex-start;
+  gap: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.alignment-bar .kf-mode-pills button.is-active {
+  background: #fbbf24;
+  color: #151820;
+}
+
+.kf-mode-pills button:disabled {
+  cursor: not-allowed;
+}
+
+.kf-section .kf-inline-field input:not(.kf-tiny-num) {
+  width: 76px;
+}
+
+.kf-section .kf-inline-field input[type='number'] {
+  appearance: textfield;
+}
+
+.kf-section input::-webkit-inner-spin-button {
+  appearance: none;
 }
 
 .kf-bezier-group {
@@ -605,17 +648,6 @@ body,
   fill: #f59e0b;
 }
 
-.kf-bezier-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.kf-bezier-actions .btn-secondary {
-  padding: 3px 8px;
-  font-size: 11px;
-}
-
 .kf-audition-btn {
   border-color: rgba(56, 189, 248, 0.45);
   color: #bae6fd;
@@ -660,22 +692,9 @@ body,
   height: 100%;
 }
 
-.timeline-canvas.cursor-col-resize {
-  cursor: col-resize;
-}
-
-.timeline-mode-badge {
-  position: absolute;
-  top: 44px;
-  right: 10px;
-  pointer-events: none;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  background: rgba(245, 158, 11, 0.16);
-  border: 1px solid rgba(245, 158, 11, 0.55);
-  color: #fcd34d;
+.timeline-canvas,
+.bezier-pad-svg {
+  touch-action: none;
 }
 
 .timeline-context-popover {
@@ -1109,4 +1128,52 @@ button:disabled {
   height: 20px;
   padding: 0;
   cursor: pointer;
+}
+
+/* 渐变编辑时用同一块高度容纳两行输入，避免操作按钮单独占一行。 */
+.ramp-bar {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto auto;
+  gap: 5px 12px;
+}
+
+.ramp-bar .kf-transition {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.ramp-bar .kf-bezier-group {
+  grid-column: 2;
+  grid-row: 1 / 3;
+}
+
+.ramp-bar .kf-actions-right {
+  grid-column: 3;
+  grid-row: 1 / 3;
+}
+
+@media (max-width: 1490px) {
+  .keyframe-popover-bar {
+    gap: 5px 9px;
+    padding: 5px 8px;
+  }
+
+  .keyframe-popover-bar .kf-section { gap: 5px; }
+  .kf-mode-pills button { padding-inline: 5px; }
+}
+
+@media (max-width: 1220px) {
+  .ramp-bar .kf-actions-right {
+    display: grid;
+    grid-template-columns: auto auto;
+  }
+
+  .ramp-bar .kf-actions-right .icon-btn-sm {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .kf-section .kf-inline-field input:not(.kf-tiny-num) { width: 60px; }
+  .kf-section .kf-inline-field input.kf-tiny-num { width: 32px; }
+  .kf-mode-pills button { padding-inline: 4px; }
 }

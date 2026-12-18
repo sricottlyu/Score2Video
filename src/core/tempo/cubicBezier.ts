@@ -11,80 +11,81 @@ export type BezierPresetName = 'linear' | 'easeIn' | 'easeOut';
 
 // 三种内置连续变速预设曲线控制点
 export const BEZIER_PRESETS: Record<BezierPresetName, BezierControlPoints> = {
-  linear: { x1: 0, y1: 0, x2: 1, y2: 1 },
+  // 对角线上等分，保持严格线性，同时让手柄和端点可分别命中。
+  linear: { x1: 1 / 3, y1: 1 / 3, x2: 2 / 3, y2: 2 / 3 },
   easeIn: { x1: 0.42, y1: 0, x2: 1, y2: 1 },
   easeOut: { x1: 0, y1: 0, x2: 0.58, y2: 1 }
 };
 
-/**
- * 钳位贝塞尔控制点：严格约束 x1, x2 在 [0, 1] 内以保证 x(τ) 单调递增无回折
- */
-export function clampBezierControlPoints(cp: BezierControlPoints): BezierControlPoints {
-  const clampX = (v: number): number => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0.5));
-  const clampY = (v: number): number => Math.min(1.5, Math.max(-0.5, Number.isFinite(v) ? v : 0.5));
-  return {
-    x1: clampX(cp.x1),
-    y1: clampY(cp.y1),
-    x2: clampX(cp.x2),
-    y2: clampY(cp.y2)
-  };
+// 普通编辑把手柄限制在单位方框内。分割交叉手柄后，子曲线的手柄可能
+// 超出方框，曲线本身仍单调。保留这种合法形状，避免加点或读档改变节奏。
+export function clampBezierControlPoints(
+  cp: BezierControlPoints, bounds: BezierControlPoints = BEZIER_PRESETS.linear
+): BezierControlPoints {
+  const unit = (v: number) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0.5));
+  function axis(first: number, second: number, maxFirst: number, minSecond: number) {
+    const a = Math.min(first, Math.max(1, maxFirst));
+    const b = Math.max(second, Math.min(0, minSecond));
+    // 导数除以 3 是 a(1-t)² + 2(b-a)t(1-t) + (1-b)t²，检查它在整段非负。
+    if (a >= 0 && a <= 4 / 3 + 1e-12 && b <= 1 && b >= -1 / 3 - 1e-12 &&
+        a - b <= Math.sqrt(a * (1 - b)) + 1e-12) return [a, b];
+    return [unit(first), unit(second)];
+  }
+  const [x1, x2] = axis(cp.x1, cp.x2, bounds.x1, bounds.x2);
+  const [y1, y2] = axis(cp.y1, cp.y2, bounds.y1, bounds.y2);
+  return { x1, y1, x2, y2 };
 }
 
-function sampleBezierAxis(tau: number, p1: number, p2: number): number {
+export function sampleBezierAxis(tau: number, p1: number, p2: number): number {
   // 三次贝塞尔标准多项式，其中 P0 = 0，P3 = 1
   const inv = 1 - tau;
   return 3 * inv * inv * tau * p1 + 3 * inv * tau * tau * p2 + tau * tau * tau;
 }
 
-function sampleBezierDerivative(tau: number, p1: number, p2: number): number {
+export function sampleBezierDerivative(tau: number, p1: number, p2: number): number {
   const inv = 1 - tau;
   return 3 * inv * inv * p1 + 6 * inv * tau * (p2 - p1) + 3 * tau * tau * (1 - p2);
 }
 
-/**
- * 根据横向进度 u ∈ [0, 1] 求解对应的纵向缓动输出 E(u)
- * 采用牛顿迭代结合二分法兜底，确保全局高精度收敛
- */
-export function evaluateCubicBezierEasing(u: number, rawCp: BezierControlPoints): number {
-  if (u <= 0) return 0;
-  if (u >= 1) return 1;
-
-  const cp = clampBezierControlPoints(rawCp);
-  if (cp.x1 === cp.y1 && cp.x2 === cp.y2) {
-    return u;
-  }
-
-  // 牛顿法初值直接取 u
-  let tau = u;
-  for (let i = 0; i < 8; i++) {
-    const err = sampleBezierAxis(tau, cp.x1, cp.x2) - u;
-    if (Math.abs(err) < 1e-7) {
-      return sampleBezierAxis(tau, cp.y1, cp.y2);
-    }
-    const deriv = sampleBezierDerivative(tau, cp.x1, cp.x2);
-    if (Math.abs(deriv) < 1e-6) {
-      break;
-    }
-    tau = Math.min(1, Math.max(0, tau - err / deriv));
-  }
-
-  // 若局部导数平缓，回退至严格区间二分查找
+// 求曲线参数，再从同一参数计算纵坐标、时间或分割点。
+export function bezierParameter(u: number, cp: BezierControlPoints): number {
+  if (u <= 0 || u >= 1) return Math.min(1, Math.max(0, u));
   let lo = 0;
   let hi = 1;
-  tau = u;
-  for (let i = 0; i < 32; i++) {
-    const xVal = sampleBezierAxis(tau, cp.x1, cp.x2);
-    const err = xVal - u;
-    if (Math.abs(err) < 1e-7) {
-      break;
-    }
-    if (err < 0) {
-      lo = tau;
-    } else {
-      hi = tau;
-    }
-    tau = 0.5 * (lo + hi);
+  let t = u;
+  for (let i = 0; i < 48; i++) {
+    const err = sampleBezierAxis(t, cp.x1, cp.x2) - u;
+    if (err === 0) return t;
+    if (err < 0) lo = t;
+    else hi = t;
+    const next = t - err / sampleBezierDerivative(t, cp.x1, cp.x2);
+    if (Math.abs(t - next) < 1e-13) return t;
+    t = next > lo && next < hi ? next : (lo + hi) / 2;
   }
+  return t;
+}
 
-  return sampleBezierAxis(tau, cp.y1, cp.y2);
+export function evaluateCubicBezierEasing(u: number, cp: BezierControlPoints): number {
+  return sampleBezierAxis(bezierParameter(u, cp), cp.y1, cp.y2);
+}
+
+// de Casteljau 分割后各自归一化，插入关键帧不会把缓入曲线重新从头播放。
+export function splitBezier(cp: BezierControlPoints, u: number): [BezierControlPoints, BezierControlPoints] {
+  const t = bezierParameter(u, cp);
+  const lerp = (a: number, b: number) => a + t * (b - a);
+  function splitAxis(a: number, b: number) {
+    const p = lerp(0, a);
+    const q = lerp(a, b);
+    const r = lerp(b, 1);
+    const l = lerp(p, q);
+    const h = lerp(q, r);
+    const v = lerp(l, h);
+    return [v ? p / v : 0, v ? l / v : 1,
+      v < 1 ? (h - v) / (1 - v) : 0, v < 1 ? (r - v) / (1 - v) : 1];
+  }
+  const x = splitAxis(cp.x1, cp.x2);
+  const y = splitAxis(cp.y1, cp.y2);
+  return [0, 2].map(i => ({
+    x1: x[i], y1: y[i], x2: x[i + 1], y2: y[i + 1]
+  })) as [BezierControlPoints, BezierControlPoints];
 }

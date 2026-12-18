@@ -19,7 +19,7 @@
 现有的通用方案存在明显痛点：
 1. 直接对制谱软件实时播放进行录屏，容易受系统性能波动影响出现掉帧、音画不同步，且无法直接输出带透明通道的叠加横条视频。
 2. 许多动态谱采用“游标从左走到右、到底后瞬移回左侧并整屏翻页”的模式，翻页瞬间乐手无法预读下一小节，视奏体验割裂。
-3. 当使用真人实录老歌或现场录音作为伴奏音轨时，原曲速度存在呼吸波动，缺少直观的波形可视化与小节线时间锚点校准工具；而遇到渐快、渐慢段落时，缺少可微调、可局部试听的连续速度曲线编辑能力。
+3. 当使用真人实录老歌或现场录音作为伴奏音轨时，原曲速度存在呼吸波动，缺少直观的波形可视化与小节线对轨工具；而遇到渐快、渐慢段落时，缺少可微调、可局部试听的连续速度曲线编辑能力。
 
 **Score2Video** 旨在提供一套“导入曲谱 → 筛选轨道与样式 → 编辑变速曲线与音频对轨 → 离线逐帧精确渲染导出视频”的一站式桌面解决方案。
 
@@ -40,7 +40,7 @@
 6. **双模式工具栏与实录音频毫秒级对轨**：
    - 支持导入外部音频（`WAV`、`MP3`、`FLAC`、`OGG`、`AAC`/`M4A`），在时间轴上渲染清晰的音频波形图，支持 `1ms` 精度的音频起始位置拖拽（包括拖入 `0` 秒前的负时间区域）与右键数值输入。
    - 提供手动开关**“保留 0 秒前音频”**（默认关闭）以及外部音频首尾两根裁剪线（**起始裁剪线**与**结束裁剪线**），被裁剪或屏蔽的音频片段在时间轴波形上置灰显示并在导出时丢弃。
-   - 仿图像处理软件的独立工具切换设计：将**常规指针/预览工具（快捷键 `V`）**与**小节线对轨工具（快捷键 `W`）**分离以防误触。在对轨工具模式下，可通过鼠标拖拽小节线对齐波形波峰，或右键小节线直接输入绝对毫秒时间，结合“锁定时间锚点”与防越界保护机制反推相邻区间 `BPM`。
+   - `V` 指针用于预览和速度编辑，`W` 小节线对轨用于沿时间轴拖动小节线或右键输入时间。两种工具共用同一组速度关键帧。
 7. **多形态节拍器**：独立控制“开头预备拍”（默认按开头拍号敲 1 整小节，支持自定义小节数/拍数并兼容弱起小节）与“曲中节拍器”；开启任一节拍器时，用户可独立选择呈现方式为“仅画面上方视觉指示”、“仅音频敲击声”或“画面+音频同时开启”。
 8. **内置音源合成与分轨混音台**：内置开源合规的高质量摇滚基础 `SoundFont`（`.sf2` / `.sf3`）音源库，支持加载用户自定义 `.sf2` / `.sf3` 音源文件；提供合成音源总开关以及分轨音量、静音、独奏控制（可轻松导出隐去某件乐器的跟练伴奏视频）。
 9. **双模式高清离线视频导出**：默认 `60fps`（可选 `30fps`），采用离线逐帧精确渲染管道编码：
@@ -50,7 +50,7 @@
 ### 2.2 非目标（首版明确不做）
 1. **不做音符级制谱与改谱器**：不提供在软件内增删音符、修改品格数字或添加推弦记号的功能（曲谱内容本身的修改在制谱软件中完成）。
 2. **不将 `.mid` / `.midi` 作为曲谱导入**：`MIDI` 缺失弦品指法与摇滚演奏技法，强行反推六线谱指法体验不可控；同样暂不直接解析 `.ptb`、`.tg` 及未导出为 `MusicXML` 的 `.mscz` 原生包。
-3. **不做全自动人工智能音频节拍识别对齐**：通过“音频波形图 + 毫秒偏移 + 小节线锚点拖拽”解决对轨问题，避免黑盒自动对齐出错后难以修正。
+3. **不做全自动人工智能音频节拍识别对齐**：通过“音频波形图 + 毫秒偏移 + 小节线拖拽”解决对轨问题，避免黑盒自动对齐出错后难以修正。
 4. **暂不考虑跨操作系统兼容**：首版仅面向 Windows 系统开发与打包测试。
 5. **不挂载重型商业宿主插件（`VST3`）**：内部合成专注于轻量标准的 `SoundFont`（`.sf2` / `.sf3`）；追求重型商业音源音色的用户可直接从宿主导出音频后导入本软件对轨。
 
@@ -100,9 +100,9 @@ flowchart LR
 
     subgraph Core["核心领域模型 (TypeScript 纯逻辑层)"]
         M1["曲谱展开器<br/>展开反复与跳转并记录原谱小节号"]
-        M2["统一速度映射表<br/>BPM关键帧 + 三次贝塞尔积分 + 时间锚点反推"]
+        M2["统一速度映射表<br/>双侧速度关键帧 + 三次贝塞尔积分 + 小节线对轨"]
         M3["空间映射表<br/>拍点位置 s ↔ 谱面精确像素坐标 X(s)"]
-        M4["命令历史栈<br/>时间轴、速度曲线、锚点与偏移全操作可逆"]
+        M4["命令历史栈<br/>时间轴、速度曲线、对轨与偏移全操作可逆"]
     end
 
     subgraph Engine["主进程离线渲染与音频管线 (Node.js + 原生模块)"]
@@ -124,31 +124,25 @@ flowchart LR
 ### 5.3 统一时间坐标系与速度映射表数学模型
 1. **以“展开后第 1 小节第 1 拍”为内部时间零点（构建者工程决策）**：
    - 定义内部音乐时间轴零点 $t_{\text{music}} = 0.000\text{s}$ 永远锚定在展开后的第 1 小节第 1 拍起始处（拍位置 $s = 0$）。
-   - 用户调整的外部音频起始偏移量 $\Delta t_{\text{audio}}$ 与所有小节线时间锚点均相对于该零点存储。
+   - 用户调整的外部音频起始偏移量 $\Delta t_{\text{audio}}$ 相对于该零点存储。
    - 当开启开头预备拍（时长为 $T_{\text{pre}}$）时，预备拍占据区间 $[-T_{\text{pre}}, 0)$，最终导出视频的时间轴为 $t_{\text{video}} = t_{\text{music}} + T_{\text{pre}}$。**这一设计保证了用户在对齐整首外部音频后，随时开关或修改预备拍小节数，绝不会导致已对准的外部音频与曲谱错位。**
    - 若曲谱第 1 小节为弱起小节（不完全小节），预备拍仍按完整拍号敲满设定的整小节数，紧接着无缝进入弱起小节的实际拍数（亦支持用户手动指定预备拍总拍数覆盖默认行为）。
-2. **分段与连续变速积分公式**：
-   - 将全曲拍数空间 $s \ge 0$（以四分音符拍为基准单位，遇变拍号如 `6/8`、`7/8` 时按拍号分母精确换算每小节拍长）划分为有序关键帧节点序列 $(s_i, B_i)$。
-   - **阶跃（突变）模式**：在 $[s_i, s_{i+1})$ 区间内，$\text{BPM}(s) = B_i$。
-   - **连续渐变模式**：设区间归一化进度 $u = \frac{s - s_i}{s_{i+1} - s_i} \in [0, 1]$，采用横坐标受限在 $x_1, x_2 \in [0, 1]$ 的一维单调三次贝塞尔缓动函数 $E(u; x_1, y_1, x_2, y_2)$：
-     $$\text{BPM}(s) = \text{clamp}\big(B_i + (B_{i+1} - B_i) \cdot E(u; x_1, y_1, x_2, y_2),\; 10,\; 500\big)$$
-     - 3 种内置预设对应固定控制点：**线性** `(0.0, 0.0, 1.0, 1.0)`、**先慢后快** `(0.42, 0.0, 1.0, 1.0)`、**先快后慢** `(0.0, 0.0, 0.58, 1.0)`；用户拖拽两端切线拉杆时动态更新 $(x_1, y_1, x_2, y_2)$，横坐标约束在 $[0, 1]$ 内从数学上严格保证单调无回折，`BPM` 限制在 `[10, 500]` 避免零速度奇点。
-   - **时间-拍点双向高精度换算**：任意拍点到达时刻为
-     $$t_{\text{music}}(s) = t_{\text{music}}(s_i) + \int_{s_i}^{s} \frac{60}{\text{BPM}(\xi)}\,\mathrm{d}\xi$$
-     系统采用自适应数值积分生成高密度采样查找表并结合二分查找插值，实现 $s \leftrightarrow t_{\text{music}}$ 双向换算误差小于 `0.01ms`，支撑缩放时间轴实时重绘与 `60fps` 逐帧定位。
-   - **中途修改拍号与谱面小节 `1:1` 绑定规则（构建者工程决策）**：由于首版不做增删音符的改谱器，时间轴上的小节始终与展开后的谱面渲染小节保持严格的 `1:1` 对应关系（确保当前小节高亮框与小节线锚点永不与谱面错位）。用户在时间轴某小节插入或修改拍号关键帧时，系统即时更新自该小节起的时间轴拍点细分刻度、拍点磁吸网格以及视觉/音频节拍器的每小节拍数与强拍重音分组；若新拍号单小节拍长与原谱小节书面时值不同，小节内部音符空间坐标按小节归一化进度平滑映射。
-3. **小节线对轨工具（`[W]` 模式）的锚点联动与约束优先级（构建者工程决策）**：
-   - 工具栏提供显式按钮与快捷键切换：**常规指针工具（`V`）**下点击/拖动时间轴仅用于移动播放头预览、框选或拖动音频块；**小节线对轨工具（`W`）**下时间轴高亮警示边框，允许拖拽任意小节线或右键小节线输入精确到 `1ms` 的绝对时间戳。
-   - **严格区分“音乐 `BPM` 关键帧”与“锁定时间锚点”**：
-     - 从曲谱自动导入或由用户在速度轨添加的 **`BPM` 关键帧**锁定的是**速度数值**，其到达时间戳会随前序段落的速度变化自然顺延平移（涟漪更新）。
-     - 仅当用户在 **`[W]` 小节线对轨工具**下手动拖拽某根小节线或右键输入其绝对毫秒时间戳时，该小节线才被标记为**锁定时间锚点**（钉死绝对时刻，支持右键解除锚点锁定）。
-   - 拖拽第 $k$ 小节线至新时刻 $t_k^*$ 时（受防越界保护约束：$t_{\text{prev}} + \Delta t_{\min} \le t_k^* \le t_{\text{next}} - \Delta t_{\min}$，确保推导 `BPM` 始终落在 `[10, 500]` 内）：
-     - **若后方无已锁定时间锚点**：按比例重算上一颗锚点（若前方无锚点则以第 1 小节 $t_{\text{music}} = 0$ 为基准；若拖拽第 1 小节自身则整体平移曲谱相对音频的起始偏移）至第 $k$ 小节间的 `BPM`，第 $k$ 小节自动钉上时间锚点，其后所有小节保持各自原有 `BPM` 关键帧与曲线整体顺延平移。
-     - **若夹在前后两颗已锁定时间锚点之间**：分别按比例弹性缩放前段与后段的 `BPM`（若区间内存在多个 `BPM` 关键帧或贝塞尔变速曲线，则按目标时长比等比例缩放该段速度函数以保持相对曲线形态），后方时间锚点及更后面的已对齐段落纹丝不动。
-   - **锚点区间内编辑贝塞尔曲线的约束求解**：当某段连续变速区间的右端点已被钉上“锁定时间锚点”时，用户拖拽该段贝塞尔控制手柄仅改变区间内部的速度分布形态，求解器自动计算等比例速度缩放系数（或自由端目标 `BPM`），严格保持该段总耗时 $\Delta t$ 不变，防止破坏后方已对齐的实录音频；若用户直接手动输入覆盖该段的固定 `BPM` 数值，则显式询问或将该右端时间锚点自动解锁顺延。
+2. **速度关键帧与分段计时**
+   - 位置 $s_i$ 以四分音符拍为单位。每帧的左速度 $L_i$ 和右速度 $R_i$ 独立。第一帧只有右速度，末帧只有左速度。同一帧左右速度不同时，速度在该拍点突变。
+   - 一段从 $R_i$ 连接到 $L_{i+1}$。两端相等时按匀速处理，保留该段的曲线设置。两端不同时恢复所选预设或自定义曲线，首次默认线性。线性指速度随拍数线性变化，时间轴按实际经过的秒数显示速度。
+   - 设 $u$ 为段内拍数进度，$E$ 为线性、缓入、缓出或自定义三次贝塞尔缓动函数。速度和到达秒数满足
+     $$u = \frac{s - s_i}{s_{i+1} - s_i}, \qquad B(s) = R_i + (L_{i+1} - R_i) E(u)$$
+     $$t(s) = t(s_i) + \int_{s_i}^{s} \frac{60}{B(\xi)}\,\mathrm{d}\xi$$
+   - 匀速和线性段直接用公式换算。其余曲线按贝塞尔参数数值积分，用分段查找表辅助反查拍点。插入关键帧时在对应参数处分割原曲线。删除中间帧后仅保留两外端速度，重新生成匀速段或线性段。
+   - 时间轴小节与展开后的谱面小节一一对应。修改拍号时重算拍点网格，保留关键帧在各自小节中的相对位置。
+3. **指针与小节线对轨**
+   - 在 `V` 模式下，点击曲线选中该段起点右侧。左右同时命中时优先选右侧，再次点击已选标记可切换侧别。上下拖动或输入速度，点操作只改当前侧，段操作同步改变同一匀速段的两端。变速段仅允许点操作。
+   - 在 `W` 模式下，单击小节线插入或选中关键帧，左右拖动或右键输入精确到毫秒的秒数。第一小节线固定在零秒，录音偏移通过拖动音频块调整。
+   - 对连续三帧 A、B、C，移动 B 时保持 A 的时刻。左侧可选点操作或段操作。右侧选择点操作或段操作时保持 C 的时刻，选择不变时保留 B 到 C 的速度，后续内容与 B 平移相同的时间。默认左侧段操作、右侧不变。两种工具均只在对应侧匀速时允许段操作。
+   - 根据两侧在 10 至 500 BPM 内能达到的时长求出共同可行范围，限制目标时刻。每次预览均从按下鼠标时的状态计算，松手只产生一次可撤销的编辑，按 `Esc` 取消。时间约束只作用于本次操作。
 4. **局部助跑试听与撤回栈**：
    - 选中任一渐变变速区间点击“局部试听”时，播放头自动定位至该变速区间起点前 **1 整小节**（若起点即为第 1 小节则从头开始）启动实时合成试听，播完该变速区间后后延 1 拍自动停止。
-   - 所有针对 `BPM` 关键帧、拍号、贝塞尔拉杆、小节线锚点及外部音频偏移的编辑均纳入不可变状态快照命令栈，支持多步 `Ctrl+Z` 撤回、`Ctrl+Y`（及 `Ctrl+Shift+Z`）重做，以及单段曲线“一键恢复预设”。
+   - 所有针对 `BPM` 关键帧、拍号、贝塞尔拉杆、小节线对轨及外部音频偏移的编辑均纳入不可变状态快照命令栈，支持多步 `Ctrl+Z` 撤回、`Ctrl+Y`（及 `Ctrl+Shift+Z`）重做，以及单段曲线“一键恢复预设”。
 
 ### 5.4 三段式游标与谱面渲染设计
 1. **双模式高精度像素映射（构建者工程决策）**：利用 `alphaTab` 排版完成后生成的 `BoundsLookup` 坐标树，提取每个展开小节内音符符头中心坐标（`onNotesX`）与视觉包围盒，构建连续单调的空间映射函数 $X(s)$，并提供两种用户可随时无闪烁切换的模式：
@@ -172,7 +166,7 @@ flowchart LR
 
 ### 5.5 音频引擎、混音与离线视频导出管道
 1. **双源音频与变速合成**：
-   - `alphaTab` 默认生成的 `MIDI` 仅基于原谱静态速度；因此当用户编辑了速度映射表（含贝塞尔连续变速或小节线锚点校准）后，系统根据统一速度映射表重新计算所有音符事件与推弦/滑音控制器事件的精确采样点时间戳，驱动 `SoundFont`（`.sf2` / `.sf3`）合成引擎离线渲染出与修改后速度 `100%` 同步的多轨合成音频流，并应用分轨音量、静音、独奏设置。
+   - `alphaTab` 默认生成的 `MIDI` 仅基于原谱静态速度；因此当用户编辑了速度映射表（含贝塞尔连续变速或小节线对轨）后，系统根据统一速度映射表重新计算所有音符事件与推弦/滑音控制器事件的精确采样点时间戳，驱动 `SoundFont`（`.sf2` / `.sf3`）合成引擎离线渲染出与修改后速度 `100%` 同步的多轨合成音频流，并应用分轨音量、静音、独奏设置。
    - 节拍器音频采样（区分强拍清脆高音与弱拍低音）按速度映射表每一拍精确采样位置叠加混入。
    - 外部导入音频经解码重采样至统一采样率（`48000 Hz`）后，支持直接拖入时间轴并实时预览落点吸附位置，支持在 `[-24 dB, +12 dB]` 范围调节音量增益并实时反映于波形包络与回放中，再按毫秒偏移量 $\Delta t_{\text{audio}}$（允许为负值以将曲目首拍对齐至 $0.000\text{s}$）与合成音轨、节拍器音轨进行高精度浮点混音并做防削波限幅保护，生成主音轨。
    - **负时间音频过滤、首尾裁剪线与导出时间边界（构建者工程决策）**：
@@ -193,7 +187,7 @@ flowchart LR
 ## 6. 留给构建者的工程决策空间
 
 在满足上述全部产品行为与约束的前提下，以下实现细节交由开发构建阶段自主择优拍板（部分默认工程约定已在上文标注）：
-1. **工程文件持久化（`.s2v` 项目存档）**：提供轻量级 `.s2v`（`JSON` 格式）工程保存与打开功能，记录曲谱与外部音频引用路径、轨道开关、完整速度映射表（含贝塞尔控制点与小节锚点）、音频偏移及画面导出预设，避免长曲目调校进度丢失。
+1. **工程文件持久化（`.s2v`）** 使用第 2 版格式保存曲谱与音频引用、轨道设置、左右速度、逐段曲线记忆、音频偏移和画面设置。读入第 1 版时按原来实际播放的速度重建左右端点，并在旧对轨位置补齐关键帧。需要兼容旧软件时应保留旧文件。
 2. **前端状态管理与本地工具链选型**：构建工具（如 `electron-vite`）、状态容器（如 `Zustand` + `Immer` 实现撤回栈）、桌面界面组件样式方案与具体面板停靠比例。
 3. **默认内置开源音源包选型**：在满足体积适中（建议压缩后几十 MB 量级）、摇滚三大件加键盘听感均衡且开源协议完全允许随软件分发的前提下，挑选具体的通用 `.sf2` / `.sf3` 音源文件并内置默认节拍器清脆敲击采样。
 4. **离线渲染瓦片尺寸与并发缓冲队列大小**：根据内存占用与吞吐效率平衡调优 `alphaSkia` 分片宽度及 `FFmpeg` 管道背压控制。
@@ -218,7 +212,7 @@ Rock band musicians (guitar, bass, drums, keyboard, and full-band arrangements) 
 Existing workflows suffer from major pain points:
 1. Screen-recording real-time playback inside notation software is prone to frame drops and audio-visual drift, takes at least full song duration, and cannot natively export true transparent-background overlay strips.
 2. Many scrolling tab videos sweep a cursor from left to right and abruptly teleport back to the left while flipping the entire page, breaking sight-reading lookahead flow.
-3. Aligning scores against older live or analog rock recordings with natural drummer tempo drift lacks waveform visualization and barline warp-anchor tools; meanwhile, gradual tempo changes (`accelerando` / `ritardando`) lack customizable smooth transition curves and localized auditioning.
+3. Aligning scores against older live or analog rock recordings with natural drummer tempo drift lacks waveform visualization and barline alignment tools; meanwhile, gradual tempo changes (`accelerando` / `ritardando`) lack customizable smooth transition curves and localized auditioning.
 
 **Score2Video** provides an end-to-end desktop workflow: import score → select tracks and visual layout → edit tempo curves and align audio → deterministically render frame-exact video offline.
 
@@ -239,7 +233,7 @@ Existing workflows suffer from major pain points:
 6. **Dual Tool Modes & Millisecond Live-Audio Alignment**:
    - Support importing external audio (`WAV`, `MP3`, `FLAC`, `OGG`, `AAC`/`M4A`) with clear audio waveform rendering on the timeline and `1ms`-precision audio start offset adjustment (including dragging into negative time before `0s` or right-click numeric entry).
    - Provide an explicit **"Keep Pre-0s Audio"** toggle (default: off) together with draggable/editable **Start Trim** and **End Trim** lines on the external audio clip, visually graying out and discarding trimmed/masked segments on export.
-   - Separate timeline interaction into two explicit tools (similar to image editors) to prevent accidental edits: **Normal Pointer / Scrub Tool (hotkey `V`)** and **Barline Alignment Tool (hotkey `W`)**. In `[W]` mode, users can drag barlines onto waveform transients or right-click a barline to input an exact millisecond timestamp, backed by locked Time Anchors and adjacent-barline boundary clamping.
+   - Use the `V` pointer for preview and tempo edits. Use `W` to drag barlines or right-click to enter a time. Both tools share one set of tempo keyframes.
 7. **Versatile Metronome**: Independent switches for a pre-roll Count-in (adaptive to the opening time signature—1 full measure by default, user-configurable measure/beat count, pickup-measure aware) and an In-Song metronome; whenever enabled, users can independently choose "Visual only (top of video frame)", "Audio only", or "Both Visual and Audio".
 8. **Built-in SoundFont Synthesis & Per-Track Mixer**: Bundle a permissive, high-quality open-source rock `SoundFont` (`.sf2` / `.sf3`) bank and support loading custom `.sf2` / `.sf3` files; provide a master synth toggle plus per-track Volume, Mute, and Solo controls (enabling instant export of minus-one backing track playthrough videos).
 9. **Dual-Mode High-Frame-Rate Offline Video Export**: Default `60fps` (`30fps` optional) deterministic offline rendering pipeline:
@@ -299,7 +293,7 @@ flowchart LR
 
     subgraph Core["Core Domain Model (Pure TypeScript)"]
         M1["Score Unroller<br/>Linearizes Repeats & Jumps with Original Bar Numbers"]
-        M2["Unified Tempo Map<br/>BPM Keyframes + Monotonic Cubic Bézier Integration + Warp Anchors"]
+        M2["Unified Tempo Map<br/>Two-Sided Keyframes + Cubic Bézier Integration + Barline Alignment"]
         M3["Spatial Coordinate Map<br/>Beat Position s ↔ Sub-Pixel Score Coordinate X(s)"]
         M4["Command History Stack<br/>Full Undo / Redo Across Timeline, Curves & Audio Offset"]
     end
@@ -323,31 +317,25 @@ flowchart LR
 ### 5.3 Unified Time Coordinate System and `Tempo Map` Mathematics
 1. **Anchoring Internal Time Zero at Unrolled Measure 1, Beat 1 (Builder Call)**:
    - Internal musical time $t_{\text{music}} = 0.000\text{s}$ is permanently anchored to Unrolled Measure 1, Beat 1 ($s = 0$).
-   - External audio start offset $\Delta t_{\text{audio}}$ and all barline time anchors are stored relative to $t_{\text{music}} = 0$.
-   - When the pre-roll Count-in (duration $T_{\text{pre}}$) is enabled, it occupies $t_{\text{music}} \in [-T_{\text{pre}}, 0)$, shifting final video timestamps by $t_{\text{video}} = t_{\text{music}} + T_{\text{pre}}$. **Consequently, toggling Count-in on/off or changing count-in length never desynchronizes an already-aligned external audio track or barline warp anchors.**
+   - External audio start offset $\Delta t_{\text{audio}}$ is stored relative to $t_{\text{music}} = 0$.
+   - When the pre-roll Count-in (duration $T_{\text{pre}}$) is enabled, it occupies $t_{\text{music}} \in [-T_{\text{pre}}, 0)$, shifting final video timestamps by $t_{\text{video}} = t_{\text{music}} + T_{\text{pre}}$. **Consequently, toggling Count-in on/off or changing count-in length never desynchronizes an already-aligned external audio track or aligned barlines.**
    - When Measure 1 is an incomplete pickup measure (anacrusis), the count-in plays the configured full measure(s) in the opening time signature and flows seamlessly into the pickup beats (with optional manual beat-count override).
-2. **Piecewise & Continuous Tempo Integration**:
-   - Musical position $s \ge 0$ (measured in quarter-note beats, converted accurately according to active time-signature denominators such as `6/8` or `7/8`) is partitioned by ordered tempo keyframes $(s_i, B_i)$.
-   - **Step Mode**: $\text{BPM}(s) = B_i$ across $[s_i, s_{i+1})$.
-   - **Continuous Curve Mode**: For normalized beat progress $u = \frac{s - s_i}{s_{i+1} - s_i} \in [0, 1]$, a 1D monotonic Cubic Bézier easing function $E(u; x_1, y_1, x_2, y_2)$ with handle X-coordinates clamped to $x_1, x_2 \in [0, 1]$ defines instantaneous tempo:
-     $$\text{BPM}(s) = \text{clamp}\big(B_i + (B_{i+1} - B_i) \cdot E(u; x_1, y_1, x_2, y_2),\; 10,\; 500\big)$$
-     - The 3 built-in presets correspond to control points `(0.0, 0.0, 1.0, 1.0)` (Linear), `(0.42, 0.0, 1.0, 1.0)` (Ease-In), and `(0.0, 0.0, 0.58, 1.0)` (Ease-Out). Clamping $x_1, x_2 \in [0, 1]$ guarantees strict monotonicity in $u$, while clamping `BPM` to `[10, 500]` prevents zero-velocity singularities.
-   - **Bidirectional Beat-Time Conversion**: Exact arrival time is given by
-     $$t_{\text{music}}(s) = t_{\text{music}}(s_i) + \int_{s_i}^{s} \frac{60}{\text{BPM}(\xi)}\,\mathrm{d}\xi$$
-     Evaluated via adaptive numerical quadrature cached in a dense lookup table with binary-search interpolation, achieving `<0.01ms` round-trip precision between $s$ and $t_{\text{music}}$.
-   - **Mid-Song Time Signature Overrides & `1:1` Measure Correspondence (Builder Call)**: Because v1 does not alter or re-bar written notes, timeline measures maintain strict `1:1` correspondence with unrolled engraved score `MasterBar`s (guaranteeing measure highlights and barline anchors never desync from engraved barlines). Inserting or modifying a time-signature keyframe at measure $m$ immediately updates timeline beat-subdivision ticks, magnetic beat-snap positions, and visual/audio metronome beat counts and accent groupings from measure $m$ onward; if the overridden beat count differs from a measure's written duration, intra-measure note X-coordinates map proportionally across the normalized `[0, 1]` span of that measure.
-3. **Barline Alignment Tool (`[W]` Mode), Time Anchors & Solver Precedence (Builder Call)**:
-   - An explicit toolbar toggle and hotkeys separate **Normal Pointer Tool (`V`)** (scrubbing, selection, audio clip dragging) from **Barline Alignment Tool (`W`)** (visually highlighted timeline frame allowing barline dragging or right-click `1ms` absolute timestamp input).
-   - **Strict Separation Between Musical `BPM` Keyframes and Locked Time Anchors**:
-     - Score-imported or user-added **`BPM` Keyframes** lock a **tempo value** at beat $s$; their wall-clock timestamps naturally ripple (shift) whenever upstream tempos change.
-     - Only barlines explicitly dragged or given an exact millisecond timestamp in **`[W]` Barline Alignment Tool** become **Locked Time Anchors** (pinned to fixed wall-clock timestamps; unlockable via right-click context menu).
-   - Dragging barline $k$ to target timestamp $t_k^*$ (clamped between adjacent barlines so derived `BPM` stays within `[10, 500]`):
-     - **No locked time anchor after barline $k$**: Recalculates `BPM` between the preceding anchor (defaulting to Measure 1 at $t_{\text{music}} = 0$, or shifting overall score-to-audio start offset if Measure 1 itself is dragged) and barline $k$, pins barline $k$ as a Time Anchor, and ripples all subsequent measures uniformly while preserving their existing `BPM` keyframes and curves.
-     - **Bounded between preceding and succeeding locked time anchors**: Elastically scales the `BPM` functions across the spans immediately before and after barline $k$ (proportionally scaling multi-keyframe or Bézier segments to preserve relative curve shape) while leaving the succeeding Time Anchor and all downstream aligned measures untouched.
-   - **Editing Bézier Curves Inside an Anchored Span**: When a continuous Bézier transition lies upstream of a Locked Time Anchor, dragging its Bézier handles redistributes intra-segment tempo shape while the solver automatically scales segment velocity (or solves the free endpoint `BPM`) to keep span duration $\Delta t$ invariant—preserving downstream live-audio sync. Explicitly typing a constant `BPM` override on a time-anchored span prompts or auto-unlocks the downstream Time Anchor so the explicit tempo takes effect.
+2. **Tempo keyframes and segment timing**
+   - Positions $s_i$ are measured in quarter-note beats. Each keyframe has independent incoming and outgoing tempos $L_i$ and $R_i$. The first keyframe has only an outgoing tempo, the last only an incoming tempo. Different values on one keyframe create an instantaneous change.
+   - A segment connects $R_i$ to $L_{i+1}$. Equal values give constant tempo and retain the segment’s curve settings. Different values restore the selected preset or custom curve, defaulting to linear. Linear refers to progress in beats. The timeline displays the resulting tempo against elapsed time.
+   - With normalized beat progress $u$ and a linear, ease-in, ease-out or custom cubic Bézier easing function $E$, tempo and elapsed seconds follow
+     $$u = \frac{s - s_i}{s_{i+1} - s_i}, \qquad B(s) = R_i + (L_{i+1} - R_i) E(u)$$
+     $$t(s) = t(s_i) + \int_{s_i}^{s} \frac{60}{B(\xi)}\,\mathrm{d}\xi$$
+   - Constant and linear segments use closed-form expressions. Other curves use numerical integration in the Bézier parameter with a lookup table for inverse queries. Inserting a keyframe subdivides the curve at the corresponding parameter. Deleting an interior keyframe joins the outer endpoints with a fresh constant or linear segment.
+   - Each timeline measure corresponds to one unrolled score measure. A time signature change updates the beat grid and preserves each keyframe’s relative position within its measure.
+3. **Pointer and barline alignment**
+   - In `V`, clicking a curve selects the right side of its starting keyframe. Overlapping hits favor the right side. Clicking the selected marker again switches sides. Drag vertically or enter a tempo. Point changes only that side. Span changes both ends of the same constant-tempo segment. Editing a ramp allows Point only.
+   - In `W`, click a barline to insert or select its keyframe. Drag horizontally or right-click to enter seconds to millisecond precision. The first barline stays at zero. Move the audio clip to adjust the recording offset.
+   - With consecutive keyframes A, B and C, moving B preserves A’s time. The left side offers Point or Span. On the right, Point or Span preserves C’s time. Keep retains the tempo of B–C and shifts subsequent music by the same time delta as B. The default is Span on the left and Keep on the right. Span requires constant tempo on that side in both tools.
+   - The solver limits the requested time to the interval allowed by both sides at 10–500 BPM. Each preview uses the state at drag start. Releasing commits one undoable edit, and `Esc` cancels it. Time constraints apply only to this gesture.
 4. **Lead-In Segment Audition & Undo/Redo Stack**:
    - Clicking "Audition Segment" on a continuous tempo transition starts real-time preview **1 full measure prior** to the transition start (or from Measure 1 if at the beginning) and stops 1 beat after the transition end.
-   - All edits to `BPM` keyframes, time signatures, Bézier handles, barline warp anchors, and audio offsets push immutable snapshots onto the Undo/Redo stack (`Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z`), alongside a one-click "Reset Curve to Preset" action.
+   - All edits to `BPM` keyframes, time signatures, Bézier handles, barline alignment, and audio offsets push immutable snapshots onto the Undo/Redo stack (`Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z`), alongside a one-click "Reset Curve to Preset" action.
 
 ### 5.4 Three-Stage Playhead Choreography and Visual Composition
 1. **Dual-Mode Sub-Pixel Spatial Mapping (Builder Call)**: Using `alphaTab`'s `BoundsLookup` geometry tree after horizontal layout, Score2Video extracts notehead center coordinates (`onNotesX`) and beat visual bounds across all unrolled measures to construct a continuous, strictly monotonic spatial map $X(s)$ with two instant-switchable modes:
@@ -392,7 +380,7 @@ flowchart LR
 ## 6. Left to the Builder
 
 Within the specifications and constraints above, the following engineering choices are delegated to implementation (with recommended defaults noted):
-1. **Project Persistence (`.s2v` Project File)**: Save/load lightweight `JSON`-based `.s2v` project files capturing score/audio file paths, track visibility, full `Tempo Map` (including Bézier handles and locked barline anchors), audio offset, and visual/export settings.
+1. **Project persistence (`.s2v`)** uses version 2 to store score and audio references, track settings, left and right tempos, per-segment curve settings, audio offsets and visual settings. When reading version 1, the editor reconstructs both endpoints from the original playback tempos and adds missing keyframes at former alignment positions. Keep the original file for use with older builds.
 2. **Build Tooling & UI State Containers**: Selection of bundler (`electron-vite`), immutable state store (`Zustand` + `Immer` for Undo/Redo), and panel docking/splitter layout ratios.
 3. **Default Bundled Open-Source SoundFont Selection**: Selecting the specific redistributable General MIDI rock-capable `.sf2` / `.sf3` bank (balancing file size of tens of MBs with clean drum, bass, keyboard, and guitar playback) and crisp metronome click samples.
 4. **Tile Width & Pipe Backpressure Tuning**: Optimizing `alphaSkia` horizontal chunk width and `FFmpeg` frame buffer queue depth for memory efficiency and throughput.

@@ -141,3 +141,16 @@ describe('scoreUnroller 曲谱反复与跳转线性展开', () => {
     expect(svgOutput).not.toContain('x="-');
   });
 });
+
+it('GP 等速线性标记不产生伪渐变，但保留后续真正变速的起点', () => {
+  const { score, settings } = parseAlphaTex(
+    '\\tempo 138 . 0.6.1 | \\tempo 138 0.6.1 | \\tempo 138 0.6.1 | \\tempo 160 0.6.1'
+  );
+  for (const m of score.masterBars) m.tempoAutomations[0].isLinear = true;
+  const bytes = new alphaTab.exporter.Gp7Exporter().export(score, settings);
+  const frames = loadAndPrepareScore(bytes).initialKeyframes;
+  expect(frames.map(k => k.beat)).toEqual([0, 8, 12, 16]);
+  expect(frames[0].curveToNext).toBeUndefined();
+  expect(frames[1]).toMatchObject({ leftBpm: 138, rightBpm: 138 });
+  expect(frames[2]).toMatchObject({ leftBpm: 160, rightBpm: 160 });
+});

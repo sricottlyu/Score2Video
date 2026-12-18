@@ -13,8 +13,7 @@ export interface TimelineBarlineTick {
   numerator: number;
   denominator: number;
   showTimeSignature: boolean;
-  isLockedAnchor: boolean;
-  anchorTargetTimeSec: number | null;
+  hasKeyframe: boolean;
 }
 
 export interface TimelineBeatTick {
@@ -114,7 +113,7 @@ function formatRulerLabel(timeSec: number, stepSec: number): string {
 }
 
 /**
- * 构建当前视口窗口内可见的秒刻度尺、小节线（含拍号与锚点状态）以及密度自适应拍点刻度
+ * 构建当前视口窗口内可见的秒刻度尺、小节线（含拍号与关键帧状态）以及密度自适应拍点刻度
  */
 export function buildVisibleTimelineGrid(params: {
   engine: TempoMapEngine;
@@ -125,11 +124,7 @@ export function buildVisibleTimelineGrid(params: {
   const { engine, viewStartSec, viewEndSec } = params;
   const pxPerSec = clampTimelineZoom(params.pxPerSec);
   const measures = engine.getMeasures();
-  const anchors = engine.getAnchors();
-  const anchorMap = new Map<number, number>();
-  for (const a of anchors) {
-    anchorMap.set(a.measureIndex, a.targetTimeSec);
-  }
+  const frameBeats = new Set(engine.getKeyframes().map(k => k.beat));
 
   const barlines: TimelineBarlineTick[] = [];
   const beatTicks: TimelineBeatTick[] = [];
@@ -144,7 +139,6 @@ export function buildVisibleTimelineGrid(params: {
     const m = i < measures.length ? measures[i] : null;
 
     if (timeSec >= queryStart && timeSec <= queryEnd) {
-      const anchorTarget = anchorMap.get(i) ?? null;
       barlines.push({
         measureIndex: i,
         originalBarNumber: m ? m.originalBarNumber : (prevM?.originalBarNumber ?? 0) + 1,
@@ -155,8 +149,7 @@ export function buildVisibleTimelineGrid(params: {
         denominator: m ? m.denominator : (prevM?.denominator ?? 4),
         showTimeSignature:
           m !== null && (i === 0 || m.numerator !== prevM?.numerator || m.denominator !== prevM?.denominator),
-        isLockedAnchor: anchorTarget !== null,
-        anchorTargetTimeSec: anchorTarget
+        hasKeyframe: frameBeats.has(beat)
       });
     }
 

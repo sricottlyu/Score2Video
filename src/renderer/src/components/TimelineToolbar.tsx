@@ -47,7 +47,7 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
   const stopAndReset = useProjectStore((s) => s.stopAndReset);
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
   const toggleSnapEnabled = useProjectStore((s) => s.toggleSnapEnabled);
-  const upsertKeyframeAtBeat = useProjectStore((s) => s.upsertKeyframeAtBeat);
+  const insertKeyframe = useProjectStore((s) => s.insertKeyframe);
 
   const canPlayback = Boolean(scoreBundle) && initialBpm !== null;
   const isAuditioning = isPlaying && auditionEndSec !== null;
@@ -76,12 +76,14 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
 
   const handleInsertKeyframe = () => {
     if (!canPlayback) return;
-    const targetBeat = currentTimeSec < 0 ? 0 : Math.max(0, beat);
-    upsertKeyframeAtBeat({
-      beat: targetBeat,
-      bpm: currentBpm,
-      commit: true
-    });
+    // 标尺显示到毫秒，吸附后的舍入误差不能在小节线旁形成极短的新区间。
+    const nearby = tempoEngine.getKeyframes().find(k =>
+      Math.abs(tempoEngine.beatToTimeSec(k.beat) - currentTimeSec) <= 0.0005
+    );
+    const bar = snapEnabled && measures.find(m =>
+      Math.abs(tempoEngine.beatToTimeSec(m.startBeat) - currentTimeSec) <= 0.0005
+    );
+    insertKeyframe(nearby?.beat ?? (bar ? bar.startBeat : beat));
   };
 
   return (
@@ -146,7 +148,7 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
             className={activeTool === 'barline' ? 'is-active-barline' : ''}
             disabled={!canPlayback}
             onClick={() => setActiveTool('barline')}
-            title="小节线对轨工具 (W)：拖拽小节线或右键输入 1ms 绝对时间锚点对齐实录波形"
+            title="小节线对轨工具 (W)：拖拽小节线或右键输入 毫秒级时间对齐实录波形"
           >
             <Anchor size={13} />
             <span>[W] 对轨</span>

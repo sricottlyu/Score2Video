@@ -1,3 +1,4 @@
+import { ImportScoreButton } from './ImportScoreButton';
 import {
   useCallback,
   useEffect,
@@ -129,7 +130,7 @@ export function HorizontalScoreViewport() {
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const w = Math.max(320, Math.floor(entry.contentRect.width));
-        const h = Math.max(220, Math.floor(entry.contentRect.height));
+        const h = Math.max(1, Math.floor(entry.contentRect.height));
         viewportSizeRef.current = { width: w, height: h };
         setViewportSize({ width: w, height: h });
       }
@@ -486,10 +487,11 @@ export function HorizontalScoreViewport() {
     drawFrameAtTime(useProjectStore.getState().currentTimeSec);
   }, [scoreBundle, videoPreviewSnapToken, drawFrameAtTime]);
 
-  // 暂停态下直接订阅 currentTimeSec 变更重绘 Canvas，避免高频 React 重渲染
+  // 暂停时同一时间戳在调速后可能对应另一拍，须同步刷新游标。
   useEffect(() => {
     return useProjectStore.subscribe((state, prevState) => {
-      if (!state.isPlaying && state.currentTimeSec !== prevState.currentTimeSec) {
+      if (!state.isPlaying && (state.currentTimeSec !== prevState.currentTimeSec ||
+          state.snapshot.keyframes !== prevState.snapshot.keyframes)) {
         drawFrameAtTime(state.currentTimeSec);
       }
     });
@@ -801,14 +803,12 @@ export function HorizontalScoreViewport() {
       {/* 尚未加载曲谱时的引导空状态 */}
       {!scoreBundle && (
         <div className="empty-stage-card">
-          <h2>导入曲谱开始生成动态谱</h2>
-          <p>
-            支持 Guitar Pro（<code>.gp3</code> ~ <code>.gp</code>）与 MusicXML（
-            <code>.musicxml</code> / <code>.xml</code> / <code>.mxl</code>），可直接拖拽文件到此处。
-          </p>
+          <h2>导入曲谱，开始编辑</h2>
+          <p>支持 Guitar Pro 和 MusicXML，也可以把文件拖到这里。</p>
           <div className="empty-stage-actions">
-            <button type="button" className="btn-primary" onClick={loadDemoScore}>
-              一键加载内置摇滚乐队示例曲谱
+            <ImportScoreButton />
+            <button type="button" className="btn-secondary" onClick={loadDemoScore}>
+              加载内置示例
             </button>
           </div>
         </div>

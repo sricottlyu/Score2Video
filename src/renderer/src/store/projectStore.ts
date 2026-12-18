@@ -21,15 +21,12 @@ import {
   type StaffDisplayMode
 } from '@core/score/scoreLoader';
 import { DEFAULT_ANCHOR_RATIO, clampAnchorRatio } from '@core/spatial/playheadChoreography';
-import { BEZIER_PRESETS, type BezierControlPoints, type BezierPresetName } from '@core/tempo/cubicBezier';
+import { isUniform, type Alignment, type SpeedEdit, type SpeedSide } from '@core/tempo/tempoSegment';
+import type { BezierControlPoints, BezierPresetName } from '@core/tempo/cubicBezier';
 import { computeRenderTimeBounds } from '@core/tempo/renderBounds';
 import {
   TempoMapEngine,
-  clampBpm,
-  type BarlineTimeAnchor,
-  type MeasureTimingInfo,
-  type TempoKeyframe,
-  type TempoSegmentMode
+  clampBpm
 } from '@core/tempo/tempoMap';
 import {
   DEFAULT_PX_PER_SEC,
@@ -99,7 +96,6 @@ function createEmptySnapshot(): EditableProjectSnapshot {
     openingDenominator: 4,
     measures: [],
     keyframes: [],
-    anchors: [],
     countInEnabled: true,
     countInBars: 1,
     externalAudio: null,
@@ -108,25 +104,7 @@ function createEmptySnapshot(): EditableProjectSnapshot {
 }
 
 function buildEngineFromSnapshot(snap: EditableProjectSnapshot): TempoMapEngine {
-  const effectiveKeyframes: TempoKeyframe[] =
-    snap.keyframes.length > 0
-      ? snap.keyframes
-      : [
-          {
-            id: 'kf-fallback',
-            beat: 0,
-            bpm: snap.initialBpm ?? 120,
-            modeToNext: 'step',
-            bezierToNext: { ...BEZIER_PRESETS.linear }
-          }
-        ];
-
-  return new TempoMapEngine({
-    measures: snap.measures,
-    keyframes: effectiveKeyframes,
-    anchors: snap.anchors,
-    audioOffsetSec: snap.externalAudio?.offsetSec ?? 0
-  });
+  return new TempoMapEngine({ measures: snap.measures, keyframes: snap.keyframes });
 }
 
 function computePlaybackBounds(snap: EditableProjectSnapshot, engine: TempoMapEngine) {
@@ -153,7 +131,9 @@ const commandHistory = new CommandHistory<EditableProjectSnapshot>({
 });
 
 // 交互式连续拖拽的起点基线，用于松手时合并为单条撤回快照
-let dragBaselineSnapshot: EditableProjectSnapshot | null = null;
+type DragBaseline = Pick<ProjectStoreState,
+  'snapshot' | 'selectedKeyframeId' | 'selectedSide' | 'currentTimeSec' | 'statusNotice'>;
+let dragBaseline: DragBaseline | null = null;
 
 export interface ProjectStoreState {
   scoreBundle: LoadedScoreBundle | null;
@@ -177,6 +157,9 @@ export interface ProjectStoreState {
   activeTool: TimelineToolMode;
   snapEnabled: boolean;
   selectedKeyframeId: string | null;
+  selectedSide: SpeedSide;
+  speedEdit: SpeedEdit;
+  alignment: Alignment;
   timelineViewStartSec: number;
   timelinePxPerSec: number;
 
@@ -192,7 +175,7 @@ export interface ProjectStoreState {
   loadDemoScore: () => void;
   toggleTrackVisibility: (trackIndex: number) => void;
   setTrackStaffMode: (trackIndex: number, mode: StaffDisplayMode) => void;
-  setInitialBpm: (rawValue: string) => void;
+  setInitialBpm: (bpm: number) => void;
   setOpeningTimeSignature: (numerator: number, denominator: number) => void;
   setCountInEnabled: (enabled: boolean) => void;
   setCountInBars: (bars: number) => void;
@@ -205,30 +188,23 @@ export interface ProjectStoreState {
   stopAndReset: () => void;
   setActiveTool: (tool: TimelineToolMode) => void;
   toggleSnapEnabled: () => void;
-  setSelectedKeyframeId: (id: string | null) => void;
+  setSelectedKeyframeId: (id: string | null, side?: SpeedSide) => void;
+  setSpeedEdit: (edit: SpeedEdit) => void;
+  setAlignment: (alignment: Alignment) => void;
   setTimelineViewport: (viewStartSec: number, pxPerSec: number) => void;
 
   beginInteractiveEdit: () => void;
   commitInteractiveEdit: () => void;
 
-  upsertKeyframeAtBeat: (params: {
-    beat: number;
-    bpm: number;
-    modeToNext?: TempoSegmentMode;
-    bezierToNext?: BezierControlPoints;
-    commit?: boolean;
-  }) => string | null;
+  cancelInteractiveEdit: () => void;
+  insertKeyframe: (beat: number) => void;
+  editSpeed: (id: string, side: SpeedSide, edit: SpeedEdit, bpm: number, commit?: boolean) => void;
   deleteKeyframe: (keyframeId: string) => void;
   updateKeyframeTransition: (
-    keyframeId: string,
-    modeToNext: TempoSegmentMode,
-    bezierToNext?: BezierControlPoints,
-    commit?: boolean
+    keyframeId: string, mode: BezierPresetName | 'customBezier', cp?: BezierControlPoints, commit?: boolean
   ) => void;
-  resetKeyframePreset: (keyframeId: string, preset: BezierPresetName) => void;
   setMeasureTimeSignature: (measureIndex: number, numerator: number, denominator: number) => void;
-  dragBarlineAnchor: (measureIndex: number, targetTimeSec: number, commit?: boolean) => void;
-  unlockBarlineAnchor: (measureIndex: number) => void;
+  alignBarline: (index: number, time: number, options: Alignment, commit?: boolean) => void;
   startSegmentAudition: (keyframeId: string) => void;
 
   importExternalAudioBytes: (
@@ -252,7 +228,8 @@ export interface ProjectStoreState {
 
 function applyNewSnapshot(
   nextSnapshot: EditableProjectSnapshot,
-  pushToHistory: boolean
+  pushToHistory: boolean,
+  engine = buildEngineFromSnapshot(nextSnapshot)
 ): Pick<
   ProjectStoreState,
   | 'snapshot'
@@ -267,7 +244,6 @@ function applyNewSnapshot(
   if (pushToHistory) {
     commandHistory.push(nextSnapshot);
   }
-  const engine = buildEngineFromSnapshot(nextSnapshot);
   const bounds = computePlaybackBounds(nextSnapshot, engine);
   return {
     snapshot: nextSnapshot,
@@ -304,7 +280,7 @@ function initializeFromBundle(
   scoreSource: { scoreFilePath: string | null; isDemoScore: boolean }
 ): Partial<ProjectStoreState> {
   stopExternalAudio();
-  dragBaselineSnapshot = null;
+  dragBaseline = null;
 
   const trackStaffModes: Record<number, StaffDisplayMode> = {};
   const visibleTrackIndices: number[] = [];
@@ -322,7 +298,6 @@ function initializeFromBundle(
     openingDenominator: firstMeasure?.denominator ?? 4,
     measures: bundle.measures,
     keyframes: bundle.initialKeyframes,
-    anchors: [],
     countInEnabled: true,
     countInBars: 1,
     externalAudio: null,
@@ -353,6 +328,9 @@ function initializeFromBundle(
     videoPreviewSnapToken: 0,
     activeTool: 'pointer',
     selectedKeyframeId: null,
+    selectedSide: 'right',
+    speedEdit: 'point',
+    alignment: { left: 'span', right: 'keep' },
     timelineViewStartSec: Math.min(bounds.renderStartSec - 0.4, -0.5),
     timelinePxPerSec: DEFAULT_PX_PER_SEC,
     externalAudioBuffer: null,
@@ -367,6 +345,29 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
   const empty = createEmptySnapshot();
   const initialEngine = buildEngineFromSnapshot(empty);
   const initialBounds = computePlaybackBounds(empty, initialEngine);
+
+  // 拖动中的每次求解都读取按下时的快照，求解后的引擎直接供预览使用。
+  function changeTempo(
+    commit: boolean,
+    change: (engine: TempoMapEngine) => Partial<ProjectStoreState> | false
+  ) {
+    const state = get();
+    if (!state.scoreBundle || (!commit && !dragBaseline)) return;
+    const base = commit ? state.snapshot : dragBaseline!.snapshot;
+    const engine = buildEngineFromSnapshot(base);
+    const patch = change(engine);
+    if (!patch) return;
+    const keyframes = engine.getKeyframes();
+    const next = { ...base, keyframes, initialBpm: keyframes[0]?.rightBpm ?? null };
+    const applied = applyNewSnapshot(next, commit, engine);
+    const time = !commit && !state.isPlaying ? dragBaseline!.currentTimeSec : state.currentTimeSec;
+    set({
+      ...applied,
+      currentTimeSec: Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, time)),
+      ...patch
+    });
+    syncAudioDuringPlaybackIfNeeded(get());
+  }
 
   return {
     scoreBundle: null,
@@ -389,6 +390,9 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     activeTool: 'pointer',
     snapEnabled: true,
     selectedKeyframeId: null,
+    selectedSide: 'right',
+    speedEdit: 'point',
+    alignment: { left: 'span', right: 'keep' },
     timelineViewStartSec: -0.5,
     timelinePxPerSec: DEFAULT_PX_PER_SEC,
     externalAudioBuffer: null,
@@ -459,47 +463,15 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       set(applyNewSnapshot(nextSnap, true));
     },
 
-    setInitialBpm: (rawValue) => {
-      const state = get();
-      const trimmed = rawValue.trim();
-      if (trimmed === '') {
-        stopExternalAudio();
-        const nextSnap: EditableProjectSnapshot = {
-          ...state.snapshot,
-          initialBpm: null,
-          keyframes: [],
-          anchors: []
-        };
-        set({
-          ...applyNewSnapshot(nextSnap, true),
-          isPlaying: false,
-          auditionEndSec: null,
-          activeTool: 'pointer',
-          selectedKeyframeId: null
-        });
-        return;
-      }
-
-      const parsed = Number(trimmed);
-      if (!Number.isFinite(parsed) || parsed <= 0) return;
-      const safeBpm = clampBpm(parsed);
-
-      const engine = buildEngineFromSnapshot(state.snapshot);
-      if (state.snapshot.keyframes.length === 0) {
-        engine.upsertTempoKeyframe({ beat: 0, bpm: safeBpm, modeToNext: 'step' });
-      } else {
-        engine.setInitialBpm(safeBpm);
-      }
-      const updated = engine.exportSnapshot();
-
-      const nextSnap: EditableProjectSnapshot = {
-        ...state.snapshot,
-        initialBpm: safeBpm,
-        keyframes: updated.keyframes,
-        anchors: updated.anchors
-      };
-      set(applyNewSnapshot(nextSnap, true));
-      syncAudioDuringPlaybackIfNeeded(get());
+    setInitialBpm: bpm => {
+      if (!Number.isFinite(bpm)) return;
+      const safeBpm = clampBpm(bpm);
+      changeTempo(true, engine => {
+        const [start, end] = engine.getKeyframes();
+        if (!start || !end) return false;
+        engine.editSpeed(start.id, 'right', isUniform(start, end) ? 'span' : 'point', safeBpm);
+        return {};
+      });
     },
 
     setOpeningTimeSignature: (numerator, denominator) => {
@@ -636,9 +608,13 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       set((state) => ({ snapEnabled: !state.snapEnabled }));
     },
 
-    setSelectedKeyframeId: (id) => {
-      set({ selectedKeyframeId: id });
+    setSelectedKeyframeId: (id, side = 'right') => {
+      const k = get().snapshot.keyframes.find(frame => frame.id === id);
+      set({ selectedKeyframeId: id, selectedSide: !k || k.leftBpm === undefined ? 'right'
+        : k.rightBpm === undefined ? 'left' : side });
     },
+    setSpeedEdit: speedEdit => set({ speedEdit }),
+    setAlignment: alignment => set({ alignment }),
 
     setTimelineViewport: (viewStartSec, pxPerSec) => {
       set({
@@ -648,160 +624,76 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     beginInteractiveEdit: () => {
-      dragBaselineSnapshot = get().snapshot;
+      const { snapshot, selectedKeyframeId, selectedSide, currentTimeSec, statusNotice } = get();
+      dragBaseline = { snapshot, selectedKeyframeId, selectedSide, currentTimeSec, statusNotice };
     },
 
     commitInteractiveEdit: () => {
-      if (!dragBaselineSnapshot) return;
+      if (!dragBaseline) return;
       const current = get().snapshot;
-      if (current !== dragBaselineSnapshot) {
+      if (current !== dragBaseline.snapshot) {
         commandHistory.push(current);
-        set({
-          canUndo: commandHistory.canUndo(),
-          canRedo: commandHistory.canRedo()
-        });
+        set({ canUndo: commandHistory.canUndo(), canRedo: commandHistory.canRedo() });
       }
-      dragBaselineSnapshot = null;
+      dragBaseline = null;
     },
 
-    upsertKeyframeAtBeat: ({ beat, bpm, modeToNext, bezierToNext, commit = true }) => {
-      const state = get();
-      if (!state.scoreBundle || state.snapshot.initialBpm === null) return null;
-
-      // 连续拖拽时统一基于拖拽前纯净基线快照重算，避免逐帧累积误差
-      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
-      const engine = buildEngineFromSnapshot(baseSnap);
-      const id = engine.upsertTempoKeyframe({ beat, bpm, modeToNext, bezierToNext });
-      const updated = engine.exportSnapshot();
-      const firstKfBpm = updated.keyframes[0]?.bpm ?? baseSnap.initialBpm;
-
-      const nextSnap: EditableProjectSnapshot = {
-        ...baseSnap,
-        initialBpm: firstKfBpm,
-        keyframes: updated.keyframes,
-        anchors: updated.anchors
-      };
-      set({
-        ...applyNewSnapshot(nextSnap, commit),
-        selectedKeyframeId: id
-      });
-      syncAudioDuringPlaybackIfNeeded(get());
-      return id;
-    },
-
-    deleteKeyframe: (keyframeId) => {
-      const state = get();
-      if (!state.scoreBundle) return;
-      const engine = buildEngineFromSnapshot(state.snapshot);
-      if (!engine.deleteTempoKeyframe(keyframeId)) return;
-
-      const updated = engine.exportSnapshot();
-      const nextSnap: EditableProjectSnapshot = {
-        ...state.snapshot,
-        keyframes: updated.keyframes,
-        anchors: updated.anchors
-      };
-      const applied = applyNewSnapshot(nextSnap, true);
-      const clampedTime = Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, state.currentTimeSec));
-      set({
-        ...applied,
-        currentTimeSec: clampedTime,
-        selectedKeyframeId: state.selectedKeyframeId === keyframeId ? null : state.selectedKeyframeId
-      });
+    cancelInteractiveEdit: () => {
+      if (!dragBaseline) return;
+      const before = dragBaseline;
+      dragBaseline = null;
+      set({ ...before, ...applyNewSnapshot(before.snapshot, false) });
       syncAudioDuringPlaybackIfNeeded(get());
     },
 
-    updateKeyframeTransition: (keyframeId, modeToNext, bezierToNext, commit = true) => {
+    insertKeyframe: beat => {
       const state = get();
-      if (!state.scoreBundle || state.snapshot.initialBpm === null) return;
-      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
-      const target = baseSnap.keyframes.find((k) => k.id === keyframeId);
-      if (!target) return;
-
-      const engine = buildEngineFromSnapshot(baseSnap);
-      engine.updateBezierInSpan(keyframeId, modeToNext, bezierToNext ?? target.bezierToNext);
-      const updated = engine.exportSnapshot();
-      const nextSnap: EditableProjectSnapshot = {
-        ...baseSnap,
-        initialBpm: updated.keyframes[0]?.bpm ?? baseSnap.initialBpm,
-        keyframes: updated.keyframes,
-        anchors: updated.anchors
-      };
-      set(applyNewSnapshot(nextSnap, commit));
-      syncAudioDuringPlaybackIfNeeded(get());
+      if (state.snapshot.initialBpm === null || !state.scoreBundle) return;
+      const clamped = Math.max(0, Math.min(beat, state.tempoEngine.getTotalBeats()));
+      const existing = state.snapshot.keyframes.find(k => Math.abs(k.beat - clamped) < 1e-8);
+      if (existing) return state.setSelectedKeyframeId(existing.id);
+      changeTempo(true, engine => ({ selectedKeyframeId: engine.insertKeyframe(clamped), selectedSide: 'right' }));
     },
 
-    resetKeyframePreset: (keyframeId, preset) => {
-      get().updateKeyframeTransition(keyframeId, preset, { ...BEZIER_PRESETS[preset] }, true);
+    editSpeed: (id, side, edit, bpm, commit = true) => {
+      changeTempo(commit, engine => engine.editSpeed(id, side, edit, bpm) && {});
+    },
+
+    deleteKeyframe: id => {
+      changeTempo(true, engine => engine.deleteTempoKeyframe(id) && { selectedKeyframeId: null });
+    },
+
+    updateKeyframeTransition: (id, mode, cp, commit = true) => {
+      changeTempo(commit, engine => engine.setCurve(id, mode, cp) && {});
     },
 
     setMeasureTimeSignature: (measureIndex, numerator, denominator) => {
-      const state = get();
-      if (!state.scoreBundle) return;
-      const safeNum = Math.min(32, Math.max(1, Math.round(numerator)));
-      const safeDen = [1, 2, 4, 8, 16].includes(denominator) ? denominator : 4;
-      const engine = buildEngineFromSnapshot(state.snapshot);
-      engine.applyTimeSignatureOverride(measureIndex, safeNum, safeDen);
-      const updated = engine.exportSnapshot();
-
-      const nextSnap: EditableProjectSnapshot = {
-        ...state.snapshot,
-        openingNumerator: measureIndex === 0 ? safeNum : state.snapshot.openingNumerator,
-        openingDenominator: measureIndex === 0 ? safeDen : state.snapshot.openingDenominator,
-        measures: updated.measures,
-        anchors: updated.anchors
-      };
-      const applied = applyNewSnapshot(nextSnap, true);
-      const clampedTime = Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, state.currentTimeSec));
-      set({ ...applied, currentTimeSec: clampedTime });
+      const { snapshot, currentTimeSec } = get();
+      const num = Math.min(32, Math.max(1, Math.round(numerator)));
+      const den = [1, 2, 4, 8, 16].includes(denominator) ? denominator : 4;
+      const engine = buildEngineFromSnapshot(snapshot);
+      engine.applyTimeSignatureOverride(measureIndex, num, den);
+      const applied = applyNewSnapshot({
+        ...snapshot,
+        openingNumerator: measureIndex === 0 ? num : snapshot.openingNumerator,
+        openingDenominator: measureIndex === 0 ? den : snapshot.openingDenominator,
+        measures: engine.getMeasures(),
+        keyframes: snapshot.initialBpm === null ? [] : engine.getKeyframes()
+      }, true, engine);
+      set({ ...applied, currentTimeSec: Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, currentTimeSec)) });
       syncAudioDuringPlaybackIfNeeded(get());
     },
 
-    dragBarlineAnchor: (measureIndex, targetTimeSec, commit = true) => {
-      const state = get();
-      if (!state.scoreBundle || state.snapshot.initialBpm === null) return;
-
-      // 基于拖拽起始纯净快照计算，彻底避免连续 mousemove 产生自激震荡与音频坐标累减飞出
-      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
-      const engine = buildEngineFromSnapshot(baseSnap);
-      const prevOffset = engine.getAudioOffsetSec();
-      engine.applyBarlineAnchorDrag(measureIndex, roundToMs(targetTimeSec));
-      const updated = engine.exportSnapshot();
-
-      let nextAudio = baseSnap.externalAudio;
-      if (measureIndex === 0 && nextAudio) {
-        const delta = roundToMs(updated.audioOffsetSec - prevOffset);
-        nextAudio = {
-          ...nextAudio,
-          offsetSec: roundToMs(nextAudio.offsetSec + delta),
-          clipStartSec: roundToMs(nextAudio.clipStartSec + delta),
-          clipEndSec: roundToMs(nextAudio.clipEndSec + delta)
+    alignBarline: (index, time, options, commit = true) => {
+      if (get().snapshot.initialBpm === null || !Number.isFinite(time)) return;
+      changeTempo(commit, engine => {
+        const result = engine.alignBarline(index, roundToMs(time), options);
+        if (!result) return false;
+        return {
+          selectedKeyframeId: result.id, selectedSide: 'left',
+          statusNotice: result.limited ? '已达到当前速度范围的边界。' : null
         };
-      }
-
-      const nextSnap: EditableProjectSnapshot = {
-        ...baseSnap,
-        initialBpm: updated.keyframes[0]?.bpm ?? baseSnap.initialBpm,
-        keyframes: updated.keyframes,
-        anchors: updated.anchors,
-        externalAudio: nextAudio
-      };
-      const applied = applyNewSnapshot(nextSnap, commit);
-      const clampedTime = Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, state.currentTimeSec));
-      set({ ...applied, currentTimeSec: clampedTime });
-      syncAudioDuringPlaybackIfNeeded(get());
-    },
-
-    unlockBarlineAnchor: (measureIndex) => {
-      const state = get();
-      const exists = state.snapshot.anchors.some((a) => a.measureIndex === measureIndex);
-      if (!exists) return;
-
-      const nextSnap: EditableProjectSnapshot = {
-        ...state.snapshot,
-        anchors: state.snapshot.anchors.filter((a) => a.measureIndex !== measureIndex)
-      };
-      set(applyNewSnapshot(nextSnap, true));
+      });
     },
 
     startSegmentAudition: (keyframeId) => {
@@ -922,7 +814,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     setExternalAudioOffsetSec: (nextOffsetSec, commit = true) => {
       const state = get();
-      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
+      const baseSnap = !commit && dragBaseline ? dragBaseline.snapshot : state.snapshot;
       const prev = baseSnap.externalAudio;
       if (!prev || !Number.isFinite(nextOffsetSec)) return;
 
@@ -947,7 +839,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     setExternalAudioGainDb: (gainDb, commit = true) => {
       const state = get();
-      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
+      const baseSnap = !commit && dragBaseline ? dragBaseline.snapshot : state.snapshot;
       const prev = baseSnap.externalAudio;
       if (!prev) return;
 
@@ -991,7 +883,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
 
     setExternalAudioTrim: (clipStartSec, clipEndSec, commit = true) => {
       const state = get();
-      const baseSnap = !commit && dragBaselineSnapshot ? dragBaselineSnapshot : state.snapshot;
+      const baseSnap = !commit && dragBaseline ? dragBaseline.snapshot : state.snapshot;
       const prev = baseSnap.externalAudio;
       if (!prev) return;
 
@@ -1091,7 +983,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
         };
 
         stopExternalAudio();
-        dragBaselineSnapshot = null;
+        dragBaseline = null;
         commandHistory.reset(restoredSnapshot);
         const engine = buildEngineFromSnapshot(restoredSnapshot);
         const bounds = computePlaybackBounds(restoredSnapshot, engine);
@@ -1132,6 +1024,9 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
           auditionEndSec: null,
           activeTool: 'pointer',
           selectedKeyframeId: null,
+          selectedSide: 'right',
+          speedEdit: 'point',
+          alignment: { left: 'span', right: 'keep' },
           timelineViewStartSec: Math.min(bounds.renderStartSec - 0.4, -0.5),
           timelinePxPerSec: DEFAULT_PX_PER_SEC,
           externalAudioBuffer: decodedAudio?.buffer ?? null,
@@ -1150,7 +1045,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     undo: () => {
       if (!commandHistory.canUndo()) return;
       stopExternalAudio();
-      dragBaselineSnapshot = null;
+      dragBaseline = null;
       const prev = commandHistory.undo();
       const applied = applyNewSnapshot(prev, false);
       const state = get();
@@ -1168,7 +1063,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     redo: () => {
       if (!commandHistory.canRedo()) return;
       stopExternalAudio();
-      dragBaselineSnapshot = null;
+      dragBaseline = null;
       const next = commandHistory.redo();
       const applied = applyNewSnapshot(next, false);
       const state = get();

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { BEZIER_PRESETS } from '@core/tempo/cubicBezier';
 import { TempoMapEngine, type MeasureTimingInfo } from '@core/tempo/tempoMap';
 import {
   buildVisibleTimelineGrid,
@@ -45,14 +44,14 @@ describe('magneticSnap 时间轴缩放与拍/小节磁力吸附', () => {
     expect(timeToTimelineX(timeUnderCursorBefore, zoomed.viewStartSec, zoomed.pxPerSec)).toBeCloseTo(cursorX, 4);
   });
 
-  it('正确生成含变拍号与时间锚点的刻度网格，并按 Alt 键开关磁吸与优先吸附零点/小节线', () => {
+  it('正确生成含变拍号与关键帧的刻度网格，并按 Alt 键开关磁吸与优先吸附零点/小节线', () => {
     const measures = makeMeasures(3); // 120 BPM 下，第 1 小节 4/4 (0..2s)
     const engine = new TempoMapEngine({
       measures,
-      keyframes: [{ id: 'kf-0', beat: 0, bpm: 120, modeToNext: 'step', bezierToNext: BEZIER_PRESETS.linear }]
+      keyframes: []
     });
-    engine.applyTimeSignatureOverride(1, 3, 4); // 第 2 小节起改为 3/4 拍（每小节 1.5s），随后钉上第 3 小节锚点
-    engine.applyBarlineAnchorDrag(2, 3.5);
+    engine.applyTimeSignatureOverride(1, 3, 4); // 第 2 小节起改为 3/4 拍（每小节 1.5s），随后钉上第 3 小节关键帧
+    engine.insertKeyframe(engine.getBarStartBeat(2));
 
     const grid = buildVisibleTimelineGrid({
       engine,
@@ -64,7 +63,7 @@ describe('magneticSnap 时间轴缩放与拍/小节磁力吸附', () => {
     expect(grid.barlines.map((b) => b.measureIndex)).toEqual([0, 1, 2, 3]);
     expect(grid.barlines[1].showTimeSignature).toBe(true);
     expect(grid.barlines[1].numerator).toBe(3);
-    expect(grid.barlines[2].isLockedAnchor).toBe(true);
+    expect(grid.barlines[2].hasKeyframe).toBe(true);
     // 第 1 小节有 3 个拍内副刻度（beat 2/3/4），第 2 小节有 2 个拍内副刻度（beat 2/3）
     expect(grid.beatTicks.length).toBe(3 + 2 + 2);
 

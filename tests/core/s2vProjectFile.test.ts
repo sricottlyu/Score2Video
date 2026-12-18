@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TempoMapEngine } from '@core/tempo/tempoMap';
 import {
   S2V_PROJECT_FORMAT,
   S2V_PROJECT_VERSION,
@@ -8,10 +9,9 @@ import {
   serializeS2vProject,
   type S2vProjectDocument
 } from '@core/project/s2vProjectFile';
-import { BEZIER_PRESETS } from '@core/tempo/cubicBezier';
 
 describe('s2vProjectFile 工程序列化与安全校验', () => {
-  it('往返序列化完整保留曲线关键帧、锁定时间锚点与负时间裁剪参数，并钳位越界输入', () => {
+  it('往返序列化完整保留曲线关键帧、独立左右速度与负时间裁剪参数，并钳位越界输入', () => {
     const doc: S2vProjectDocument = {
       format: S2V_PROJECT_FORMAT,
       version: S2V_PROJECT_VERSION,
@@ -48,23 +48,11 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
           }
         ],
         keyframes: [
-          {
-            id: 'kf-0',
-            beat: 0,
-            bpm: 138,
-            endBpm: 155,
-            modeToNext: 'customBezier',
-            bezierToNext: { x1: 0.25, y1: 0.1, x2: 0.75, y2: 0.9 }
-          },
-          {
-            id: 'kf-1',
-            beat: 4,
-            bpm: 160,
-            modeToNext: 'step',
-            bezierToNext: { ...BEZIER_PRESETS.linear }
-          }
+          { id: 'a', beat: 0, rightBpm: 138,
+            curveToNext: { preset: 'easeIn', custom: { x1: 0.25, y1: 0.1, x2: 0.75, y2: 0.9 } } },
+          { id: 'b', beat: 4, leftBpm: 155, rightBpm: 160, curveToNext: { preset: 'easeOut' } },
+          { id: 'c', beat: 8, leftBpm: 160 }
         ],
-        anchors: [{ measureIndex: 1, targetTimeSec: 1.739 }],
         countInEnabled: true,
         countInBars: 1,
         externalAudio: {
@@ -101,13 +89,31 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
     const restored = parseS2vProject(json);
 
     expect(restored.scoreSource.filePath).toBe('D:/Music/song.gp');
-    expect(restored.snapshot.anchors).toEqual([{ measureIndex: 1, targetTimeSec: 1.739 }]);
     expect(restored.snapshot.externalAudio?.keepPreZeroAudio).toBe(true);
     expect(restored.snapshot.externalAudio?.clipStartSec).toBe(-0.8);
     expect(restored.snapshot.externalAudio?.gainDb).toBe(-3.5);
     expect(restored.snapshot.visual.videoMode).toBe('overlayStrip');
-    expect(restored.snapshot.keyframes[0].modeToNext).toBe('customBezier');
-    expect(restored.snapshot.keyframes[0].endBpm).toBe(155);
+    expect(restored.snapshot.keyframes).toEqual(doc.snapshot.keyframes);
+
+    const engine = new TempoMapEngine(doc.snapshot);
+    engine.setCurve('a', 'customBezier', { x1: 0.25, y1: 1, x2: 0.75, y2: 0 });
+    engine.insertKeyframe(1.5);
+    const keyframes = engine.getKeyframes();
+    expect(keyframes[1].curveToNext!.custom!.y2).toBeLessThan(0);
+    const split = serializeS2vProject({ ...doc, snapshot: { ...doc.snapshot, keyframes } });
+    expect(parseS2vProject(split).snapshot.keyframes).toEqual(keyframes);
+
+    const legacy = parseS2vProject(JSON.stringify({ ...doc, version: 1, snapshot: {
+      ...doc.snapshot, anchors: [{ measureIndex: 1, targetTimeSec: 1.739 }],
+      keyframes: [
+        { id: 'a', beat: 0, bpm: 191.69, endBpm: 191.69, modeToNext: 'linear' },
+        { id: 'b', beat: 4, bpm: 138, modeToNext: 'step' }
+      ]
+    }}));
+    expect(legacy.version).toBe(2);
+    expect(legacy.snapshot.keyframes[1]).toMatchObject({ leftBpm: 191.69, rightBpm: 138 });
+    expect(legacy.snapshot.keyframes[2].leftBpm).toBe(138);
+    expect(serializeS2vProject(legacy)).not.toMatch(/anchors|endBpm/);
     expect(clampAudioGainDb(30)).toBe(12);
     expect(clampAudioGainDb(-40)).toBe(-24);
     expect(dbToLinearGain(0)).toBeCloseTo(1, 6);

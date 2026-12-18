@@ -12,8 +12,16 @@
 
 - **摇滚与通用曲谱支持**：支持导入 `Guitar Pro`（`.gp3`、`.gp4`、`.gp5`、`.gpx`、`.gp`）及 `MusicXML`（`.musicxml`、`.xml`、`.mxl`），自动按实际演奏顺序展开反复记号与跳房子并保留原谱小节号。
 - **三段式无顿挫滚谱**：起步游标右移、巡航阶段游标锁死在可调位置（默认 `25%`，支持 `10% ~ 50%`）而谱面平滑左移、收尾谱面靠右停住并由游标走完末尾。
-- **速度曲线与毫秒级实录对轨**：支持非均匀拍点与渐快/渐慢三次贝塞尔曲线编辑、局部助跑试听、`[V]` 指针预览与 `[W]` 小节线时间锚点对轨工具分离、音频波形显示以及负时间音频开关与首尾裁剪线。
+- **速度曲线与毫秒级实录对轨**：支持非均匀拍点与渐快/渐慢三次贝塞尔曲线编辑、局部助跑试听、`[V]` 指针预览与 `[W]` 小节线对轨工具分离、音频波形显示以及负时间音频开关与首尾裁剪线。
 - **双模式高清离线输出**：支持全屏视频（`.mp4` / `.mkv` / `.mov`）及原生带透明通道的叠加横条视频（`.mov` / `.webm`），默认 `60fps` 离线逐帧渲染。
+
+## 导入与速度编辑
+
+1. 在空白谱面中央点击 **导入曲谱文件**。也可以用下方的内置示例练习。
+2. 按 `V` 进入指针模式。选中关键帧的左侧或右侧三角形，上下拖动或输入速度。**点操作**只改选中的一侧，**段操作**同时改变相邻匀速段的两端。点击曲线可选中该段起点的右侧。
+3. 例如，要从 120 渐快到 160，随后立刻回到 120，在原本 120 的段落中间加一帧，用点操作把左侧改成 160。要让后段保持 160，再选右侧，用段操作改成 160。
+4. 按 `W` 进入对轨模式。单击小节线插入或选中关键帧，左右拖动对齐波形，右键可输入精确到毫秒的秒数。默认调整左侧匀速段，右侧速度不变，后续内容随之平移。右侧改用点或段操作可保持下一帧的时刻。第一小节线固定在零秒，要移动录音请拖动音频块。
+5. 拖动时按 `Esc` 取消。用 `Ctrl+Z` 撤销，`Ctrl+Y` 重做。新版可以读入第 1 版 `.s2v` 工程，保存时使用第 2 版。需要继续使用旧软件时，请另存一份。
 
 ## 开发与验证指令
 
@@ -49,8 +57,16 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 
 - **Rock & Universal Score Support**: Imports `Guitar Pro` (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`) and `MusicXML` (`.musicxml`, `.xml`, `.mxl`), automatically unrolling repeats and alternate endings while preserving original bar numbers.
 - **Three-Stage Smooth Scrolling**: Stationary launch while the playhead moves to a configurable anchor ratio (default `25%`, adjustable `10%–50%`), locked-playhead cruising as the score scrolls smoothly left, and right-edge landing without jarring page flips.
-- **Tempo Curves & Millisecond Live-Audio Sync**: Supports piecewise tempo keyframes, monotonic Cubic Bézier tempo ramps with lead-in audition, separated `[V]` pointer and `[W]` barline time-anchor tools, waveform visualization, and pre-0s audio toggle with start/end trim lines.
+- **Tempo Curves & Millisecond Live-Audio Sync**: Supports piecewise tempo keyframes, monotonic Cubic Bézier tempo ramps with lead-in audition, separated `[V]` pointer and `[W]` barline alignment tools, waveform visualization, and pre-0s audio toggle with start/end trim lines.
 - **Dual-Mode Offline Video Export**: Deterministic `60fps` rendering for Full-Screen videos (`.mp4` / `.mkv` / `.mov`) and true alpha-channel Transparent Overlay Strips (`.mov` / `.webm`).
+
+## Importing a Score and Editing Tempo
+
+1. Click **Import Score File** in the center of the empty score area. The built-in example below it is available for practice.
+2. Press `V` for the pointer. Select a keyframe’s left or right triangle, then drag vertically or type a tempo. **Point** changes the selected side. **Span** changes both ends of the adjacent constant-tempo segment. Clicking a curve selects the right side of its starting keyframe.
+3. To accelerate from 120 to 160 and immediately return to 120, add a keyframe halfway through a passage at 120. Use Point to change its left side to 160. To continue at 160 instead, select its right side and use Span to set it to 160.
+4. Press `W` for alignment. Click a barline to insert or select a keyframe, drag horizontally to match the waveform, or right-click to enter seconds with millisecond precision. By default, the preceding constant-tempo segment changes and later music shifts in time with its tempo intact. Choose Point or Span on the right to keep the next keyframe’s time fixed. The first barline stays at zero. Drag the audio clip to move the recording.
+5. Press `Esc` to cancel a drag. Undo with `Ctrl+Z` and redo with `Ctrl+Y`. The editor reads version 1 `.s2v` projects and saves version 2. Save a separate copy if you still need to use the old editor.
 
 ## Development Commands
 

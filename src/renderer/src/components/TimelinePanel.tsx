@@ -24,7 +24,9 @@ import {
   type TimelineBarlineTick,
   type VisibleTimelineGrid
 } from '@core/timeline/magneticSnap';
-import { KeyframePopoverBar } from '@renderer/components/KeyframePopoverBar';
+import { drawTempoLane, hitTempo, type Handle, type TempoLane } from './tempoLane';
+import type { Alignment, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
+import { AlignmentBar, KeyframePopoverBar } from '@renderer/components/KeyframePopoverBar';
 import { TimelineToolbar } from '@renderer/components/TimelineToolbar';
 import { useProjectStore } from '@renderer/store/projectStore';
 
@@ -49,17 +51,10 @@ interface CachedTimelineLayout {
 
 type ActiveDragState =
   | { kind: 'playhead' }
-  | { kind: 'keyframeBpm'; keyframeId: string; beat: number; startY: number; startBpm: number }
-  | {
-      kind: 'bezierHandle';
-      keyframeId: string;
-      handle: 'p1' | 'p2';
-      startBeat: number;
-      endBeat: number;
-      startBpm: number;
-      endBpm: number;
-    }
-  | { kind: 'barline'; measureIndex: number; grabOffsetSec: number }
+  | { kind: 'keyframeBpm'; id: string; side: SpeedSide; edit: SpeedEdit; toggle: boolean;
+      startY: number; startBpm: number; scale: number; moved: boolean }
+  | { kind: 'bezierHandle'; handle: Handle; startX: number; startY: number }
+  | { kind: 'barline'; bar: TimelineBarlineTick; startX: number; scale: number; moved: boolean; options: Alignment }
   | { kind: 'audioMove'; anchorPointerTimeSec: number; initialOffsetSec: number }
   | { kind: 'audioTrimStart' }
   | { kind: 'audioTrimEnd' };
@@ -71,7 +66,6 @@ type ContextPopoverState =
       y: number;
       measureIndex: number;
       originalBarNumber: number;
-      isLockedAnchor: boolean;
       valueStr: string;
     }
   | {
@@ -112,12 +106,17 @@ function bpmToLaneY(bpm: number, minBpm: number, maxBpm: number, top: number, he
   return top + pad + (1 - Math.min(1, Math.max(0, ratio))) * usable;
 }
 
-function laneYToBpm(y: number, minBpm: number, maxBpm: number, top: number, height: number): number {
-  const pad = 14;
-  const usable = Math.max(12, height - pad * 2);
-  const ratio = 1 - (y - (top + pad)) / usable;
-  const raw = minBpm + Math.min(1, Math.max(0, ratio)) * (maxBpm - minBpm);
-  return Math.round(raw * 2) / 2;
+function nearestBarline(layout: CachedTimelineLayout, x: number) {
+  let nearest: TimelineBarlineTick | null = null;
+  let distance = 9;
+  for (const bar of layout.grid.barlines) {
+    const d = Math.abs(bar.x - x);
+    if (d <= distance) {
+      distance = d;
+      nearest = bar;
+    }
+  }
+  return nearest;
 }
 
 /**
@@ -146,10 +145,12 @@ export function TimelinePanel() {
   const setSelectedKeyframeId = useProjectStore((s) => s.setSelectedKeyframeId);
   const beginInteractiveEdit = useProjectStore((s) => s.beginInteractiveEdit);
   const commitInteractiveEdit = useProjectStore((s) => s.commitInteractiveEdit);
-  const upsertKeyframeAtBeat = useProjectStore((s) => s.upsertKeyframeAtBeat);
-  const updateKeyframeTransition = useProjectStore((s) => s.updateKeyframeTransition);
-  const dragBarlineAnchor = useProjectStore((s) => s.dragBarlineAnchor);
-  const unlockBarlineAnchor = useProjectStore((s) => s.unlockBarlineAnchor);
+  const { insertKeyframe, editSpeed, updateKeyframeTransition, alignBarline,
+    cancelInteractiveEdit } = useProjectStore.getState();
+  const selectedSide = useProjectStore(s => s.selectedSide);
+  const alignment = useProjectStore(s => s.alignment);
+  const speedEdit = useProjectStore(s => s.speedEdit);
+  const laneRef = useRef<TempoLane>({ markers: [], handles: [], lines: [] });
   const setExternalAudioOffsetSec = useProjectStore((s) => s.setExternalAudioOffsetSec);
   const setExternalAudioTrim = useProjectStore((s) => s.setExternalAudioTrim);
 
@@ -178,6 +179,28 @@ export function TimelinePanel() {
   const { keyframes, externalAudio, initialBpm } = snapshot;
   const canEditTempo = Boolean(scoreBundle) && initialBpm !== null;
   const showAudioLane = Boolean(scoreBundle && externalAudio && externalAudio.enabled);
+
+  const cancelDrag = useCallback(() => {
+    dragRef.current = null;
+    setSnapGuide(null);
+    setHoverBarline(null);
+    setContextPopover(null);
+    cancelInteractiveEdit();
+  }, [cancelInteractiveEdit]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') cancelDrag();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cancelDrag]);
+  useEffect(() => {
+    if (dragRef.current) cancelDrag();
+    if (canvasRef.current) canvasRef.current.style.cursor = 'default';
+    setHoverBarline(null);
+    setContextPopover(null);
+  }, [activeTool, scoreBundle, cancelDrag]);
 
   const timelineBounds = useMemo(() => {
     const minT = Math.min(
@@ -433,8 +456,8 @@ export function TimelinePanel() {
     let minKfBpm = initialBpm ?? 120;
     let maxKfBpm = initialBpm ?? 120;
     for (const kf of keyframes) {
-      if (kf.bpm < minKfBpm) minKfBpm = kf.bpm;
-      if (kf.bpm > maxKfBpm) maxKfBpm = kf.bpm;
+      minKfBpm = Math.min(minKfBpm, kf.leftBpm ?? Infinity, kf.rightBpm ?? Infinity);
+      maxKfBpm = Math.max(maxKfBpm, kf.leftBpm ?? 0, kf.rightBpm ?? 0);
     }
     const minDisplayBpm = Math.max(10, Math.floor((minKfBpm - 25) / 10) * 10);
     const maxDisplayBpm = Math.min(
@@ -491,7 +514,7 @@ export function TimelinePanel() {
 
     for (const bar of grid.barlines) {
       if (bar.x < -10 || bar.x > width + 10) continue;
-      ctx.strokeStyle = bar.isLockedAnchor
+      ctx.strokeStyle = bar.hasKeyframe
         ? 'rgba(245, 158, 11, 0.58)'
         : 'rgba(148, 163, 184, 0.22)';
       ctx.lineWidth = 1;
@@ -516,10 +539,10 @@ export function TimelinePanel() {
           ctx.fillText(tsText, bar.x + 4, RULER_HEIGHT - 6);
           labelOffsetX += ctx.measureText(tsText).width + 5;
         }
-        ctx.fillStyle = bar.isLockedAnchor ? '#fbbf24' : '#cbd5e1';
+        ctx.fillStyle = bar.hasKeyframe ? '#fbbf24' : '#cbd5e1';
         ctx.fillText(barLabel, bar.x + labelOffsetX, RULER_HEIGHT - 6);
 
-        if (bar.isLockedAnchor) {
+        if (bar.hasKeyframe) {
           ctx.fillStyle = '#f59e0b';
           ctx.beginPath();
           ctx.moveTo(bar.x, 2);
@@ -581,106 +604,10 @@ export function TimelinePanel() {
       ctx.fillText(`${rb}`, 6, ry - 3);
     }
 
-    if (canEditTempo && scoreEndTimeSec > 0) {
-      const curveStartX = Math.max(0, timeToTimelineX(0, viewStartSec, pxPerSec));
-      const curveEndX = Math.min(width, timeToTimelineX(scoreEndTimeSec, viewStartSec, pxPerSec));
-
-      if (curveEndX > curveStartX) {
-        ctx.beginPath();
-        let started = false;
-        for (let px = Math.floor(curveStartX); px <= Math.ceil(curveEndX); px += 2) {
-          const t = timelineXToTime(px, viewStartSec, pxPerSec);
-          const clampedT = Math.min(scoreEndTimeSec, Math.max(0, t));
-          const b = tempoEngine.timeSecToBeat(clampedT);
-          const bpm = tempoEngine.bpmAtBeat(b);
-          const cy = bpmToLaneY(bpm, minDisplayBpm, maxDisplayBpm, tempoTop, tempoHeight);
-          if (!started) {
-            ctx.moveTo(px, cy);
-            started = true;
-          } else {
-            ctx.lineTo(px, cy);
-          }
-        }
-        ctx.strokeStyle = '#3b82f6';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        ctx.lineTo(curveEndX, tempoTop + tempoHeight);
-        ctx.lineTo(curveStartX, tempoTop + tempoHeight);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(59, 130, 246, 0.12)';
-        ctx.fill();
-      }
-
-      for (let i = 0; i < keyframes.length - 1; i++) {
-        const leftKf = keyframes[i];
-        const rightKf = keyframes[i + 1];
-        if (leftKf.modeToNext === 'step') continue;
-
-        const t0 = tempoEngine.beatToTimeSec(leftKf.beat);
-        const t1 = tempoEngine.beatToTimeSec(rightKf.beat);
-        const x0 = timeToTimelineX(t0, viewStartSec, pxPerSec);
-        const x1 = timeToTimelineX(t1, viewStartSec, pxPerSec);
-        if (x1 - x0 < 56 || x1 < 0 || x0 > width) continue;
-
-        const y0 = bpmToLaneY(leftKf.bpm, minDisplayBpm, maxDisplayBpm, tempoTop, tempoHeight);
-        const targetEndBpm = leftKf.endBpm ?? rightKf.bpm;
-        const y1 = bpmToLaneY(targetEndBpm, minDisplayBpm, maxDisplayBpm, tempoTop, tempoHeight);
-        const cp = leftKf.bezierToNext;
-        const h1x = x0 + cp.x1 * (x1 - x0);
-        const h1y = y0 + cp.y1 * (y1 - y0);
-        const h2x = x0 + cp.x2 * (x1 - x0);
-        const h2y = y0 + cp.y2 * (y1 - y0);
-
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(h1x, h1y);
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(h2x, h2y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        for (const [hx, hy] of [
-          [h1x, h1y],
-          [h2x, h2y]
-        ]) {
-          ctx.fillStyle = '#38bdf8';
-          ctx.beginPath();
-          ctx.arc(hx, hy, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-        }
-      }
-
-      for (const kf of keyframes) {
-        const kt = tempoEngine.beatToTimeSec(kf.beat);
-        const kx = timeToTimelineX(kt, viewStartSec, pxPerSec);
-        if (kx < -20 || kx > width + 20) continue;
-        const ky = bpmToLaneY(kf.bpm, minDisplayBpm, maxDisplayBpm, tempoTop, tempoHeight);
-        const isSelected = kf.id === selectedKeyframeId;
-
-        ctx.fillStyle = isSelected ? '#38bdf8' : '#f8fafc';
-        ctx.strokeStyle = isSelected ? '#ffffff' : '#2563eb';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(kx, ky - 6.5);
-        ctx.lineTo(kx + 6.5, ky);
-        ctx.lineTo(kx, ky + 6.5);
-        ctx.lineTo(kx - 6.5, ky);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.font = '600 10px ui-monospace, Consolas, monospace';
-        ctx.fillStyle = isSelected ? '#7dd3fc' : '#e2e8f0';
-        ctx.fillText(`${Number(kf.bpm.toFixed(1))}`, kx + 9, ky + 3);
-      }
-    }
+    laneRef.current = drawTempoLane(ctx, keyframes, tempoEngine, {
+      width, pxPerSec, viewStartSec, bottom: audioTop,
+      yAt: bpm => bpmToLaneY(bpm, minDisplayBpm, maxDisplayBpm, tempoTop, tempoHeight)
+    }, selectedKeyframeId, selectedSide);
 
     ctx.font = '600 10px "Microsoft YaHei UI", "Segoe UI", sans-serif';
     ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
@@ -830,6 +757,7 @@ export function TimelinePanel() {
     scoreBundle,
     scoreEndTimeSec,
     selectedKeyframeId,
+    selectedSide,
     showAudioLane,
     snapshot.measures.length,
     tempoEngine,
@@ -854,7 +782,7 @@ export function TimelinePanel() {
 
   const handleCanvasPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!scoreBundle || !layoutRef.current) return;
-    if (e.button === 2) return;
+    if (e.button !== 0 || dragRef.current) return;
 
     setContextPopover(null);
     const rect = e.currentTarget.getBoundingClientRect();
@@ -864,24 +792,17 @@ export function TimelinePanel() {
     const rawTime = timelineXToTime(x, layout.viewStartSec, layout.pxPerSec);
 
     if (activeTool === 'barline' && canEditTempo) {
-      let nearestBar: TimelineBarlineTick | null = null;
-      let bestDist = 9;
-      for (const b of layout.grid.barlines) {
-        const d = Math.abs(b.x - x);
-        if (d <= bestDist) {
-          bestDist = d;
-          nearestBar = b;
+      const bar = nearestBarline(layout, x);
+      if (bar) {
+        if (bar.measureIndex === 0) {
+          setSelectedKeyframeId(keyframes[0]?.id ?? null);
+          return;
         }
-      }
-
-      if (nearestBar) {
         safeCapturePointer(e.currentTarget, e.pointerId);
         beginInteractiveEdit();
+        setHoverBarline(bar);
         dragRef.current = {
-          kind: 'barline',
-          measureIndex: nearestBar.measureIndex,
-          // 锁定鼠标按住点与小节线原时刻的微小偏差，杜绝按下首帧瞬间跳变
-          grabOffsetSec: nearestBar.timeSec - rawTime
+          kind: 'barline', bar, startX: e.clientX, scale: layout.pxPerSec, moved: false, options: alignment
         };
         return;
       }
@@ -910,65 +831,34 @@ export function TimelinePanel() {
     }
 
     if (y < layout.audioTop && canEditTempo) {
-      for (const kf of keyframes) {
-        const kx = timeToTimelineX(tempoEngine.beatToTimeSec(kf.beat), layout.viewStartSec, layout.pxPerSec);
-        const ky = bpmToLaneY(kf.bpm, layout.minDisplayBpm, layout.maxDisplayBpm, layout.tempoTop, layout.tempoHeight);
-        if (Math.hypot(x - kx, y - ky) <= 10) {
-          safeCapturePointer(e.currentTarget, e.pointerId);
-          setSelectedKeyframeId(kf.id);
-          beginInteractiveEdit();
-          dragRef.current = {
-            kind: 'keyframeBpm',
-            keyframeId: kf.id,
-            beat: kf.beat,
-            startY: y,
-            startBpm: kf.bpm
-          };
-          return;
-        }
+      const hit = hitTempo(laneRef.current, x, y);
+      if (hit?.kind === 'marker') {
+        const { id } = hit.marker;
+        // 同时命中时首次默认选右。已选中时拖动当前侧，松手确认单击才切侧。
+        const side = hit.overlap && selectedKeyframeId === id ? selectedSide : hit.marker.side;
+        const marker = laneRef.current.markers.find(m => m.id === id && m.side === side)!;
+        const frame = keyframes.find(k => k.id === id)!;
+        const toggle = selectedKeyframeId === id && selectedSide === side &&
+          frame.leftBpm !== undefined && frame.rightBpm !== undefined;
+        safeCapturePointer(e.currentTarget, e.pointerId);
+        beginInteractiveEdit();
+        setSelectedKeyframeId(id, side);
+        dragRef.current = {
+          kind: 'keyframeBpm', id, side, toggle, startY: e.clientY, startBpm: marker.bpm,
+          scale: (layout.maxDisplayBpm - layout.minDisplayBpm) / Math.max(20, layout.tempoHeight - 28),
+          edit: marker.uniform ? speedEdit : 'point', moved: false
+        };
+        return;
       }
-
-      for (let i = 0; i < keyframes.length - 1; i++) {
-        const leftKf = keyframes[i];
-        const rightKf = keyframes[i + 1];
-        if (leftKf.modeToNext === 'step') continue;
-
-        const t0 = tempoEngine.beatToTimeSec(leftKf.beat);
-        const t1 = tempoEngine.beatToTimeSec(rightKf.beat);
-        const x0 = timeToTimelineX(t0, layout.viewStartSec, layout.pxPerSec);
-        const x1 = timeToTimelineX(t1, layout.viewStartSec, layout.pxPerSec);
-        if (x1 - x0 < 56) continue;
-
-        const y0 = bpmToLaneY(leftKf.bpm, layout.minDisplayBpm, layout.maxDisplayBpm, layout.tempoTop, layout.tempoHeight);
-        const y1 = bpmToLaneY(
-          leftKf.endBpm ?? rightKf.bpm,
-          layout.minDisplayBpm,
-          layout.maxDisplayBpm,
-          layout.tempoTop,
-          layout.tempoHeight
-        );
-        const cp = leftKf.bezierToNext;
-        const h1x = x0 + cp.x1 * (x1 - x0);
-        const h1y = y0 + cp.y1 * (y1 - y0);
-        const h2x = x0 + cp.x2 * (x1 - x0);
-        const h2y = y0 + cp.y2 * (y1 - y0);
-
-        if (Math.hypot(x - h1x, y - h1y) <= 9 || Math.hypot(x - h2x, y - h2y) <= 9) {
-          const handle = Math.hypot(x - h1x, y - h1y) <= Math.hypot(x - h2x, y - h2y) ? 'p1' : 'p2';
-          safeCapturePointer(e.currentTarget, e.pointerId);
-          setSelectedKeyframeId(leftKf.id);
-          beginInteractiveEdit();
-          dragRef.current = {
-            kind: 'bezierHandle',
-            keyframeId: leftKf.id,
-            handle,
-            startBeat: leftKf.beat,
-            endBeat: rightKf.beat,
-            startBpm: leftKf.bpm,
-            endBpm: leftKf.endBpm ?? rightKf.bpm
-          };
-          return;
-        }
+      if (hit?.kind === 'handle') {
+        safeCapturePointer(e.currentTarget, e.pointerId);
+        beginInteractiveEdit();
+        dragRef.current = { kind: 'bezierHandle', handle: hit.handle, startX: e.clientX, startY: e.clientY };
+        return;
+      }
+      if (hit?.kind === 'curve') {
+        setSelectedKeyframeId(hit.id, 'right');
+        return;
       }
 
       setSelectedKeyframeId(null);
@@ -1025,18 +915,14 @@ export function TimelinePanel() {
 
     if (!drag) {
       if (activeTool === 'barline' && canEditTempo) {
-        let nearest: TimelineBarlineTick | null = null;
-        let bestDist = 9;
-        for (const b of layout.grid.barlines) {
-          const d = Math.abs(b.x - x);
-          if (d <= bestDist) {
-            bestDist = d;
-            nearest = b;
-          }
-        }
-        setHoverBarline(nearest);
-      } else if (hoverBarline) {
-        setHoverBarline(null);
+        const bar = nearestBarline(layout, x);
+        setHoverBarline(bar);
+        e.currentTarget.style.cursor = bar?.measureIndex ? 'ew-resize' : 'default';
+      } else {
+        if (hoverBarline) setHoverBarline(null);
+        const hit = y > RULER_HEIGHT && y < layout.audioTop && hitTempo(laneRef.current, x, y);
+        e.currentTarget.style.cursor = !hit ? 'default' : hit.kind === 'marker' ? 'ns-resize' :
+          hit.kind === 'handle' ? 'grab' : 'pointer';
       }
       return;
     }
@@ -1062,46 +948,29 @@ export function TimelinePanel() {
     }
 
     if (drag.kind === 'keyframeBpm') {
-      const deltaY = drag.startY - y;
-      const bpmSpan = layout.maxDisplayBpm - layout.minDisplayBpm;
-      const stepScale = e.shiftKey ? 0.25 : 1;
-      const nextBpm = drag.startBpm + (deltaY / Math.max(20, layout.tempoHeight - 28)) * bpmSpan * stepScale;
-      upsertKeyframeAtBeat({
-        beat: drag.beat,
-        bpm: Math.round(nextBpm * 2) / 2,
-        commit: false
-      });
+      const dy = drag.startY - e.clientY;
+      if (!drag.moved && Math.abs(dy) < 3) return;
+      drag.moved = true;
+      const bpm = drag.startBpm + dy * drag.scale * (e.shiftKey ? 0.25 : 1);
+      editSpeed(drag.id, drag.side, drag.edit, dy === 0 ? drag.startBpm : Math.round(bpm * 10) / 10, false);
       return;
     }
 
     if (drag.kind === 'bezierHandle') {
-      const t0 = tempoEngine.beatToTimeSec(drag.startBeat);
-      const t1 = tempoEngine.beatToTimeSec(drag.endBeat);
-      const x0 = timeToTimelineX(t0, layout.viewStartSec, layout.pxPerSec);
-      const x1 = timeToTimelineX(t1, layout.viewStartSec, layout.pxPerSec);
-      const y0 = bpmToLaneY(drag.startBpm, layout.minDisplayBpm, layout.maxDisplayBpm, layout.tempoTop, layout.tempoHeight);
-      const y1 = bpmToLaneY(drag.endBpm, layout.minDisplayBpm, layout.maxDisplayBpm, layout.tempoTop, layout.tempoHeight);
-      const kf = keyframes.find((k) => k.id === drag.keyframeId);
-      if (!kf) return;
-
-      const normX = Math.min(1, Math.max(0, (x - x0) / Math.max(1, x1 - x0)));
-      const normY =
-        Math.abs(y1 - y0) > 4
-          ? Math.min(1, Math.max(0, (y - y0) / (y1 - y0)))
-          : kf.bezierToNext[drag.handle === 'p1' ? 'y1' : 'y2'];
-
-      const nextCp =
-        drag.handle === 'p1'
-          ? { ...kf.bezierToNext, x1: Number(normX.toFixed(3)), y1: Number(normY.toFixed(3)) }
-          : { ...kf.bezierToNext, x2: Number(normX.toFixed(3)), y2: Number(normY.toFixed(3)) };
-
-      updateKeyframeTransition(drag.keyframeId, 'customBezier', nextCp, false);
+      const { point, cp, width, height, id } = drag.handle;
+      const dx = (e.clientX - drag.startX) / width;
+      const dy = Math.abs(height) > 1 ? (e.clientY - drag.startY) / height : 0;
+      updateKeyframeTransition(id, 'customBezier', point === 1 ?
+        { ...cp, x1: cp.x1 + dx, y1: cp.y1 + dy } : { ...cp, x2: cp.x2 + dx, y2: cp.y2 + dy }, false);
       return;
     }
 
     if (drag.kind === 'barline') {
-      const targetTime = roundToMs(rawTime + drag.grabOffsetSec);
-      dragBarlineAnchor(drag.measureIndex, targetTime, false);
+      const dx = e.clientX - drag.startX;
+      if (!drag.moved && Math.abs(dx) < 3) return;
+      drag.moved = true;
+      setHoverBarline(null);
+      alignBarline(drag.bar.measureIndex, drag.bar.timeSec + dx / drag.scale, drag.options, false);
       return;
     }
 
@@ -1161,13 +1030,18 @@ export function TimelinePanel() {
   };
 
   const handleCanvasPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!dragRef.current) return;
-    safeReleasePointer(e.currentTarget, e.pointerId);
-    const kind = dragRef.current.kind;
+    const drag = dragRef.current;
+    if (!drag) return;
     dragRef.current = null;
+    safeReleasePointer(e.currentTarget, e.pointerId);
     setSnapGuide(null);
-    if (kind !== 'playhead') {
-      commitInteractiveEdit();
+    if (drag.kind !== 'playhead') commitInteractiveEdit();
+    if (drag.kind === 'barline') {
+      setHoverBarline(null);
+      if (!drag.moved) insertKeyframe(drag.bar.beat);
+    }
+    if (drag.kind === 'keyframeBpm' && !drag.moved && drag.toggle) {
+      setSelectedKeyframeId(drag.id, drag.side === 'right' ? 'left' : 'right');
     }
   };
 
@@ -1190,9 +1064,9 @@ export function TimelinePanel() {
       beatTicks: layout.grid.beatTicks
     });
 
-    const beat = Math.max(0, tempoEngine.timeSecToBeat(Math.max(0, snapped.timeSec)));
-    const bpm = laneYToBpm(y, layout.minDisplayBpm, layout.maxDisplayBpm, layout.tempoTop, layout.tempoHeight);
-    upsertKeyframeAtBeat({ beat, bpm, commit: true });
+    const hit = hitTempo(laneRef.current, x, y);
+    if (hit && hit.kind !== 'curve') return;
+    insertKeyframe(snapped.snappedBeat ?? tempoEngine.timeSecToBeat(snapped.timeSec));
   };
 
   const handleCanvasContextMenu = (e: ReactMouseEvent<HTMLCanvasElement>) => {
@@ -1204,16 +1078,8 @@ export function TimelinePanel() {
     const layout = layoutRef.current;
 
     if (activeTool === 'barline' && canEditTempo) {
-      let nearestBar: TimelineBarlineTick | null = null;
-      let bestDist = 11;
-      for (const b of layout.grid.barlines) {
-        const d = Math.abs(b.x - x);
-        if (d <= bestDist) {
-          bestDist = d;
-          nearestBar = b;
-        }
-      }
-      if (!nearestBar) return;
+      const nearestBar = nearestBarline(layout, x);
+      if (!nearestBar?.measureIndex) return;
 
       setContextPopover({
         kind: 'barline',
@@ -1221,7 +1087,6 @@ export function TimelinePanel() {
         y: Math.min(layout.height - 110, Math.max(8, y)),
         measureIndex: nearestBar.measureIndex,
         originalBarNumber: nearestBar.originalBarNumber,
-        isLockedAnchor: nearestBar.isLockedAnchor,
         valueStr: nearestBar.timeSec.toFixed(3)
       });
       return;
@@ -1309,7 +1174,7 @@ export function TimelinePanel() {
           <span>播放预览</span>
         </button>
         <span className="timeline-empty-hint">
-          导入曲谱（或点击右侧加载内置示例）后，将展开可缩放波形时间轴、小节线对轨与三次贝塞尔速度曲线编辑器。
+          导入曲谱或加载内置示例后，将展开可缩放波形时间轴、小节线对轨与三次贝塞尔速度曲线编辑器。
         </span>
       </footer>
     );
@@ -1336,7 +1201,10 @@ export function TimelinePanel() {
         onFitTimeline={handleFitTimeline}
       />
 
-      <KeyframePopoverBar />
+      {activeTool === 'barline'
+        ? <AlignmentBar beat={contextPopover?.kind === 'barline'
+          ? tempoEngine.getBarStartBeat(contextPopover.measureIndex) : hoverBarline?.beat} />
+        : <KeyframePopoverBar />}
 
       {initialBpm === null && (
         <div className="timeline-warn-strip">
@@ -1354,23 +1222,18 @@ export function TimelinePanel() {
       >
         <canvas
           ref={canvasRef}
-          className={`timeline-canvas ${activeTool === 'barline' ? 'cursor-col-resize' : ''}`}
+          className="timeline-canvas"
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
+          onPointerCancel={cancelDrag}
+          onLostPointerCapture={() => { if (dragRef.current) cancelDrag(); }}
           onPointerLeave={() => {
             if (!dragRef.current && hoverBarline) setHoverBarline(null);
           }}
           onDoubleClick={handleCanvasDoubleClick}
           onContextMenu={handleCanvasContextMenu}
         />
-
-        {activeTool === 'barline' && (
-          <div className="timeline-mode-badge">
-            [W] 小节线对轨模式：拖拽小节线或右键输入 1ms 锚点时间
-            {hoverBarline ? ` · M${hoverBarline.originalBarNumber} (${hoverBarline.timeSec.toFixed(3)}s)` : ''}
-          </div>
-        )}
 
         {contextPopover && (
           <div
@@ -1393,8 +1256,8 @@ export function TimelinePanel() {
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         const v = Number(contextPopover.valueStr);
-                        if (Number.isFinite(v)) {
-                          dragBarlineAnchor(contextPopover.measureIndex, v, true);
+                        if (contextPopover.valueStr.trim() && Number.isFinite(v)) {
+                          alignBarline(contextPopover.measureIndex, v, alignment);
                           setContextPopover(null);
                         }
                       } else if (e.key === 'Escape') {
@@ -1407,8 +1270,8 @@ export function TimelinePanel() {
                     className="btn-primary btn-xs"
                     onClick={() => {
                       const v = Number(contextPopover.valueStr);
-                      if (Number.isFinite(v)) {
-                        dragBarlineAnchor(contextPopover.measureIndex, v, true);
+                      if (contextPopover.valueStr.trim() && Number.isFinite(v)) {
+                        alignBarline(contextPopover.measureIndex, v, alignment);
                         setContextPopover(null);
                       }
                     }}
@@ -1417,18 +1280,6 @@ export function TimelinePanel() {
                   </button>
                 </div>
                 <div className="popover-footer">
-                  {contextPopover.isLockedAnchor && (
-                    <button
-                      type="button"
-                      className="btn-danger-ghost btn-xs"
-                      onClick={() => {
-                        unlockBarlineAnchor(contextPopover.measureIndex);
-                        setContextPopover(null);
-                      }}
-                    >
-                      解除时间锚点锁定
-                    </button>
-                  )}
                   <button
                     type="button"
                     className="btn-secondary btn-xs"

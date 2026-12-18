@@ -1,3 +1,5 @@
+import { SpeedInput } from './SpeedInput';
+import { ImportScoreButton } from './ImportScoreButton';
 import {
   AudioLines,
   FileMusic,
@@ -30,7 +32,6 @@ export function InspectorPanel() {
   const canRedo = useProjectStore((s) => s.canRedo);
 
   const clearNotice = useProjectStore((s) => s.clearNotice);
-  const loadScoreBytes = useProjectStore((s) => s.loadScoreBytes);
   const loadDemoScore = useProjectStore((s) => s.loadDemoScore);
   const saveProjectToDisk = useProjectStore((s) => s.saveProjectToDisk);
   const openProjectFromDisk = useProjectStore((s) => s.openProjectFromDisk);
@@ -53,28 +54,6 @@ export function InspectorPanel() {
   const applyThemePreset = useProjectStore((s) => s.applyThemePreset);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
-
-  const handleOpenScore = async () => {
-    if (window.score2videoApi) {
-      const payload = await window.score2videoApi.openScoreDialog();
-      if (payload) {
-        loadScoreBytes(payload.bytes, payload.fileName, payload.filePath);
-      }
-      return;
-    }
-
-    // 浏览器调试环境兜底选择器
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.gp,.gpx,.gp5,.gp4,.gp3,.musicxml,.xml,.mxl';
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const buf = await file.arrayBuffer();
-      loadScoreBytes(new Uint8Array(buf), file.name, null);
-    };
-    input.click();
-  };
 
   const handleOpenAudio = async () => {
     if (!scoreBundle) return;
@@ -131,9 +110,7 @@ export function InspectorPanel() {
         </div>
 
         <div className="btn-row">
-          <button type="button" className="btn-primary flex-1" onClick={() => void handleOpenScore()}>
-            导入曲谱文件
-          </button>
+          <ImportScoreButton className="flex-1" />
           <button type="button" className="btn-secondary" onClick={loadDemoScore} title="加载内置摇滚演示">
             <Sparkles size={14} /> 示例
           </button>
@@ -360,15 +337,7 @@ export function InspectorPanel() {
           <div className="field-grid-2">
             <label className="field-label">
               <span>初始 BPM</span>
-              <input
-                type="number"
-                min={10}
-                max={500}
-                step={0.5}
-                placeholder="待填写"
-                value={snapshot.initialBpm !== null ? Number(snapshot.initialBpm.toFixed(2)) : ''}
-                onChange={(e) => setInitialBpm(e.target.value)}
-              />
+              <SpeedInput bpm={snapshot.initialBpm} commit={value => setInitialBpm(value)} />
             </label>
 
             <div className="field-label">
