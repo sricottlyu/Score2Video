@@ -1,11 +1,12 @@
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
-// Vitest 单元测试配置：在无界面 Node 环境中验证核心数学与乐谱逻辑
+// 在无界面 Node 环境中验证核心计算与编辑状态。
 export default defineConfig({
   resolve: {
     alias: {
       '@core': path.resolve(__dirname, 'src/core'),
+      '@renderer': path.resolve(__dirname, 'src/renderer/src'),
       '@shared': path.resolve(__dirname, 'src/shared')
     }
   },

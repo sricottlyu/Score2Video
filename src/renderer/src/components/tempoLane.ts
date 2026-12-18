@@ -1,6 +1,25 @@
 import type { TempoMapEngine } from '@core/tempo/tempoMap';
-import { curvePoints, isUniform, type SpeedSide, type TempoKeyframe } from '@core/tempo/tempoSegment';
+import { curvePoints, isUniform, MIN_BPM, MAX_BPM, type SpeedSide, type TempoKeyframe } from '@core/tempo/tempoSegment';
 import type { BezierControlPoints } from '@core/tempo/cubicBezier';
+
+// 绘图和拖动共用纵轴比例。拖动中不按十位跳动刻度，超出原范围时才扩展。
+export function tempoAxis(
+  frames: TempoKeyframe[], top: number, height: number, held?: { min: number; max: number } | null
+) {
+  let low = frames[0]?.rightBpm ?? 120;
+  let high = low;
+  for (const k of frames) {
+    low = Math.min(low, k.leftBpm ?? Infinity, k.rightBpm ?? Infinity);
+    high = Math.max(high, k.leftBpm ?? 0, k.rightBpm ?? 0);
+  }
+  const min = held ? Math.min(held.min, low) : Math.max(MIN_BPM, Math.floor((low - 25) / 10) * 10);
+  const max = held ? Math.max(held.max, high)
+    : Math.min(MAX_BPM, Math.max(min + 40, Math.ceil((high + 30) / 10) * 10));
+  const pad = 14;
+  const perPixel = (max - min) / Math.max(12, height - 2 * pad);
+  const yAt = (bpm: number) => top + pad + (max - bpm) / perPixel;
+  return { min, max, perPixel, yAt };
+}
 
 interface Point { x: number; y: number }
 interface Marker extends Point {

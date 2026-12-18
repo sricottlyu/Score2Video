@@ -25,5 +25,6 @@
     "src/shared/**/*",
     "src/renderer/src/sample/demoRockScore.ts",
     "tests/**/*"
-  ]
+  ],
+  "exclude": ["tests/renderer/**/*"]
 }

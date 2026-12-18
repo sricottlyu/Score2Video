@@ -24,8 +24,12 @@ export default defineConfig({
   },
   renderer: {
     root: path.resolve(__dirname, 'src/renderer'),
-    // 让 Vite 与 Electron 使用同一本机地址，避免 Windows 上仅监听了不可达的 ::1。
-    server: { host: '127.0.0.1' },
+    server: {
+      // 让 Vite 与 Electron 使用同一本机地址，避免 Windows 上仅监听了不可达的 ::1。
+      host: '127.0.0.1',
+      // 启动时 alphaTab 覆写这两个生成目录，Windows 同时打开文件监听可能报 EBUSY。
+      watch: { ignored: ['**/public/font/**', '**/public/soundfont/**'] }
+    },
     resolve: {
       alias: {
         '@core': path.resolve(__dirname, 'src/core'),

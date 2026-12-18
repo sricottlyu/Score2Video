@@ -62,6 +62,10 @@ export function timeToTimelineX(timeSec: number, viewStartSec: number, pxPerSec:
   return (timeSec - viewStartSec) * pxPerSec;
 }
 
+export function timelineMinTime(renderStart: number, audioStart = 0): number {
+  return Math.min(renderStart, audioStart, 0) - 0.5;
+}
+
 export function timelineXToTime(x: number, viewStartSec: number, pxPerSec: number): number {
   const safeScale = Math.max(1e-3, pxPerSec);
   return viewStartSec + x / safeScale;

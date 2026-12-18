@@ -20,6 +20,7 @@
   },
   "include": [
     "src/renderer/src/**/*",
+    "tests/renderer/**/*",
     "src/core/**/*",
     "src/shared/**/*"
   ]

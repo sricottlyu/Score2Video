@@ -31,6 +31,8 @@ import {
 import {
   DEFAULT_PX_PER_SEC,
   clampTimelineZoom,
+  timelineMinTime,
+  timeToTimelineX,
   roundToMs
 } from '@core/timeline/magneticSnap';
 import {
@@ -132,7 +134,7 @@ const commandHistory = new CommandHistory<EditableProjectSnapshot>({
 
 // 交互式连续拖拽的起点基线，用于松手时合并为单条撤回快照
 type DragBaseline = Pick<ProjectStoreState,
-  'snapshot' | 'selectedKeyframeId' | 'selectedSide' | 'currentTimeSec' | 'statusNotice'>;
+  'snapshot' | 'tempoEngine' | 'timelineViewStartSec' | 'selectedKeyframeId' | 'selectedSide' | 'currentTimeSec' | 'statusNotice'>;
 let dragBaseline: DragBaseline | null = null;
 
 export interface ProjectStoreState {
@@ -162,6 +164,7 @@ export interface ProjectStoreState {
   alignment: Alignment;
   timelineViewStartSec: number;
   timelinePxPerSec: number;
+  timelineWidthPx: number;
 
   externalAudioBuffer: AudioBuffer | null;
   externalAudioPeaks: WaveformPeakData | null;
@@ -224,6 +227,29 @@ export interface ProjectStoreState {
   openProjectFromDisk: () => Promise<void>;
   undo: () => void;
   redo: () => void;
+}
+
+// 时间轴按秒绘制。编辑前段时，同一拍的新时间差就是视图需要平移的秒数。
+// 允许首尾临时留白，否则短段大幅加速时会被滚动边界推离原来的鼠标位置。
+function keepFrameInPlace(
+  before: DragBaseline, after: TempoMapEngine, id: string | null, view: ProjectStoreState
+): number {
+  const start = before.timelineViewStartSec;
+  const frame = id && before.snapshot.keyframes.find(k => k.id === id);
+  if (!frame) return start;
+  const oldTime = before.tempoEngine.beatToTimeSec(frame.beat);
+  const x = timeToTimelineX(oldTime, start, view.timelinePxPerSec);
+  if (x < -12 || x > view.timelineWidthPx + 12) return start;
+  return start + (after.beatToTimeSec(frame.beat) - oldTime);
+}
+
+function revealScoreSeek(state: ProjectStoreState, time: number): number {
+  const { timelineViewStartSec: start, timelinePxPerSec: scale, timelineWidthPx: width } = state;
+  const x = timeToTimelineX(time, start, scale);
+  // 只在游标贴边或离屏时移动，连续点击相邻音符不打断浏览。
+  if (x >= 24 && x <= width - 24) return start;
+  const min = timelineMinTime(state.renderStartSec, state.snapshot.externalAudio?.offsetSec);
+  return Math.max(min, time - width / (2 * scale));
 }
 
 function applyNewSnapshot(
@@ -349,24 +375,48 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
   // 拖动中的每次求解都读取按下时的快照，求解后的引擎直接供预览使用。
   function changeTempo(
     commit: boolean,
-    change: (engine: TempoMapEngine) => Partial<ProjectStoreState> | false
+    change: (engine: TempoMapEngine) => Partial<ProjectStoreState> | false,
+    fixedFrameId?: string | null
   ) {
     const state = get();
     if (!state.scoreBundle || (!commit && !dragBaseline)) return;
-    const base = commit ? state.snapshot : dragBaseline!.snapshot;
-    const engine = buildEngineFromSnapshot(base);
+    const base = commit ? state : dragBaseline!;
+    const engine = buildEngineFromSnapshot(base.snapshot);
     const patch = change(engine);
     if (!patch) return;
     const keyframes = engine.getKeyframes();
-    const next = { ...base, keyframes, initialBpm: keyframes[0]?.rightBpm ?? null };
+    const next = { ...base.snapshot, keyframes, initialBpm: keyframes[0]?.rightBpm ?? null };
     const applied = applyNewSnapshot(next, commit, engine);
-    const time = !commit && !state.isPlaying ? dragBaseline!.currentTimeSec : state.currentTimeSec;
+    const time = state.isPlaying ? state.currentTimeSec : base.currentTimeSec;
     set({
       ...applied,
+      timelineViewStartSec: fixedFrameId ? keepFrameInPlace(base, engine, fixedFrameId, state) : state.timelineViewStartSec,
       currentTimeSec: Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, time)),
       ...patch
     });
     syncAudioDuringPlaybackIfNeeded(get());
+  }
+
+  function restoreHistory(action: 'undo' | 'redo') {
+    if (action === 'undo' ? !commandHistory.canUndo() : !commandHistory.canRedo()) return;
+    stopExternalAudio();
+    dragBaseline = null;
+    const state = get();
+    const snapshot = commandHistory[action]();
+    const applied = applyNewSnapshot(snapshot, false);
+    const previous = state.snapshot.keyframes.find(k => k.id === state.selectedKeyframeId);
+    const selected = snapshot.keyframes.find(k => k.id === state.selectedKeyframeId);
+    const keep = state.activeTool === 'pointer' && selected && selected.beat === previous?.beat;
+    set({
+      ...applied,
+      isPlaying: false,
+      auditionEndSec: null,
+      currentTimeSec: Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, state.currentTimeSec)),
+      selectedKeyframeId: selected?.id ?? null,
+      timelineViewStartSec: keep
+        ? keepFrameInPlace(state, applied.tempoEngine, selected.id, state)
+        : state.timelineViewStartSec
+    });
   }
 
   return {
@@ -395,6 +445,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     alignment: { left: 'span', right: 'keep' },
     timelineViewStartSec: -0.5,
     timelinePxPerSec: DEFAULT_PX_PER_SEC,
+    timelineWidthPx: 960,
     externalAudioBuffer: null,
     externalAudioPeaks: null,
     isDecodingAudio: false,
@@ -547,7 +598,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       const fromScoreViewport = options?.fromScoreViewport === true;
       set({
         currentTimeSec: clamped,
-        ...(fromScoreViewport ? {} : { videoPreviewSnapToken: state.videoPreviewSnapToken + 1 }),
+        ...(fromScoreViewport ? { timelineViewStartSec: revealScoreSeek(state, clamped) }
+          : { videoPreviewSnapToken: state.videoPreviewSnapToken + 1 }),
         ...(state.auditionEndSec !== null && !state.isPlaying ? { auditionEndSec: null } : {})
       });
       syncAudioDuringPlaybackIfNeeded(get());
@@ -624,8 +676,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     beginInteractiveEdit: () => {
-      const { snapshot, selectedKeyframeId, selectedSide, currentTimeSec, statusNotice } = get();
-      dragBaseline = { snapshot, selectedKeyframeId, selectedSide, currentTimeSec, statusNotice };
+      const { snapshot, tempoEngine, timelineViewStartSec, selectedKeyframeId, selectedSide, currentTimeSec, statusNotice } = get();
+      dragBaseline = { snapshot, tempoEngine, timelineViewStartSec, selectedKeyframeId, selectedSide, currentTimeSec, statusNotice };
     },
 
     commitInteractiveEdit: () => {
@@ -642,7 +694,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       if (!dragBaseline) return;
       const before = dragBaseline;
       dragBaseline = null;
-      set({ ...before, ...applyNewSnapshot(before.snapshot, false) });
+      set({ ...before, ...applyNewSnapshot(before.snapshot, false, before.tempoEngine) });
       syncAudioDuringPlaybackIfNeeded(get());
     },
 
@@ -656,7 +708,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     editSpeed: (id, side, edit, bpm, commit = true) => {
-      changeTempo(commit, engine => engine.editSpeed(id, side, edit, bpm) && {});
+      changeTempo(commit, engine => engine.editSpeed(id, side, edit, bpm) && {}, id);
     },
 
     deleteKeyframe: id => {
@@ -664,7 +716,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
     },
 
     updateKeyframeTransition: (id, mode, cp, commit = true) => {
-      changeTempo(commit, engine => engine.setCurve(id, mode, cp) && {});
+      changeTempo(commit, engine => engine.setCurve(id, mode, cp) && {}, get().selectedKeyframeId);
     },
 
     setMeasureTimeSignature: (measureIndex, numerator, denominator) => {
@@ -1042,40 +1094,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => {
       }
     },
 
-    undo: () => {
-      if (!commandHistory.canUndo()) return;
-      stopExternalAudio();
-      dragBaseline = null;
-      const prev = commandHistory.undo();
-      const applied = applyNewSnapshot(prev, false);
-      const state = get();
-      const clampedTime = Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, state.currentTimeSec));
-      const stillHasSelected = prev.keyframes.some((k) => k.id === state.selectedKeyframeId);
-      set({
-        ...applied,
-        isPlaying: false,
-        auditionEndSec: null,
-        currentTimeSec: clampedTime,
-        selectedKeyframeId: stillHasSelected ? state.selectedKeyframeId : null
-      });
-    },
-
-    redo: () => {
-      if (!commandHistory.canRedo()) return;
-      stopExternalAudio();
-      dragBaseline = null;
-      const next = commandHistory.redo();
-      const applied = applyNewSnapshot(next, false);
-      const state = get();
-      const clampedTime = Math.min(applied.renderEndSec, Math.max(applied.renderStartSec, state.currentTimeSec));
-      const stillHasSelected = next.keyframes.some((k) => k.id === state.selectedKeyframeId);
-      set({
-        ...applied,
-        isPlaying: false,
-        auditionEndSec: null,
-        currentTimeSec: clampedTime,
-        selectedKeyframeId: stillHasSelected ? state.selectedKeyframeId : null
-      });
-    }
+    undo: () => restoreHistory('undo'),
+    redo: () => restoreHistory('redo')
   };
 });

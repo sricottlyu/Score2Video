@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,13 +19,14 @@ import {
   roundToMs,
   snapTimelineTime,
   timeToTimelineX,
+  timelineMinTime,
   timelineXToTime,
   zoomTimelineAroundX,
   type SnapCandidateKind,
   type TimelineBarlineTick,
   type VisibleTimelineGrid
 } from '@core/timeline/magneticSnap';
-import { drawTempoLane, hitTempo, type Handle, type TempoLane } from './tempoLane';
+import { drawTempoLane, hitTempo, tempoAxis, type Handle, type TempoLane } from './tempoLane';
 import type { Alignment, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
 import { AlignmentBar, KeyframePopoverBar } from '@renderer/components/KeyframePopoverBar';
 import { TimelineToolbar } from '@renderer/components/TimelineToolbar';
@@ -40,10 +42,7 @@ interface CachedTimelineLayout {
   viewEndSec: number;
   pxPerSec: number;
   grid: VisibleTimelineGrid;
-  minDisplayBpm: number;
-  maxDisplayBpm: number;
-  tempoTop: number;
-  tempoHeight: number;
+  axis: ReturnType<typeof tempoAxis>;
   audioTop: number;
   audioHeight: number;
   showAudioLane: boolean;
@@ -99,13 +98,6 @@ function safeReleasePointer(el: HTMLCanvasElement, pointerId: number): void {
   }
 }
 
-function bpmToLaneY(bpm: number, minBpm: number, maxBpm: number, top: number, height: number): number {
-  const pad = 14;
-  const usable = Math.max(12, height - pad * 2);
-  const ratio = (bpm - minBpm) / Math.max(1, maxBpm - minBpm);
-  return top + pad + (1 - Math.min(1, Math.max(0, ratio))) * usable;
-}
-
 function nearestBarline(layout: CachedTimelineLayout, x: number) {
   let nearest: TimelineBarlineTick | null = null;
   let distance = 9;
@@ -156,7 +148,9 @@ export function TimelinePanel() {
 
   const [tracksHeight, setTracksHeight] = useState(190);
   const [hasUserResized, setHasUserResized] = useState(false);
-  const [canvasSize, setCanvasSize] = useState({ width: 960, height: 180 });
+  const width = useProjectStore(s => s.timelineWidthPx);
+  const [height, setHeight] = useState(180);
+  const [dragBpmRange, setDragBpmRange] = useState<{ min: number; max: number } | null>(null);
   const [hoverBarline, setHoverBarline] = useState<TimelineBarlineTick | null>(null);
   const [snapGuide, setSnapGuide] = useState<{ x: number; kind: SnapCandidateKind } | null>(null);
   const [audioDropPreview, setAudioDropPreview] = useState<AudioDropPreviewState | null>(null);
@@ -182,6 +176,7 @@ export function TimelinePanel() {
 
   const cancelDrag = useCallback(() => {
     dragRef.current = null;
+    setDragBpmRange(null);
     setSnapGuide(null);
     setHoverBarline(null);
     setContextPopover(null);
@@ -203,11 +198,7 @@ export function TimelinePanel() {
   }, [activeTool, scoreBundle, cancelDrag]);
 
   const timelineBounds = useMemo(() => {
-    const minT = Math.min(
-      renderStartSec - 0.5,
-      externalAudio ? externalAudio.offsetSec - 0.5 : -0.5,
-      -0.5
-    );
+    const minT = timelineMinTime(renderStartSec, externalAudio?.offsetSec);
     const maxT = Math.max(
       renderEndSec + 1,
       scoreEndTimeSec + 1,
@@ -216,6 +207,12 @@ export function TimelinePanel() {
     return { minT, maxT };
   }, [renderStartSec, renderEndSec, scoreEndTimeSec, externalAudio]);
 
+  // 锁定关键帧后首尾可能有留白，下一次滚动从当前视图开始，避免跳回边界。
+  const minScrollStart = Math.min(timelineBounds.minT, timelineViewStartSec);
+  const maxScrollStart = Math.max(
+    timelineBounds.minT, timelineViewStartSec, timelineBounds.maxT - width / (2 * timelinePxPerSec)
+  );
+
   useEffect(() => {
     const el = canvasWrapRef.current;
     if (!el) return;
@@ -223,7 +220,8 @@ export function TimelinePanel() {
       for (const entry of entries) {
         const w = Math.max(240, Math.floor(entry.contentRect.width));
         const h = Math.max(110, Math.floor(entry.contentRect.height));
-        setCanvasSize({ width: w, height: h });
+        useProjectStore.setState({ timelineWidthPx: w });
+        setHeight(h);
       }
     });
     observer.observe(el);
@@ -234,7 +232,7 @@ export function TimelinePanel() {
     (cursorX: number, nextPx: number) => {
       const res = zoomTimelineAroundX({
         cursorX,
-        viewportWidth: canvasSize.width,
+        viewportWidth: width,
         viewStartSec: timelineViewStartSec,
         pxPerSec: timelinePxPerSec,
         nextPxPerSec: nextPx,
@@ -244,7 +242,7 @@ export function TimelinePanel() {
       setTimelineViewport(res.viewStartSec, res.pxPerSec);
     },
     [
-      canvasSize.width,
+      width,
       setTimelineViewport,
       timelineBounds.maxT,
       timelineBounds.minT,
@@ -255,9 +253,9 @@ export function TimelinePanel() {
 
   const handleFitTimeline = useCallback(() => {
     const span = Math.max(2, timelineBounds.maxT - timelineBounds.minT);
-    const targetPx = clampTimelineZoom((canvasSize.width - 24) / span);
+    const targetPx = clampTimelineZoom((width - 24) / span);
     setTimelineViewport(timelineBounds.minT, targetPx);
-  }, [canvasSize.width, setTimelineViewport, timelineBounds.maxT, timelineBounds.minT]);
+  }, [width, setTimelineViewport, timelineBounds.maxT, timelineBounds.minT]);
 
   useEffect(() => {
     const el = canvasWrapRef.current;
@@ -265,6 +263,7 @@ export function TimelinePanel() {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (dragRef.current) return;
       if (e.ctrlKey || e.metaKey) {
         const rect = el.getBoundingClientRect();
         const cursorX = e.clientX - rect.left;
@@ -275,22 +274,17 @@ export function TimelinePanel() {
 
       const deltaPx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       const deltaSec = deltaPx / Math.max(10, timelinePxPerSec);
-      const maxStart = Math.max(
-        timelineBounds.minT,
-        timelineBounds.maxT - (canvasSize.width / timelinePxPerSec) * 0.5
-      );
-      const nextStart = Math.min(maxStart, Math.max(timelineBounds.minT, timelineViewStartSec + deltaSec));
+      const nextStart = Math.min(maxScrollStart, Math.max(minScrollStart, timelineViewStartSec + deltaSec));
       setTimelineViewport(nextStart, timelinePxPerSec);
     };
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, [
-    canvasSize.width,
     scoreBundle,
     setTimelineViewport,
-    timelineBounds.maxT,
-    timelineBounds.minT,
+    maxScrollStart,
+    minScrollStart,
     timelinePxPerSec,
     timelineViewStartSec,
     zoomAroundPixel
@@ -422,14 +416,13 @@ export function TimelinePanel() {
   }, []);
 
   // 绘制高耗时静态底图到内存离屏 Canvas（仅数据/视野/缩放/波形增益变化时重建）
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!scoreBundle) return;
     if (!offscreenCanvasRef.current) {
       offscreenCanvasRef.current = document.createElement('canvas');
     }
     const offscreen = offscreenCanvasRef.current;
 
-    const { width, height } = canvasSize;
     const dpr = window.devicePixelRatio || 1;
     if (offscreen.width !== Math.floor(width * dpr) || offscreen.height !== Math.floor(height * dpr)) {
       offscreen.width = Math.floor(width * dpr);
@@ -453,18 +446,7 @@ export function TimelinePanel() {
     const audioTop = tempoTop + tempoHeight;
     const audioHeight = showAudioLane ? Math.max(72, height - audioTop) : 0;
 
-    let minKfBpm = initialBpm ?? 120;
-    let maxKfBpm = initialBpm ?? 120;
-    for (const kf of keyframes) {
-      minKfBpm = Math.min(minKfBpm, kf.leftBpm ?? Infinity, kf.rightBpm ?? Infinity);
-      maxKfBpm = Math.max(maxKfBpm, kf.leftBpm ?? 0, kf.rightBpm ?? 0);
-    }
-    const minDisplayBpm = Math.max(10, Math.floor((minKfBpm - 25) / 10) * 10);
-    const maxDisplayBpm = Math.min(
-      500,
-      Math.max(minDisplayBpm + 40, Math.ceil((maxKfBpm + 30) / 10) * 10)
-    );
-
+    const axis = tempoAxis(keyframes, tempoTop, tempoHeight, dragBpmRange);
     const grid = buildVisibleTimelineGrid({
       engine: tempoEngine,
       viewStartSec,
@@ -479,10 +461,7 @@ export function TimelinePanel() {
       viewEndSec,
       pxPerSec,
       grid,
-      minDisplayBpm,
-      maxDisplayBpm,
-      tempoTop,
-      tempoHeight,
+      axis,
       audioTop,
       audioHeight,
       showAudioLane
@@ -589,10 +568,10 @@ export function TimelinePanel() {
     ctx.stroke();
 
     // 4. 速度曲线泳道
-    const refBpms = [minDisplayBpm, Math.round((minDisplayBpm + maxDisplayBpm) / 2), maxDisplayBpm];
+    const refBpms = [axis.min, Math.round((axis.min + axis.max) / 2), axis.max];
     ctx.font = '10px ui-monospace, Consolas, monospace';
     for (const rb of refBpms) {
-      const ry = bpmToLaneY(rb, minDisplayBpm, maxDisplayBpm, tempoTop, tempoHeight);
+      const ry = axis.yAt(rb);
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
       ctx.setLineDash([3, 4]);
       ctx.beginPath();
@@ -606,7 +585,7 @@ export function TimelinePanel() {
 
     laneRef.current = drawTempoLane(ctx, keyframes, tempoEngine, {
       width, pxPerSec, viewStartSec, bottom: audioTop,
-      yAt: bpm => bpmToLaneY(bpm, minDisplayBpm, maxDisplayBpm, tempoTop, tempoHeight)
+      yAt: axis.yAt
     }, selectedKeyframeId, selectedSide);
 
     ctx.font = '600 10px "Microsoft YaHei UI", "Segoe UI", sans-serif';
@@ -747,7 +726,9 @@ export function TimelinePanel() {
     paintDynamicOverlay(useProjectStore.getState().currentTimeSec);
   }, [
     canEditTempo,
-    canvasSize,
+    width,
+    height,
+    dragBpmRange,
     effectiveAudioWindow,
     externalAudio,
     externalAudioPeaks,
@@ -774,7 +755,7 @@ export function TimelinePanel() {
   useEffect(() => {
     if (!scoreBundle) return;
     return useProjectStore.subscribe((state, prevState) => {
-      if (state.currentTimeSec !== prevState.currentTimeSec) {
+      if (state.currentTimeSec !== prevState.currentTimeSec && state.timelineViewStartSec === prevState.timelineViewStartSec) {
         paintDynamicOverlay(state.currentTimeSec);
       }
     });
@@ -843,9 +824,10 @@ export function TimelinePanel() {
         safeCapturePointer(e.currentTarget, e.pointerId);
         beginInteractiveEdit();
         setSelectedKeyframeId(id, side);
+        setDragBpmRange(layout.axis);
         dragRef.current = {
           kind: 'keyframeBpm', id, side, toggle, startY: e.clientY, startBpm: marker.bpm,
-          scale: (layout.maxDisplayBpm - layout.minDisplayBpm) / Math.max(20, layout.tempoHeight - 28),
+          scale: layout.axis.perPixel,
           edit: marker.uniform ? speedEdit : 'point', moved: false
         };
         return;
@@ -1034,6 +1016,7 @@ export function TimelinePanel() {
     if (!drag) return;
     dragRef.current = null;
     safeReleasePointer(e.currentTarget, e.pointerId);
+    setDragBpmRange(null);
     setSnapGuide(null);
     if (drag.kind !== 'playhead') commitInteractiveEdit();
     if (drag.kind === 'barline') {
@@ -1180,11 +1163,6 @@ export function TimelinePanel() {
     );
   }
 
-  const maxScrollStart = Math.max(
-    timelineBounds.minT,
-    timelineBounds.maxT - (canvasSize.width / Math.max(1, timelinePxPerSec)) * 0.5
-  );
-
   return (
     <section
       className={`timeline-panel ${activeTool === 'barline' ? 'timeline-panel--barline-mode' : ''}`}
@@ -1196,8 +1174,8 @@ export function TimelinePanel() {
       />
 
       <TimelineToolbar
-        onZoomStep={(factor) => zoomAroundPixel(canvasSize.width * 0.3, timelinePxPerSec * factor)}
-        onZoomSet={(nextPx) => zoomAroundPixel(canvasSize.width * 0.3, nextPx)}
+        onZoomStep={(factor) => zoomAroundPixel(width * 0.3, timelinePxPerSec * factor)}
+        onZoomSet={(nextPx) => zoomAroundPixel(width * 0.3, nextPx)}
         onFitTimeline={handleFitTimeline}
       />
 
@@ -1354,10 +1332,10 @@ export function TimelinePanel() {
       <div className="timeline-scrollbar-row">
         <input
           type="range"
-          min={timelineBounds.minT}
-          max={Math.max(timelineBounds.minT + 0.1, maxScrollStart)}
+          min={minScrollStart}
+          max={Math.max(minScrollStart + 0.1, maxScrollStart)}
           step={0.01}
-          value={Math.min(maxScrollStart, Math.max(timelineBounds.minT, timelineViewStartSec))}
+          value={timelineViewStartSec}
           onChange={(e) => setTimelineViewport(Number(e.target.value), timelinePxPerSec)}
           title="左右平移时间轴视野（也可使用 Shift + 滚轮）"
         />
