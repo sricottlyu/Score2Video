@@ -4,6 +4,8 @@
 
 <a id="简体中文"></a>
 
+第三阶段的工程格式、恢复与音源管理见[第三阶段设计](2026-12-19-phase3.md)。
+
 # Score2Video 项目设计说明书
 
 - **文档日期**：2026-12-15
@@ -191,7 +193,7 @@ flowchart LR
 ## 6. 留给构建者的工程决策空间
 
 在满足上述全部产品行为与约束的前提下，以下实现细节交由开发构建阶段自主择优拍板（部分默认工程约定已在上文标注）：
-1. **工程文件持久化（`.s2v`）** 使用第 3 版格式保存曲谱与音频引用、轨道设置、左右速度、逐段曲线记忆、音频偏移和画面设置。读入第 1 版时按原来实际播放的速度重建左右端点，并在旧对轨位置补齐关键帧。第 1、2 版中已有的变速段保留按拍计时，另存后仍保留。重新选择曲线时，仅该段转为按秒计时，后续对轨位置可能随之改变。需要兼容旧软件时应保留旧文件。
+1. **工程文件持久化（`.s2v`）** 第二阶段使用第 3 版格式保存曲谱与音频引用、轨道设置、左右速度、逐段曲线记忆、音频偏移和画面设置。读入第 1 版时按原来实际播放的速度重建左右端点，并在旧对轨位置补齐关键帧。第 1、2 版中已有的变速段保留按拍计时，另存后仍保留。重新选择曲线时，仅该段转为按秒计时，后续对轨位置可能随之改变。需要兼容旧软件时应保留旧文件。
 2. **前端状态管理与本地工具链选型**：构建工具（如 `electron-vite`）、状态容器（如 `Zustand` + `Immer` 实现撤回栈）、桌面界面组件样式方案与具体面板停靠比例。
 3. **默认内置开源音源包选型**：在满足体积适中（建议压缩后几十 MB 量级）、摇滚三大件加键盘听感均衡且开源协议完全允许随软件分发的前提下，挑选具体的通用 `.sf2` / `.sf3` 音源文件并内置默认节拍器清脆敲击采样。
 4. **离线渲染瓦片尺寸与并发缓冲队列大小**：根据内存占用与吞吐效率平衡调优 `alphaSkia` 分片宽度及 `FFmpeg` 管道背压控制。
@@ -200,6 +202,8 @@ flowchart LR
 ---
 
 <a id="english"></a>
+
+See the [phase 3 design](2026-12-19-phase3.md#english) for projects, recovery and sound banks.
 
 # Score2Video Project Design Specification
 
@@ -388,7 +392,7 @@ flowchart LR
 ## 6. Left to the Builder
 
 Within the specifications and constraints above, the following engineering choices are delegated to implementation (with recommended defaults noted):
-1. **Project persistence (`.s2v`)** uses version 3 to store score and audio references, track settings, left and right tempos, per-segment curve settings, audio offsets and visual settings. When reading version 1, the editor reconstructs both endpoints from the original playback tempos and adds missing keyframes at former alignment positions. Existing ramps from versions 1 and 2 retain beat-based timing across saves. Choosing a curve converts only that segment to elapsed time, which may shift later alignment points. Keep the original file for use with older builds.
+1. **Project persistence (`.s2v`)** in phase 2 uses version 3 to store score and audio references, track settings, left and right tempos, per-segment curve settings, audio offsets and visual settings. When reading version 1, the editor reconstructs both endpoints from the original playback tempos and adds missing keyframes at former alignment positions. Existing ramps from versions 1 and 2 retain beat-based timing across saves. Choosing a curve converts only that segment to elapsed time, which may shift later alignment points. Keep the original file for use with older builds.
 2. **Build Tooling & UI State Containers**: Selection of bundler (`electron-vite`), immutable state store (`Zustand` + `Immer` for Undo/Redo), and panel docking/splitter layout ratios.
 3. **Default Bundled Open-Source SoundFont Selection**: Selecting the specific redistributable General MIDI rock-capable `.sf2` / `.sf3` bank (balancing file size of tens of MBs with clean drum, bass, keyboard, and guitar playback) and crisp metronome click samples.
 4. **Tile Width & Pipe Backpressure Tuning**: Optimizing `alphaSkia` horizontal chunk width and `FFmpeg` frame buffer queue depth for memory efficiency and throughput.
