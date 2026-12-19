@@ -1,4 +1,5 @@
 import * as alphaTab from '@coderline/alphatab';
+import { readInstruments, type Instrument } from './instrumentSource';
 import { isUniform } from '@core/tempo/tempoSegment';
 import {
   clampBpm, completeKeyframes,
@@ -11,7 +12,7 @@ const TICKS_PER_QUARTER = 960;
 
 export type StaffDisplayMode = 'both' | 'tab' | 'standard';
 
-export interface ScoreTrackMetadata {
+export interface ScoreTrackMetadata extends Instrument {
   index: number;
   name: string;
   shortName: string;
@@ -41,7 +42,7 @@ export function loadAndPrepareScore(bytes: Uint8Array): LoadedScoreBundle {
   const settings = new alphaTab.Settings();
   const rawScore = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
   const explicitTempo = detectExplicitTempoInSource(bytes, rawScore);
-  return prepareLoadedScore(rawScore, settings, explicitTempo);
+  return prepareLoadedScore(rawScore, settings, explicitTempo, bytes);
 }
 
 /**
@@ -53,7 +54,7 @@ export function loadAndPrepareAlphaTex(tex: string): LoadedScoreBundle {
   importer.initFromString(tex, settings);
   const rawScore = importer.readScore();
   const explicitTempo = /\\tempo\b/i.test(tex) || rawScore.tempo !== 120;
-  return prepareLoadedScore(rawScore, settings, explicitTempo);
+  return prepareLoadedScore(rawScore, settings, explicitTempo, tex);
 }
 
 /**
@@ -88,8 +89,10 @@ function detectExplicitTempoInSource(bytes: Uint8Array, rawScore: alphaTab.model
 function prepareLoadedScore(
   rawScore: alphaTab.model.Score,
   settings: alphaTab.Settings,
-  explicitTempoDetected: boolean
+  explicitTempoDetected: boolean,
+  source: Uint8Array | string
 ): LoadedScoreBundle {
+  const instruments = readInstruments(source, rawScore.tracks);
   const { unrolledScore, sequence } = unrollScore(rawScore, settings);
 
   const initialBpmDetected = explicitTempoDetected;
@@ -169,7 +172,7 @@ function prepareLoadedScore(
     }
 
     return {
-      index,
+      ...instruments[index], index,
       name: track.name || `轨道 ${index + 1}`,
       shortName: track.shortName || track.name?.slice(0, 6) || `T${index + 1}`,
       isPercussion,

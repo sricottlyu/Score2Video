@@ -5,6 +5,7 @@ export const DEMO_ROCK_SCORE_TEX = `
 \\tempo (136)
 
 \\track ("Lead Guitar" "Gtr 1")
+\\instrument (30)
 \\staff {score tabs}
 \\ro 0.6{pm}.8 0.6{pm}.8 3.6{h}.8 5.6.8 3.6{pm}.8 0.6{pm}.8 5.5.8 3.5.8 |
 0.6{pm}.8 0.6{pm}.8 7.5{sl}.8 9.5.8 7.5.8 5.5.8 3.5.4 |
@@ -15,6 +16,7 @@ export const DEMO_ROCK_SCORE_TEX = `
 
 \\track ("Electric Bass" "Bass")
 \\staff {score tabs}
+\\instrument (33)
 \\tuning (E2 A1 D2 G1)
 \\ro 0.4.8 0.4.8 3.4.8 5.4.8 3.4.8 0.4.8 5.3.8 3.3.8 |
 0.4.8 0.4.8 7.3.8 9.3.8 7.3.8 5.3.8 3.3.4 |
@@ -25,6 +27,7 @@ export const DEMO_ROCK_SCORE_TEX = `
 
 \\track ("Drums" "Drums")
 \\staff {score}
+\\instrument (0)
 \\instrument (percussion)
 \\articulation defaults
 \\ro (crashhighhit kickhit).8 snarehit.8 kickhit.8 hihatclosed.8 kickhit.8 kickhit.8 snarehit.8 hihatclosed.8 |
