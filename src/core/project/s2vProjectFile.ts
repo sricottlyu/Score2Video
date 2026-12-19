@@ -1,3 +1,5 @@
+import type { SoundSettings } from '../audio/mixSettings';
+import { readSound } from './readSound';
 import type { StaffDisplayMode } from '@core/score/scoreLoader';
 import type { ScrollMappingMode } from '@core/spatial/spatialMap';
 import { clampAnchorRatio } from '@core/spatial/playheadChoreography';
@@ -12,7 +14,7 @@ import {
 } from '@core/tempo/tempoMap';
 
 export const S2V_PROJECT_FORMAT = 'score2video-project' as const;
-export const S2V_PROJECT_VERSION = 3 as const;
+export const S2V_PROJECT_VERSION = 4 as const;
 export const MIN_AUDIO_GAIN_DB = -24;
 export const MAX_AUDIO_GAIN_DB = 12;
 
@@ -46,6 +48,7 @@ export interface VisualAppearanceState {
 }
 
 export interface ExternalAudioSnapshot {
+  fingerprint?: string;
   filePath: string | null;
   fileName: string;
   durationSec: number;
@@ -68,12 +71,15 @@ export interface EditableProjectSnapshot {
   keyframes: TempoKeyframe[];
   countInEnabled: boolean;
   countInBars: number;
+  recordingImported: boolean;
+  sound: SoundSettings;
   externalAudio: ExternalAudioSnapshot | null;
   visual: VisualAppearanceState;
 }
 
 export interface S2vScoreSourceRef {
   kind: 'file' | 'demo';
+  embedded?: string;
   fileName: string;
   filePath: string | null;
 }
@@ -193,12 +199,13 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
   if (root.format !== S2V_PROJECT_FORMAT) {
     throw new Error('不是有效的 Score2Video 工程文件（缺少 format 标识）。');
   }
-  if (root.version !== 1 && root.version !== 2 && root.version !== S2V_PROJECT_VERSION) {
+  if (root.version !== 1 && root.version !== 2 && root.version !== 3 && root.version !== S2V_PROJECT_VERSION) {
     throw new Error(`不支持的工程版本号：${String(root.version)}`);
   }
 
   const rawSource = assertRecord(root.scoreSource, 'scoreSource');
   const scoreSource: S2vScoreSourceRef = {
+    ...(root.version === 4 && typeof rawSource.embedded === 'string' ? { embedded: rawSource.embedded } : {}),
     kind: rawSource.kind === 'demo' ? 'demo' : 'file',
     fileName: typeof rawSource.fileName === 'string' ? rawSource.fileName : '未命名曲谱',
     filePath: typeof rawSource.filePath === 'string' && rawSource.filePath.length > 0 ? rawSource.filePath : null
@@ -242,6 +249,7 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
     const clipStartSec = Math.max(offsetSec, Math.min(clipEndSec, rawClipStart));
 
     externalAudio = {
+      ...(typeof ea.fingerprint === 'string' ? { fingerprint: ea.fingerprint } : {}),
       filePath: typeof ea.filePath === 'string' && ea.filePath.length > 0 ? ea.filePath : null,
       fileName: typeof ea.fileName === 'string' ? ea.fileName : '未知音频',
       durationSec,
@@ -306,7 +314,9 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
       measures,
       keyframes,
       countInEnabled: rawSnap.countInEnabled !== false,
-      countInBars: Math.min(4, Math.max(1, Math.round(asFiniteNumber(rawSnap.countInBars, 1)))),
+      recordingImported: rawSnap.recordingImported === true || externalAudio !== null,
+      sound: readSound(rawSnap.sound, root.version < 4, clampAudioGainDb),
+      countInBars: Math.min(16, Math.max(1, Math.round(asFiniteNumber(rawSnap.countInBars, 1)))),
       externalAudio,
       visual
     }

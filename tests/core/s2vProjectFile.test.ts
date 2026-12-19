@@ -1,3 +1,5 @@
+import { defaultSound, countInQuarters, groupSize } from '@core/audio/mixSettings';
+import { encodeScore, decodeScore } from '@core/project/embeddedScore';
 import { describe, expect, it } from 'vitest';
 import { TempoMapEngine } from '@core/tempo/tempoMap';
 import {
@@ -53,6 +55,7 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
           { id: 'b', beat: 4, leftBpm: 155, rightBpm: 160, curveToNext: { preset: 'easeOut' } },
           { id: 'c', beat: 8, leftBpm: 160 }
         ],
+        sound: defaultSound(), recordingImported: true,
         countInEnabled: true,
         countInBars: 1,
         externalAudio: {
@@ -110,7 +113,7 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
         { id: 'b', beat: 4, bpm: 138, modeToNext: 'step' }
       ]
     }}));
-    expect(legacy.version).toBe(3);
+    expect(legacy.version).toBe(4);
     expect(legacy.snapshot.keyframes[1]).toMatchObject({ leftBpm: 191.69, rightBpm: 138 });
     expect(legacy.snapshot.keyframes[2].leftBpm).toBe(138);
     expect(serializeS2vProject(legacy)).not.toMatch(/anchors|endBpm/);
@@ -170,6 +173,35 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
     expect(engine.getKeyframes().slice(0, 2).every(k => k.curveToNext?.legacyBeat)).toBe(true);
   });
 
+  it('第 4 版内嵌二进制原谱，保留跨库手动音色、未绑定和录音历史', () => {
+    const bytes = Uint8Array.from({ length: 134021 }, (_, i) => i % 256);
+    const embedded = encodeScore(bytes);
+    const font = { id: 'rock', name: 'Rock', path: 'Rock.sf2' };
+    const preset = { bank: 1, program: 0, name: 'Piano' };
+    const sound = { ...defaultSound(), countPulses: 3, grouped: true, temporary: [font], tracks: {
+      0: { binding: { mode: 'manual', font, preset }, gainDb: -15, solo: true, mute: false },
+      2: { binding: { mode: 'none' }, gainDb: 0, solo: false, mute: false }
+    }};
+    const json = JSON.stringify({ format: S2V_PROJECT_FORMAT, version: 4, scoreSource: { kind: 'file', embedded },
+      snapshot: { recordingImported: true, sound, measures: [{ numerator: 6, denominator: 8 }] } });
+    const doc = parseS2vProject(json);
+    expect(encodeScore(decodeScore(doc.scoreSource.embedded!))).toBe(embedded);
+    expect(decodeScore(embedded).every((b, i) => b === bytes[i])).toBe(true);
+    expect(() => decodeScore('??')).toThrow(/曲谱/);
+    expect(doc.snapshot.sound).toEqual(sound);
+    expect(doc.snapshot.recordingImported).toBe(true);
+    expect(countInQuarters(doc.snapshot)).toBe(1.5);
+    expect(groupSize(6,8,true)).toBe(3);
+    expect(groupSize(3,4,true)).toBe(1);
+  });
+  it('第三版迁移保留原有无合成、仅视觉及按秒变速行为', () => {
+    const doc = parseS2vProject(JSON.stringify({ format: S2V_PROJECT_FORMAT, version: 3,
+      scoreSource: { kind: 'file', filePath: 'old.gp' },
+      snapshot: { initialBpm: 60, measures: [{ durationBeats: 4 }],
+        keyframes: [{beat:0,rightBpm:60}, {beat:4,leftBpm:120}] } }));
+    expect(doc.snapshot.sound).toMatchObject({ enabled:false, countMode:'visual', songMode:'visual' });
+    expect(new TempoMapEngine(doc.snapshot).getScoreEndTimeSec()).toBeCloseTo(8 / 3, 8);
+  });
   it('遇到非 Score2Video 文件或损坏 JSON 时抛出清晰错误信息', () => {
     expect(() => parseS2vProject('{not-json')).toThrow(/解析失败/);
     expect(() => parseS2vProject(JSON.stringify({ format: 'other', version: 1 }))).toThrow(/Score2Video/);
