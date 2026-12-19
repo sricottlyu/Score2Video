@@ -1,3 +1,4 @@
+import { EditInput } from './EditInput';
 import { SpeedInput } from './SpeedInput';
 import { ImportScoreButton } from './ImportScoreButton';
 import {
@@ -41,41 +42,17 @@ export function InspectorPanel() {
   const setOpeningTimeSignature = useProjectStore((s) => s.setOpeningTimeSignature);
   const setCountInEnabled = useProjectStore((s) => s.setCountInEnabled);
   const setCountInBars = useProjectStore((s) => s.setCountInBars);
-  const importExternalAudioBytes = useProjectStore((s) => s.importExternalAudioBytes);
+  const pickMedia = useProjectStore(s => s.pickMedia);
   const setExternalAudioEnabled = useProjectStore((s) => s.setExternalAudioEnabled);
   const removeExternalAudio = useProjectStore((s) => s.removeExternalAudio);
   const setExternalAudioOffsetSec = useProjectStore((s) => s.setExternalAudioOffsetSec);
   const setExternalAudioGainDb = useProjectStore((s) => s.setExternalAudioGainDb);
   const setKeepPreZeroAudio = useProjectStore((s) => s.setKeepPreZeroAudio);
   const setExternalAudioTrim = useProjectStore((s) => s.setExternalAudioTrim);
-  const beginInteractiveEdit = useProjectStore((s) => s.beginInteractiveEdit);
-  const commitInteractiveEdit = useProjectStore((s) => s.commitInteractiveEdit);
   const updateVisual = useProjectStore((s) => s.updateVisual);
   const applyThemePreset = useProjectStore((s) => s.applyThemePreset);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
-
-  const handleOpenAudio = async () => {
-    if (!scoreBundle) return;
-    if (window.score2videoApi) {
-      const payload = await window.score2videoApi.openAudioDialog();
-      if (payload) {
-        await importExternalAudioBytes(payload.bytes, payload.fileName, payload.filePath);
-      }
-      return;
-    }
-
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.wav,.mp3,.flac,.ogg,.aac,.m4a';
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const buf = await file.arrayBuffer();
-      await importExternalAudioBytes(new Uint8Array(buf), file.name, null);
-    };
-    input.click();
-  };
 
   const { visual, externalAudio } = snapshot;
 
@@ -172,7 +149,7 @@ export function InspectorPanel() {
                 type="button"
                 className="btn-secondary"
                 disabled={isDecodingAudio}
-                onClick={() => void handleOpenAudio()}
+                onClick={() => void pickMedia('audio')}
               >
                 {isDecodingAudio ? '正在解析音频波形...' : '导入外部音频 (WAV / MP3 / FLAC...)'}
               </button>
@@ -190,7 +167,7 @@ export function InspectorPanel() {
                       type="button"
                       className="btn-link-sm"
                       disabled={isDecodingAudio}
-                      onClick={() => void handleOpenAudio()}
+                      onClick={() => void pickMedia('audio')}
                     >
                       替换
                     </button>
@@ -269,15 +246,13 @@ export function InspectorPanel() {
                         </strong>
                       </span>
                     </div>
-                    <input
+                    <EditInput
                       type="range"
                       min={-24}
                       max={12}
                       step={0.5}
                       value={externalAudio.gainDb}
-                      onPointerDown={beginInteractiveEdit}
-                      onChange={(e) => setExternalAudioGainDb(Number(e.target.value), false)}
-                      onPointerUp={commitInteractiveEdit}
+                      onValue={(value, commit) => setExternalAudioGainDb(Number(value), commit)}
                       onDoubleClick={() => setExternalAudioGainDb(0, true)}
                       title="调节外置音频音量增益 (-24dB ~ +12dB)，双击可快速归零"
                     />
@@ -487,13 +462,14 @@ export function InspectorPanel() {
             <span>游标巡航驻留位置</span>
             <strong>{Math.round(visual.anchorRatio * 100)}%</strong>
           </div>
-          <input
+          <EditInput
             type="range"
+            name="anchorRatio"
             min={10}
             max={50}
             step={1}
             value={Math.round(visual.anchorRatio * 100)}
-            onChange={(e) => updateVisual({ anchorRatio: Number(e.target.value) / 100 })}
+            onValue={(value, commit) => updateVisual({ anchorRatio: Number(value) / 100 }, commit)}
           />
         </label>
 
@@ -503,15 +479,13 @@ export function InspectorPanel() {
               <span>横条衬底不透明度</span>
               <strong>{Math.round(visual.overlayBackdropOpacity * 100)}%</strong>
             </div>
-            <input
+            <EditInput
               type="range"
               min={0}
               max={100}
               step={1}
               value={Math.round(visual.overlayBackdropOpacity * 100)}
-              onChange={(e) =>
-                updateVisual({ overlayBackdropOpacity: Number(e.target.value) / 100 })
-              }
+              onValue={(value, commit) => updateVisual({ overlayBackdropOpacity: Number(value) / 100 }, commit)}
             />
           </label>
         )}
@@ -555,32 +529,26 @@ export function InspectorPanel() {
         <div className="color-pickers">
           <label className="color-item">
             <span>谱线</span>
-            <input
+            <EditInput
               type="color"
               value={visual.staffLineColor}
-              onChange={(e) =>
-                updateVisual({ themePreset: 'custom', staffLineColor: e.target.value })
-              }
+              onValue={(value, commit) => updateVisual({ themePreset: 'custom', staffLineColor: value }, commit)}
             />
           </label>
           <label className="color-item">
             <span>音符品格</span>
-            <input
+            <EditInput
               type="color"
               value={visual.noteAndTabColor}
-              onChange={(e) =>
-                updateVisual({ themePreset: 'custom', noteAndTabColor: e.target.value })
-              }
+              onValue={(value, commit) => updateVisual({ themePreset: 'custom', noteAndTabColor: value }, commit)}
             />
           </label>
           <label className="color-item">
             <span>游标</span>
-            <input
+            <EditInput
               type="color"
               value={visual.cursorColor}
-              onChange={(e) =>
-                updateVisual({ themePreset: 'custom', cursorColor: e.target.value })
-              }
+              onValue={(value, commit) => updateVisual({ themePreset: 'custom', cursorColor: value }, commit)}
             />
           </label>
         </div>

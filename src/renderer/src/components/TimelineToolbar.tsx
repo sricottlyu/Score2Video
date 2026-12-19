@@ -33,6 +33,8 @@ function formatTimeMs(sec: number): string {
 export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: TimelineToolbarProps) {
   const scoreBundle = useProjectStore((s) => s.scoreBundle);
   const initialBpm = useProjectStore((s) => s.snapshot.initialBpm);
+  const countInBars = useProjectStore(s => s.snapshot.countInEnabled ? s.snapshot.countInBars : 0);
+  const frames = useProjectStore(s => s.snapshot.keyframes);
   const measures = useProjectStore((s) => s.snapshot.measures);
   const isPlaying = useProjectStore((s) => s.isPlaying);
   const auditionEndSec = useProjectStore((s) => s.auditionEndSec);
@@ -52,22 +54,10 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
   const canPlayback = Boolean(scoreBundle) && initialBpm !== null;
   const isAuditioning = isPlaying && auditionEndSec !== null;
 
-  const beat = tempoEngine.timeSecToBeat(Math.max(0, currentTimeSec));
+  const position = tempoEngine.positionAtTime(currentTimeSec, countInBars);
+  const currentMeasure = position?.measure;
+  const beatInBar = (position?.pulseIndex ?? 0) + 1;
   const currentBpm = tempoEngine.bpmAtTimeSec(currentTimeSec);
-  const currentMeasure =
-    measures.find(
-      (m) => beat >= m.startBeat - 1e-5 && beat < m.startBeat + m.durationBeats - 1e-5
-    ) ?? measures[measures.length - 1];
-
-  const beatInBar = currentMeasure
-    ? Math.min(
-        currentMeasure.numerator,
-        Math.floor(
-          ((Math.max(0, beat - currentMeasure.startBeat) / Math.max(1e-4, currentMeasure.durationBeats)) *
-            currentMeasure.numerator)
-        ) + 1
-      )
-    : 1;
 
   // 对数映射滑块 [0, 100] <-> [MIN_PX_PER_SEC, MAX_PX_PER_SEC]
   const zoomRatio =
@@ -77,13 +67,13 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
   const handleInsertKeyframe = () => {
     if (!canPlayback) return;
     // 标尺显示到毫秒，吸附后的舍入误差不能在小节线旁形成极短的新区间。
-    const nearby = tempoEngine.getKeyframes().find(k =>
+    const nearby = frames.find(k =>
       Math.abs(tempoEngine.beatToTimeSec(k.beat) - currentTimeSec) <= 0.0005
     );
     const bar = snapEnabled && measures.find(m =>
       Math.abs(tempoEngine.beatToTimeSec(m.startBeat) - currentTimeSec) <= 0.0005
     );
-    insertKeyframe(nearby?.beat ?? (bar ? bar.startBeat : beat));
+    insertKeyframe(nearby?.beat ?? (bar ? bar.startBeat : Math.max(0, position?.beat ?? 0)));
   };
 
   return (
@@ -117,7 +107,7 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
 
         {currentMeasure && (
           <div className="timeline-meter-pill">
-            {currentTimeSec < 0 ? (
+            {position?.inCountIn ? (
               <span>预备拍 · {currentMeasure.numerator}/{currentMeasure.denominator}</span>
             ) : (
               <span>

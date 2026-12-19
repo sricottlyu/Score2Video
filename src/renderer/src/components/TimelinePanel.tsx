@@ -1,116 +1,15 @@
 import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent
 } from 'react';
 import { LocateFixed, Play } from 'lucide-react';
-import { sampleWaveformColumns } from '@core/audio/waveformPeaks';
-import { dbToLinearGain } from '@core/project/s2vProjectFile';
 import {
-  DEFAULT_PX_PER_SEC,
-  buildVisibleTimelineGrid,
-  clampTimelineZoom,
-  roundToMs,
-  snapTimelineTime,
-  timeToTimelineX,
-  timelineMinTime,
-  timelineXToTime,
-  zoomTimelineAroundX,
-  type SnapCandidateKind,
-  type TimelineBarlineTick,
-  type VisibleTimelineGrid
+  DEFAULT_PX_PER_SEC, clampTimelineZoom, timeToTimelineX, timelineMinTime, zoomTimelineAroundX
 } from '@core/timeline/magneticSnap';
-import { drawTempoLane, hitTempo, tempoAxis, type Handle, type TempoLane } from './tempoLane';
-import type { Alignment, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
 import { AlignmentBar, KeyframePopoverBar } from '@renderer/components/KeyframePopoverBar';
 import { TimelineToolbar } from '@renderer/components/TimelineToolbar';
 import { useProjectStore } from '@renderer/store/projectStore';
-import { alignmentAt, speedEditFor } from '@renderer/store/tempoSelection';
-
-const RULER_HEIGHT = 38;
-const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'];
-
-interface CachedTimelineLayout {
-  width: number;
-  height: number;
-  viewStartSec: number;
-  viewEndSec: number;
-  pxPerSec: number;
-  grid: VisibleTimelineGrid;
-  axis: ReturnType<typeof tempoAxis>;
-  audioTop: number;
-  audioHeight: number;
-  showAudioLane: boolean;
-}
-
-type ActiveDragState =
-  | { kind: 'playhead' }
-  | { kind: 'keyframeBpm'; id: string; side: SpeedSide; edit: SpeedEdit; toggle: boolean;
-      startY: number; startBpm: number; scale: number; moved: boolean }
-  | { kind: 'bezierHandle'; handle: Handle; startX: number; startY: number }
-  | { kind: 'barline'; bar: TimelineBarlineTick; startX: number; scale: number; moved: boolean; options: Alignment }
-  | { kind: 'audioMove'; anchorPointerTimeSec: number; initialOffsetSec: number }
-  | { kind: 'audioTrimStart' }
-  | { kind: 'audioTrimEnd' };
-
-type ContextPopoverState =
-  | {
-      kind: 'barline';
-      x: number;
-      y: number;
-      measureIndex: number;
-      originalBarNumber: number;
-      valueStr: string;
-    }
-  | {
-      kind: 'audioOffset';
-      x: number;
-      y: number;
-      valueStr: string;
-    };
-
-interface AudioDropPreviewState {
-  timeSec: number;
-  x: number;
-  snappedKind: SnapCandidateKind | null;
-}
-
-function safeCapturePointer(el: HTMLCanvasElement, pointerId: number): void {
-  try {
-    el.setPointerCapture(pointerId);
-  } catch {
-    // 忽略非实机指针或合成事件捕获异常
-  }
-}
-
-function safeReleasePointer(el: HTMLCanvasElement, pointerId: number): void {
-  try {
-    if (el.hasPointerCapture(pointerId)) {
-      el.releasePointerCapture(pointerId);
-    }
-  } catch {
-    // 忽略指针释放异常
-  }
-}
-
-function nearestBarline(layout: CachedTimelineLayout, x: number) {
-  let nearest: TimelineBarlineTick | null = null;
-  let distance = 9;
-  for (const bar of layout.grid.barlines) {
-    const d = Math.abs(bar.x - x);
-    if (d <= distance) {
-      distance = d;
-      nearest = bar;
-    }
-  }
-  return nearest;
-}
+import { drawTimelineBase, drawOverlay, type CachedTimelineLayout } from './timelineCanvas';
+import { useTimelineGestures } from './useTimelineGestures';
 
 function LocatePlayheadButton() {
   const locate = useProjectStore(s => s.centerTimelineOnPlayhead);
@@ -141,76 +40,27 @@ export function TimelinePanel() {
   const scoreEndTimeSec = useProjectStore((s) => s.scoreEndTimeSec);
   const effectiveAudioWindow = useProjectStore((s) => s.effectiveAudioWindow);
   const activeTool = useProjectStore((s) => s.activeTool);
-  const snapEnabled = useProjectStore((s) => s.snapEnabled);
   const selectedKeyframeId = useProjectStore((s) => s.selectedKeyframeId);
   const timelineViewStartSec = useProjectStore((s) => s.timelineViewStartSec);
   const timelinePxPerSec = useProjectStore((s) => s.timelinePxPerSec);
-  const externalAudioPeaks = useProjectStore((s) => s.externalAudioPeaks);
-
-  const loadScoreBytes = useProjectStore((s) => s.loadScoreBytes);
-  const importExternalAudioBytes = useProjectStore((s) => s.importExternalAudioBytes);
-  const seekToTimeSec = useProjectStore((s) => s.seekToTimeSec);
-  const setTimelineViewport = useProjectStore((s) => s.setTimelineViewport);
-  const setSelectedKeyframeId = useProjectStore((s) => s.setSelectedKeyframeId);
-  const beginInteractiveEdit = useProjectStore((s) => s.beginInteractiveEdit);
-  const commitInteractiveEdit = useProjectStore((s) => s.commitInteractiveEdit);
-  const { insertKeyframe, editSpeed, updateKeyframeTransition, alignBarline,
-    cancelInteractiveEdit } = useProjectStore.getState();
+  const externalAudioPeaks = useProjectStore(s => s.audioAsset?.peaks);
   const selectedSide = useProjectStore(s => s.selectedSide);
-  const laneRef = useRef<TempoLane>({ markers: [], handles: [], lines: [] });
-  const setExternalAudioOffsetSec = useProjectStore((s) => s.setExternalAudioOffsetSec);
-  const setExternalAudioTrim = useProjectStore((s) => s.setExternalAudioTrim);
+  const { setExternalAudioOffsetSec, setTimelineViewport } = useProjectStore.getState();
 
   const [tracksHeight, setTracksHeight] = useState(190);
   const [hasUserResized, setHasUserResized] = useState(false);
   const width = useProjectStore(s => s.timelineWidthPx);
   const [height, setHeight] = useState(180);
-  const [dragBpmRange, setDragBpmRange] = useState<{ min: number; max: number } | null>(null);
-  const [hoverBarline, setHoverBarline] = useState<TimelineBarlineTick | null>(null);
-  const [snapGuide, setSnapGuide] = useState<{ x: number; kind: SnapCandidateKind } | null>(null);
-  const [audioDropPreview, setAudioDropPreview] = useState<AudioDropPreviewState | null>(null);
-  const [contextPopover, setContextPopover] = useState<ContextPopoverState | null>(null);
-
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const layoutRef = useRef<CachedTimelineLayout | null>(null);
-  const dragRef = useRef<ActiveDragState | null>(null);
-
-  const hoverBarlineRef = useRef<TimelineBarlineTick | null>(null);
-  const snapGuideRef = useRef<{ x: number; kind: SnapCandidateKind } | null>(null);
-  const audioDropPreviewRef = useRef<AudioDropPreviewState | null>(null);
-
-  hoverBarlineRef.current = hoverBarline;
-  snapGuideRef.current = snapGuide;
-  audioDropPreviewRef.current = audioDropPreview;
-
+  const { dragRef, dragBpmRange, hoverBarline, snapGuide, audioDropPreview, contextPopover,
+    setContextPopover, applyBarlineTime, dropHandlers, canvasHandlers } = useTimelineGestures(layoutRef, canvasRef);
+  const overlay = useRef({ hoverBarline, snapGuide, audioDropPreview });
+  overlay.current = { hoverBarline, snapGuide, audioDropPreview };
   const { keyframes, externalAudio, initialBpm } = snapshot;
-  const canEditTempo = Boolean(scoreBundle) && initialBpm !== null;
   const showAudioLane = Boolean(scoreBundle && externalAudio && externalAudio.enabled);
-
-  const cancelDrag = useCallback(() => {
-    dragRef.current = null;
-    setDragBpmRange(null);
-    setSnapGuide(null);
-    setHoverBarline(null);
-    setContextPopover(null);
-    cancelInteractiveEdit();
-  }, [cancelInteractiveEdit]);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') cancelDrag();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [cancelDrag]);
-  useEffect(() => {
-    if (dragRef.current) cancelDrag();
-    if (canvasRef.current) canvasRef.current.style.cursor = 'default';
-    setHoverBarline(null);
-    setContextPopover(null);
-  }, [activeTool, scoreBundle, cancelDrag]);
 
   const timelineBounds = useMemo(() => {
     const minT = timelineMinTime(renderStartSec, externalAudio?.offsetSec);
@@ -323,9 +173,11 @@ export function TimelinePanel() {
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   // 轻量前景合成：直接贴上离线缓存底图，只重绘动态播放头、悬停小节高亮、磁吸线与拖入音频预览
@@ -334,100 +186,8 @@ export function TimelinePanel() {
     const offscreen = offscreenCanvasRef.current;
     const layout = layoutRef.current;
     if (!canvas || !offscreen || !layout) return;
-
-    const dpr = window.devicePixelRatio || 1;
-    const { width, height, viewStartSec, pxPerSec } = layout;
-    if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-    }
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(offscreen, 0, 0);
-    ctx.scale(dpr, dpr);
-
-    // 1. [W] 对轨悬停高亮小节线
-    const hovered = hoverBarlineRef.current;
-    if (hovered && hovered.x >= -10 && hovered.x <= width + 10) {
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(hovered.x, 0);
-      ctx.lineTo(hovered.x, height);
-      ctx.stroke();
-    }
-
-    // 2. 拖拽时的磁吸辅助竖线
-    const guide = snapGuideRef.current;
-    if (guide && guide.x >= 0 && guide.x <= width) {
-      ctx.strokeStyle =
-        guide.kind === 'zero' ? '#60a5fa' : guide.kind === 'barline' ? '#fbbf24' : '#38bdf8';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      ctx.moveTo(guide.x, 0);
-      ctx.lineTo(guide.x, height);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-
-    // 3. 文件拖入时间轴实时落点幽灵预览（松手前直观对齐拍点/小节线）
-    const dropPrev = audioDropPreviewRef.current;
-    if (dropPrev) {
-      const bandTop = layout.showAudioLane ? layout.audioTop + 2 : Math.max(RULER_HEIGHT + 4, height - 64);
-      const bandHeight = height - bandTop - 2;
-      const ghostW = Math.max(48, Math.min(width - dropPrev.x, Math.max(80, pxPerSec * 4)));
-
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-      ctx.fillRect(dropPrev.x, bandTop, ghostW, bandHeight);
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(dropPrev.x, 0);
-      ctx.lineTo(dropPrev.x, height);
-      ctx.stroke();
-
-      const tag = `松开导入音频至 ${dropPrev.timeSec >= 0 ? '+' : ''}${dropPrev.timeSec.toFixed(3)}s`;
-      ctx.font = '600 11px "Microsoft YaHei UI", "Segoe UI", sans-serif';
-      const pillW = ctx.measureText(tag).width + 16;
-      const pillX = Math.min(width - pillW - 8, Math.max(8, dropPrev.x + 6));
-      const pillY = bandTop + 6;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-      ctx.beginPath();
-      ctx.roundRect(pillX, pillY, pillW, 22, 5);
-      ctx.fill();
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = '#e0f2fe';
-      ctx.fillText(tag, pillX + 8, pillY + 15);
-    }
-
-    // 4. 播放头竖线与顶部三角游标
-    const playheadX = timeToTimelineX(timeSec, viewStartSec, pxPerSec);
-    if (playheadX >= -8 && playheadX <= width + 8) {
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(playheadX, 0);
-      ctx.lineTo(playheadX, height);
-      ctx.stroke();
-
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.moveTo(playheadX - 6, 0);
-      ctx.lineTo(playheadX + 6, 0);
-      ctx.lineTo(playheadX, 8);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    ctx.restore();
+    const { hoverBarline, snapGuide, audioDropPreview } = overlay.current;
+    drawOverlay(canvas, offscreen, layout, timeSec, hoverBarline, snapGuide, audioDropPreview);
   }, []);
 
   // 绘制高耗时静态底图到内存离屏 Canvas（仅数据/视野/缩放/波形增益变化时重建）
@@ -437,325 +197,24 @@ export function TimelinePanel() {
       offscreenCanvasRef.current = document.createElement('canvas');
     }
     const offscreen = offscreenCanvasRef.current;
-
-    const dpr = window.devicePixelRatio || 1;
-    if (offscreen.width !== Math.floor(width * dpr) || offscreen.height !== Math.floor(height * dpr)) {
-      offscreen.width = Math.floor(width * dpr);
-      offscreen.height = Math.floor(height * dpr);
-    }
-
-    const ctx = offscreen.getContext('2d');
-    if (!ctx) return;
-    ctx.save();
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, width, height);
-
-    const pxPerSec = clampTimelineZoom(timelinePxPerSec);
-    const viewStartSec = timelineViewStartSec;
-    const viewEndSec = viewStartSec + width / pxPerSec;
-
-    const tempoTop = RULER_HEIGHT;
-    const tempoHeight = showAudioLane
-      ? Math.max(76, Math.round((height - RULER_HEIGHT) * 0.52))
-      : Math.max(90, height - RULER_HEIGHT);
-    const audioTop = tempoTop + tempoHeight;
-    const audioHeight = showAudioLane ? Math.max(72, height - audioTop) : 0;
-
-    const axis = tempoAxis(keyframes, tempoTop, tempoHeight, dragBpmRange);
-    const grid = buildVisibleTimelineGrid({
-      engine: tempoEngine,
-      viewStartSec,
-      viewEndSec,
-      pxPerSec
+    layoutRef.current = drawTimelineBase(offscreen, {
+      width, height, timelinePxPerSec, timelineViewStartSec, tempoEngine, keyframes, selectedKeyframeId,
+      selectedSide, dragBpmRange, showAudioLane, externalAudio, externalAudioPeaks, effectiveAudioWindow
     });
-
-    layoutRef.current = {
-      width,
-      height,
-      viewStartSec,
-      viewEndSec,
-      pxPerSec,
-      grid,
-      axis,
-      audioTop,
-      audioHeight,
-      showAudioLane
-    };
-
-    // 1. 背景分区底色
-    ctx.fillStyle = '#12151d';
-    ctx.fillRect(0, 0, width, height);
-
-    const zeroX = timeToTimelineX(0, viewStartSec, pxPerSec);
-    if (zeroX > 0) {
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.42)';
-      ctx.fillRect(0, 0, Math.min(width, zeroX), height);
-    }
-
-    ctx.fillStyle = '#181c25';
-    ctx.fillRect(0, 0, width, RULER_HEIGHT);
-
-    // 2. 小节线与拍点微网格
-    for (const bt of grid.beatTicks) {
-      if (bt.x < 0 || bt.x > width) continue;
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(bt.x, RULER_HEIGHT - 7);
-      ctx.lineTo(bt.x, height);
-      ctx.stroke();
-    }
-
-    for (const bar of grid.barlines) {
-      if (bar.x < -10 || bar.x > width + 10) continue;
-      ctx.strokeStyle = bar.hasKeyframe
-        ? 'rgba(245, 158, 11, 0.58)'
-        : 'rgba(148, 163, 184, 0.22)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(bar.x, 0);
-      ctx.lineTo(bar.x, height);
-      ctx.stroke();
-
-      if (bar.x >= -24 && bar.x <= width + 24) {
-        const barIdxNum = bar.measureIndex + 1;
-        const barLabel =
-          bar.measureIndex < snapshot.measures.length
-            ? barIdxNum === bar.originalBarNumber
-              ? `M${bar.originalBarNumber}`
-              : `M${barIdxNum}(#${bar.originalBarNumber})`
-            : '末';
-        ctx.font = '600 10px "Microsoft YaHei UI", "Segoe UI", sans-serif';
-        let labelOffsetX = 4;
-        if (bar.showTimeSignature) {
-          const tsText = `${bar.numerator}/${bar.denominator}`;
-          ctx.fillStyle = '#93c5fd';
-          ctx.fillText(tsText, bar.x + 4, RULER_HEIGHT - 6);
-          labelOffsetX += ctx.measureText(tsText).width + 5;
-        }
-        ctx.fillStyle = bar.hasKeyframe ? '#fbbf24' : '#cbd5e1';
-        ctx.fillText(barLabel, bar.x + labelOffsetX, RULER_HEIGHT - 6);
-
-        if (bar.hasKeyframe) {
-          ctx.fillStyle = '#f59e0b';
-          ctx.beginPath();
-          ctx.moveTo(bar.x, 2);
-          ctx.lineTo(bar.x + 5, 7);
-          ctx.lineTo(bar.x, 12);
-          ctx.lineTo(bar.x - 5, 7);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
-    }
-
-    // 3. 刻度尺秒/毫秒刻度
-    ctx.font = '10px ui-monospace, SFMono-Regular, Consolas, monospace';
-    for (const rt of grid.rulerTicks) {
-      if (rt.x < -30 || rt.x > width + 30) continue;
-      ctx.strokeStyle = rt.major ? 'rgba(203, 213, 225, 0.45)' : 'rgba(148, 163, 184, 0.22)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(rt.x, 0);
-      ctx.lineTo(rt.x, rt.major ? 9 : 5);
-      ctx.stroke();
-
-      if (rt.major && rt.label) {
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillText(rt.label, rt.x + 3, 11);
-      }
-    }
-
-    if (zeroX >= 0 && zeroX <= width) {
-      ctx.strokeStyle = 'rgba(96, 165, 250, 0.72)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(zeroX, 0);
-      ctx.lineTo(zeroX, height);
-      ctx.stroke();
-    }
-
-    ctx.strokeStyle = '#2c3240';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, RULER_HEIGHT);
-    ctx.lineTo(width, RULER_HEIGHT);
-    ctx.stroke();
-
-    // 4. 速度曲线泳道
-    const refBpms = [axis.min, Math.round((axis.min + axis.max) / 2), axis.max];
-    ctx.font = '10px ui-monospace, Consolas, monospace';
-    for (const rb of refBpms) {
-      const ry = axis.yAt(rb);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
-      ctx.setLineDash([3, 4]);
-      ctx.beginPath();
-      ctx.moveTo(0, ry);
-      ctx.lineTo(width, ry);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.6)';
-      ctx.fillText(`${rb}`, 6, ry - 3);
-    }
-
-    laneRef.current = drawTempoLane(ctx, keyframes, tempoEngine, {
-      width, pxPerSec, viewStartSec, bottom: audioTop,
-      yAt: axis.yAt
-    }, selectedKeyframeId, selectedSide);
-
-    ctx.font = '600 10px "Microsoft YaHei UI", "Segoe UI", sans-serif';
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
-    ctx.fillText('速度曲线 (BPM)', 44, tempoTop + 13);
-
-    // 5. 条件渲染外部音频波形泳道（含 dB 增益实时视觉振幅）
-    if (showAudioLane && externalAudio) {
-      ctx.strokeStyle = '#2c3240';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, audioTop);
-      ctx.lineTo(width, audioTop);
-      ctx.stroke();
-
-      const clipStartPx = timeToTimelineX(externalAudio.offsetSec, viewStartSec, pxPerSec);
-      const clipEndPx = timeToTimelineX(
-        externalAudio.offsetSec + externalAudio.durationSec,
-        viewStartSec,
-        pxPerSec
-      );
-      const visStartPx = Math.max(0, clipStartPx);
-      const visEndPx = Math.min(width, clipEndPx);
-
-      if (visEndPx > visStartPx) {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
-        ctx.fillRect(visStartPx, audioTop + 2, visEndPx - visStartPx, audioHeight - 4);
-      }
-
-      const midY = audioTop + audioHeight / 2;
-      const maxAmp = Math.max(10, audioHeight * 0.42);
-      const gainMul = dbToLinearGain(externalAudio.gainDb);
-      const activeStart = effectiveAudioWindow?.startSec ?? 0;
-      const activeEnd = effectiveAudioWindow?.endSec ?? externalAudio.clipEndSec;
-
-      if (externalAudioPeaks) {
-        const cols = sampleWaveformColumns(externalAudioPeaks, {
-          audioOffsetSec: externalAudio.offsetSec,
-          viewStartSec,
-          pxPerSec,
-          columnCount: width
-        });
-
-        for (let px = 0; px < width; px++) {
-          const minV = cols[px * 2];
-          const maxV = cols[px * 2 + 1];
-          if (minV === 0 && maxV === 0) continue;
-
-          const colTime = timelineXToTime(px, viewStartSec, pxPerSec);
-          const isMutedOut = colTime < activeStart - 1e-4 || colTime > activeEnd + 1e-4;
-          const scaledMin = Math.max(-1, minV * gainMul);
-          const scaledMax = Math.min(1, maxV * gainMul);
-          const isClipping = !isMutedOut && (maxV * gainMul > 0.99 || minV * gainMul < -0.99);
-
-          const topY = midY - scaledMax * maxAmp;
-          const botY = midY - scaledMin * maxAmp;
-
-          ctx.fillStyle = isMutedOut
-            ? 'rgba(100, 116, 139, 0.42)'
-            : isClipping
-              ? 'rgba(245, 158, 11, 0.92)'
-              : 'rgba(56, 189, 248, 0.85)';
-          ctx.fillRect(px, topY, 1, Math.max(1.5, botY - topY));
-        }
-      }
-
-      const drawMutedMask = (fromX: number, toX: number) => {
-        const left = Math.max(visStartPx, fromX);
-        const right = Math.min(visEndPx, toX);
-        if (right <= left) return;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(left, audioTop + 2, right - left, audioHeight - 4);
-        ctx.clip();
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
-        ctx.fillRect(left, audioTop + 2, right - left, audioHeight - 4);
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
-        ctx.lineWidth = 1;
-        for (let x = left - audioHeight; x < right + audioHeight; x += 8) {
-          ctx.beginPath();
-          ctx.moveTo(x, audioTop + audioHeight);
-          ctx.lineTo(x + audioHeight, audioTop);
-          ctx.stroke();
-        }
-        ctx.restore();
-      };
-
-      drawMutedMask(clipStartPx, timeToTimelineX(activeStart, viewStartSec, pxPerSec));
-      drawMutedMask(timeToTimelineX(activeEnd, viewStartSec, pxPerSec), clipEndPx);
-
-      if (externalAudio.keepPreZeroAudio) {
-        const trimStartX = timeToTimelineX(externalAudio.clipStartSec, viewStartSec, pxPerSec);
-        if (trimStartX >= -10 && trimStartX <= width + 10) {
-          ctx.strokeStyle = '#22c55e';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(trimStartX, audioTop + 2);
-          ctx.lineTo(trimStartX, height - 2);
-          ctx.stroke();
-
-          ctx.fillStyle = '#22c55e';
-          ctx.beginPath();
-          ctx.moveTo(trimStartX, audioTop + 2);
-          ctx.lineTo(trimStartX + 10, audioTop + 2);
-          ctx.lineTo(trimStartX, audioTop + 12);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
-
-      const trimEndX = timeToTimelineX(externalAudio.clipEndSec, viewStartSec, pxPerSec);
-      if (trimEndX >= -10 && trimEndX <= width + 10) {
-        ctx.strokeStyle = '#f97316';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(trimEndX, audioTop + 2);
-        ctx.lineTo(trimEndX, height - 2);
-        ctx.stroke();
-
-        ctx.fillStyle = '#f97316';
-        ctx.beginPath();
-        ctx.moveTo(trimEndX, audioTop + 2);
-        ctx.lineTo(trimEndX - 10, audioTop + 2);
-        ctx.lineTo(trimEndX, audioTop + 12);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      ctx.font = '600 10px "Microsoft YaHei UI", "Segoe UI", sans-serif';
-      const labelX = Math.max(8, Math.min(width - 240, visStartPx + 8));
-      const gainTag = `${externalAudio.gainDb >= 0 ? '+' : ''}${externalAudio.gainDb.toFixed(1)}dB`;
-      const offsetTxt = `音频 · ${externalAudio.fileName} (${externalAudio.offsetSec >= 0 ? '+' : ''}${externalAudio.offsetSec.toFixed(3)}s · ${gainTag})`;
-      ctx.fillStyle = '#bae6fd';
-      ctx.fillText(offsetTxt, labelX, audioTop + 13);
-    }
-
-    ctx.restore();
     paintDynamicOverlay(useProjectStore.getState().currentTimeSec);
   }, [
-    canEditTempo,
     width,
     height,
     dragBpmRange,
     effectiveAudioWindow,
     externalAudio,
     externalAudioPeaks,
-    initialBpm,
     keyframes,
     paintDynamicOverlay,
     scoreBundle,
-    scoreEndTimeSec,
     selectedKeyframeId,
     selectedSide,
     showAudioLane,
-    snapshot.measures.length,
     tempoEngine,
     timelinePxPerSec,
     timelineViewStartSec
@@ -775,410 +234,6 @@ export function TimelinePanel() {
       }
     });
   }, [scoreBundle, paintDynamicOverlay]);
-
-  function barlineOptions(beat: number) {
-    const state = useProjectStore.getState();
-    return alignmentAt(state.snapshot.keyframes, state.selectedKeyframeId, state.alignment, beat).options;
-  }
-
-  const handleCanvasPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!scoreBundle || !layoutRef.current) return;
-    if (e.button !== 0 || dragRef.current) return;
-
-    setContextPopover(null);
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const layout = layoutRef.current;
-    const rawTime = timelineXToTime(x, layout.viewStartSec, layout.pxPerSec);
-
-    if (activeTool === 'barline' && canEditTempo) {
-      const bar = nearestBarline(layout, x);
-      if (bar) {
-        if (bar.measureIndex === 0) {
-          setSelectedKeyframeId(keyframes[0]?.id ?? null);
-          return;
-        }
-        safeCapturePointer(e.currentTarget, e.pointerId);
-        beginInteractiveEdit();
-        setHoverBarline(bar);
-        dragRef.current = {
-          kind: 'barline', bar, startX: e.clientX, scale: layout.pxPerSec, moved: false, options: barlineOptions(bar.beat)
-        };
-        return;
-      }
-
-      if (y <= RULER_HEIGHT) {
-        safeCapturePointer(e.currentTarget, e.pointerId);
-        dragRef.current = { kind: 'playhead' };
-        seekToTimeSec(roundToMs(rawTime));
-      }
-      return;
-    }
-
-    if (y <= RULER_HEIGHT) {
-      safeCapturePointer(e.currentTarget, e.pointerId);
-      dragRef.current = { kind: 'playhead' };
-      const snapped = snapTimelineTime({
-        rawTimeSec: rawTime,
-        pxPerSec: layout.pxPerSec,
-        snapEnabled,
-        altPressed: e.altKey,
-        barlines: layout.grid.barlines,
-        beatTicks: layout.grid.beatTicks
-      });
-      seekToTimeSec(snapped.timeSec);
-      return;
-    }
-
-    if (y < layout.audioTop && canEditTempo) {
-      const hit = hitTempo(laneRef.current, x, y);
-      if (hit?.kind === 'marker') {
-        const { id } = hit.marker;
-        // 同时命中时首次默认选右。已选中时拖动当前侧，松手确认单击才切侧。
-        const side = hit.overlap && selectedKeyframeId === id ? selectedSide : hit.marker.side;
-        const marker = laneRef.current.markers.find(m => m.id === id && m.side === side)!;
-        const frame = keyframes.find(k => k.id === id)!;
-        const toggle = selectedKeyframeId === id && selectedSide === side &&
-          frame.leftBpm !== undefined && frame.rightBpm !== undefined;
-        safeCapturePointer(e.currentTarget, e.pointerId);
-        beginInteractiveEdit();
-        setSelectedKeyframeId(id, side);
-        setDragBpmRange(layout.axis);
-        dragRef.current = {
-          kind: 'keyframeBpm', id, side, toggle, startY: e.clientY, startBpm: marker.bpm,
-          scale: layout.axis.perPixel,
-          edit: speedEditFor(marker.uniform, useProjectStore.getState().speedEdit), moved: false
-        };
-        return;
-      }
-      if (hit?.kind === 'handle') {
-        safeCapturePointer(e.currentTarget, e.pointerId);
-        beginInteractiveEdit();
-        dragRef.current = { kind: 'bezierHandle', handle: hit.handle, startX: e.clientX, startY: e.clientY };
-        return;
-      }
-      if (hit?.kind === 'curve') {
-        setSelectedKeyframeId(hit.id, 'right');
-        return;
-      }
-
-      setSelectedKeyframeId(null);
-      safeCapturePointer(e.currentTarget, e.pointerId);
-      dragRef.current = { kind: 'playhead' };
-      seekToTimeSec(roundToMs(rawTime));
-      return;
-    }
-
-    if (layout.showAudioLane && externalAudio && y >= layout.audioTop) {
-      if (externalAudio.keepPreZeroAudio) {
-        const startTrimX = timeToTimelineX(externalAudio.clipStartSec, layout.viewStartSec, layout.pxPerSec);
-        if (Math.abs(x - startTrimX) <= 9) {
-          safeCapturePointer(e.currentTarget, e.pointerId);
-          beginInteractiveEdit();
-          dragRef.current = { kind: 'audioTrimStart' };
-          return;
-        }
-      }
-
-      const endTrimX = timeToTimelineX(externalAudio.clipEndSec, layout.viewStartSec, layout.pxPerSec);
-      if (Math.abs(x - endTrimX) <= 9) {
-        safeCapturePointer(e.currentTarget, e.pointerId);
-        beginInteractiveEdit();
-        dragRef.current = { kind: 'audioTrimEnd' };
-        return;
-      }
-
-      const clipLeftX = timeToTimelineX(externalAudio.offsetSec, layout.viewStartSec, layout.pxPerSec);
-      const clipRightX = timeToTimelineX(
-        externalAudio.offsetSec + externalAudio.durationSec,
-        layout.viewStartSec,
-        layout.pxPerSec
-      );
-      if (x >= clipLeftX - 4 && x <= clipRightX + 4) {
-        safeCapturePointer(e.currentTarget, e.pointerId);
-        beginInteractiveEdit();
-        dragRef.current = {
-          kind: 'audioMove',
-          anchorPointerTimeSec: rawTime,
-          initialOffsetSec: externalAudio.offsetSec
-        };
-      }
-    }
-  };
-
-  const handleCanvasPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    const layout = layoutRef.current;
-    if (!layout) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const drag = dragRef.current;
-
-    if (!drag) {
-      if (activeTool === 'barline' && canEditTempo) {
-        const bar = nearestBarline(layout, x);
-        setHoverBarline(bar);
-        e.currentTarget.style.cursor = bar?.measureIndex ? 'ew-resize' : 'default';
-      } else {
-        if (hoverBarline) setHoverBarline(null);
-        const hit = y > RULER_HEIGHT && y < layout.audioTop && hitTempo(laneRef.current, x, y);
-        e.currentTarget.style.cursor = !hit ? 'default' : hit.kind === 'marker' ? 'ns-resize' :
-          hit.kind === 'handle' ? 'grab' : 'pointer';
-      }
-      return;
-    }
-
-    const rawTime = timelineXToTime(x, layout.viewStartSec, layout.pxPerSec);
-
-    if (drag.kind === 'playhead') {
-      const snapped = snapTimelineTime({
-        rawTimeSec: rawTime,
-        pxPerSec: layout.pxPerSec,
-        snapEnabled,
-        altPressed: e.altKey,
-        barlines: layout.grid.barlines,
-        beatTicks: layout.grid.beatTicks
-      });
-      setSnapGuide(
-        snapped.snappedKind
-          ? { x: timeToTimelineX(snapped.timeSec, layout.viewStartSec, layout.pxPerSec), kind: snapped.snappedKind }
-          : null
-      );
-      seekToTimeSec(snapped.timeSec);
-      return;
-    }
-
-    if (drag.kind === 'keyframeBpm') {
-      const dy = drag.startY - e.clientY;
-      if (!drag.moved && Math.abs(dy) < 3) return;
-      drag.moved = true;
-      const bpm = drag.startBpm + dy * drag.scale * (e.shiftKey ? 0.25 : 1);
-      editSpeed(drag.id, drag.side, drag.edit, dy === 0 ? drag.startBpm : Math.round(bpm * 10) / 10, false);
-      return;
-    }
-
-    if (drag.kind === 'bezierHandle') {
-      const { point, cp, width, height, id } = drag.handle;
-      const dx = (e.clientX - drag.startX) / width;
-      const dy = Math.abs(height) > 1 ? (e.clientY - drag.startY) / height : 0;
-      updateKeyframeTransition(id, 'customBezier', point === 1 ?
-        { ...cp, x1: cp.x1 + dx, y1: cp.y1 + dy } : { ...cp, x2: cp.x2 + dx, y2: cp.y2 + dy }, false);
-      return;
-    }
-
-    if (drag.kind === 'barline') {
-      const dx = e.clientX - drag.startX;
-      if (!drag.moved && Math.abs(dx) < 3) return;
-      drag.moved = true;
-      setHoverBarline(null);
-      alignBarline(drag.bar.measureIndex, drag.bar.timeSec + dx / drag.scale, drag.options, false);
-      return;
-    }
-
-    if (drag.kind === 'audioMove' && externalAudio) {
-      const rawOffset = drag.initialOffsetSec + (rawTime - drag.anchorPointerTimeSec);
-      const snapped = snapTimelineTime({
-        rawTimeSec: rawOffset,
-        pxPerSec: layout.pxPerSec,
-        snapEnabled,
-        altPressed: e.altKey,
-        barlines: layout.grid.barlines,
-        beatTicks: layout.grid.beatTicks
-      });
-      setSnapGuide(
-        snapped.snappedKind
-          ? { x: timeToTimelineX(snapped.timeSec, layout.viewStartSec, layout.pxPerSec), kind: snapped.snappedKind }
-          : null
-      );
-      setExternalAudioOffsetSec(snapped.timeSec, false);
-      return;
-    }
-
-    if (drag.kind === 'audioTrimStart' && externalAudio) {
-      const snapped = snapTimelineTime({
-        rawTimeSec: rawTime,
-        pxPerSec: layout.pxPerSec,
-        snapEnabled,
-        altPressed: e.altKey,
-        barlines: layout.grid.barlines,
-        beatTicks: layout.grid.beatTicks
-      });
-      setSnapGuide(
-        snapped.snappedKind
-          ? { x: timeToTimelineX(snapped.timeSec, layout.viewStartSec, layout.pxPerSec), kind: snapped.snappedKind }
-          : null
-      );
-      setExternalAudioTrim(snapped.timeSec, externalAudio.clipEndSec, false);
-      return;
-    }
-
-    if (drag.kind === 'audioTrimEnd' && externalAudio) {
-      const snapped = snapTimelineTime({
-        rawTimeSec: rawTime,
-        pxPerSec: layout.pxPerSec,
-        snapEnabled,
-        altPressed: e.altKey,
-        barlines: layout.grid.barlines,
-        beatTicks: layout.grid.beatTicks
-      });
-      setSnapGuide(
-        snapped.snappedKind
-          ? { x: timeToTimelineX(snapped.timeSec, layout.viewStartSec, layout.pxPerSec), kind: snapped.snappedKind }
-          : null
-      );
-      setExternalAudioTrim(externalAudio.clipStartSec, snapped.timeSec, false);
-    }
-  };
-
-  const handleCanvasPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    dragRef.current = null;
-    safeReleasePointer(e.currentTarget, e.pointerId);
-    setDragBpmRange(null);
-    setSnapGuide(null);
-    if (drag.kind !== 'playhead') commitInteractiveEdit();
-    if (drag.kind === 'barline') {
-      setHoverBarline(null);
-      if (!drag.moved) insertKeyframe(drag.bar.beat);
-    }
-    if (drag.kind === 'keyframeBpm' && !drag.moved && drag.toggle) {
-      setSelectedKeyframeId(drag.id, drag.side === 'right' ? 'left' : 'right');
-    }
-  };
-
-  const handleCanvasDoubleClick = (e: ReactMouseEvent<HTMLCanvasElement>) => {
-    if (!canEditTempo || activeTool !== 'pointer' || !layoutRef.current) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const layout = layoutRef.current;
-
-    if (y <= RULER_HEIGHT || y >= layout.audioTop) return;
-
-    const rawTime = timelineXToTime(x, layout.viewStartSec, layout.pxPerSec);
-    const snapped = snapTimelineTime({
-      rawTimeSec: rawTime,
-      pxPerSec: layout.pxPerSec,
-      snapEnabled,
-      altPressed: e.altKey,
-      barlines: layout.grid.barlines,
-      beatTicks: layout.grid.beatTicks
-    });
-
-    const hit = hitTempo(laneRef.current, x, y);
-    if (hit && hit.kind !== 'curve') return;
-    insertKeyframe(snapped.snappedBeat ?? tempoEngine.timeSecToBeat(snapped.timeSec));
-  };
-
-  const handleCanvasContextMenu = (e: ReactMouseEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    if (!scoreBundle || !layoutRef.current) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const layout = layoutRef.current;
-
-    if (activeTool === 'barline' && canEditTempo) {
-      const nearestBar = nearestBarline(layout, x);
-      if (!nearestBar?.measureIndex) return;
-
-      const frame = keyframes.find(k => Math.abs(k.beat - nearestBar.beat) < 1e-8);
-      setSelectedKeyframeId(frame?.id ?? null, 'left');
-      setContextPopover({
-        kind: 'barline',
-        x: Math.min(layout.width - 230, Math.max(8, x + 8)),
-        y: Math.min(layout.height - 110, Math.max(8, y)),
-        measureIndex: nearestBar.measureIndex,
-        originalBarNumber: nearestBar.originalBarNumber,
-        valueStr: nearestBar.timeSec.toFixed(3)
-      });
-      return;
-    }
-
-    if (activeTool === 'pointer' && layout.showAudioLane && externalAudio && y >= layout.audioTop) {
-      setContextPopover({
-        kind: 'audioOffset',
-        x: Math.min(layout.width - 230, Math.max(8, x + 8)),
-        y: Math.min(layout.height - 110, Math.max(8, y - 30)),
-        valueStr: externalAudio.offsetSec.toFixed(3)
-      });
-    }
-  };
-
-  // 支持从资源管理器直接把音频文件拖入时间轴并实时预览起始落点
-  const handleTimelineDragOver = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    if (!scoreBundle || !layoutRef.current || !canvasWrapRef.current) return;
-    const rect = canvasWrapRef.current.getBoundingClientRect();
-    const x = Math.min(layoutRef.current.width, Math.max(0, e.clientX - rect.left));
-    const rawTime = timelineXToTime(x, layoutRef.current.viewStartSec, layoutRef.current.pxPerSec);
-    const snapped = snapTimelineTime({
-      rawTimeSec: rawTime,
-      pxPerSec: layoutRef.current.pxPerSec,
-      snapEnabled,
-      altPressed: e.altKey,
-      barlines: layoutRef.current.grid.barlines,
-      beatTicks: layoutRef.current.grid.beatTicks
-    });
-
-    setAudioDropPreview({
-      timeSec: snapped.timeSec,
-      x: timeToTimelineX(snapped.timeSec, layoutRef.current.viewStartSec, layoutRef.current.pxPerSec),
-      snappedKind: snapped.snappedKind
-    });
-  };
-
-  const handleTimelineDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    const related = e.relatedTarget as Node | null;
-    if (related && e.currentTarget.contains(related)) return;
-    setAudioDropPreview(null);
-  };
-
-  const handleTimelineDrop = async (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const previewTimeSec = audioDropPreview?.timeSec ?? 0;
-    setAudioDropPreview(null);
-
-    const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-    const filePath = window.score2videoApi?.getPathForFile(file) || null;
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-
-    if (AUDIO_EXTENSIONS.includes(ext)) {
-      if (!scoreBundle) return;
-      let targetOffsetSec = previewTimeSec;
-      if (layoutRef.current && canvasWrapRef.current) {
-        const rect = canvasWrapRef.current.getBoundingClientRect();
-        const x = Math.min(layoutRef.current.width, Math.max(0, e.clientX - rect.left));
-        const rawTime = timelineXToTime(x, layoutRef.current.viewStartSec, layoutRef.current.pxPerSec);
-        targetOffsetSec = snapTimelineTime({
-          rawTimeSec: rawTime,
-          pxPerSec: layoutRef.current.pxPerSec,
-          snapEnabled,
-          altPressed: e.altKey,
-          barlines: layoutRef.current.grid.barlines,
-          beatTicks: layoutRef.current.grid.beatTicks
-        }).timeSec;
-      }
-      await importExternalAudioBytes(bytes, file.name, filePath, targetOffsetSec);
-      return;
-    }
-
-    loadScoreBytes(bytes, file.name, filePath);
-  };
-
-  function applyBarlineTime() {
-    if (contextPopover?.kind !== 'barline') return;
-    const { valueStr, measureIndex } = contextPopover;
-    const value = Number(valueStr);
-    if (!valueStr.trim() || !Number.isFinite(value)) return;
-    alignBarline(measureIndex, value, barlineOptions(tempoEngine.getBarStartBeat(measureIndex)));
-    setContextPopover(null);
-  }
 
   if (!scoreBundle) {
     return (
@@ -1225,23 +280,12 @@ export function TimelinePanel() {
         ref={canvasWrapRef}
         className="timeline-canvas-wrap"
         style={{ height: `${tracksHeight}px` }}
-        onDragOver={handleTimelineDragOver}
-        onDragLeave={handleTimelineDragLeave}
-        onDrop={(e) => void handleTimelineDrop(e)}
+        {...dropHandlers}
       >
         <canvas
           ref={canvasRef}
           className="timeline-canvas"
-          onPointerDown={handleCanvasPointerDown}
-          onPointerMove={handleCanvasPointerMove}
-          onPointerUp={handleCanvasPointerUp}
-          onPointerCancel={cancelDrag}
-          onLostPointerCapture={() => { if (dragRef.current) cancelDrag(); }}
-          onPointerLeave={() => {
-            if (!dragRef.current && hoverBarline) setHoverBarline(null);
-          }}
-          onDoubleClick={handleCanvasDoubleClick}
-          onContextMenu={handleCanvasContextMenu}
+          {...canvasHandlers}
         />
 
         {contextPopover && (

@@ -1,4 +1,4 @@
-import type { TempoMapEngine } from '@core/tempo/tempoMap';
+import type { TempoMap } from '@core/tempo/tempoMap';
 import { curvePoints, isDiagonal, isUniform, sameSpeed, MIN_BPM, MAX_BPM, type SpeedSide, type TempoKeyframe } from '@core/tempo/tempoSegment';
 import type { BezierControlPoints } from '@core/tempo/cubicBezier';
 
@@ -60,7 +60,7 @@ export type TempoHit =
 
 // 同一份可见几何供离屏绘图与鼠标命中使用，垂直跳变属于前段。
 export function drawTempoLane(
-  ctx: CanvasRenderingContext2D, frames: TempoKeyframe[], engine: TempoMapEngine,
+  ctx: CanvasRenderingContext2D, frames: TempoKeyframe[], engine: TempoMap,
   view: { width: number; pxPerSec: number; viewStartSec: number; bottom: number; yAt: (bpm: number) => number },
   selected: string | null, side: SpeedSide
 ): TempoLane {

@@ -1,4 +1,5 @@
-import type { TempoMapEngine } from '@core/tempo/tempoMap';
+import { pulseCount, pulseLength } from '@core/tempo/measureTiming';
+import type { TempoMap } from '@core/tempo/tempoMap';
 
 export const MIN_PX_PER_SEC = 12;
 export const MAX_PX_PER_SEC = 2000;
@@ -120,27 +121,26 @@ function formatRulerLabel(timeSec: number, stepSec: number): string {
  * 构建当前视口窗口内可见的秒刻度尺、小节线（含拍号与关键帧状态）以及密度自适应拍点刻度
  */
 export function buildVisibleTimelineGrid(params: {
-  engine: TempoMapEngine;
+  engine: TempoMap;
   viewStartSec: number;
   viewEndSec: number;
   pxPerSec: number;
 }): VisibleTimelineGrid {
   const { engine, viewStartSec, viewEndSec } = params;
   const pxPerSec = clampTimelineZoom(params.pxPerSec);
-  const measures = engine.getMeasures();
-  const frameBeats = new Set(engine.getKeyframes().map(k => k.beat));
-
   const barlines: TimelineBarlineTick[] = [];
   const beatTicks: TimelineBeatTick[] = [];
   const padSec = Math.max(0.5, 120 / pxPerSec);
   const queryStart = viewStartSec - padSec;
   const queryEnd = viewEndSec + padSec;
 
-  for (let i = 0; i <= measures.length; i++) {
+  const first = engine.measureIndexAt(engine.timeSecToBeat(queryStart));
+  for (let i = first; i <= engine.measureCount; i++) {
     const beat = engine.getBarStartBeat(i);
     const timeSec = engine.beatToTimeSec(beat);
-    const prevM = i > 0 ? measures[i - 1] : null;
-    const m = i < measures.length ? measures[i] : null;
+    if (timeSec > queryEnd) break;
+    const prevM = engine.measureAt(i - 1);
+    const m = engine.measureAt(i);
 
     if (timeSec >= queryStart && timeSec <= queryEnd) {
       barlines.push({
@@ -152,19 +152,19 @@ export function buildVisibleTimelineGrid(params: {
         numerator: m ? m.numerator : (prevM?.numerator ?? 4),
         denominator: m ? m.denominator : (prevM?.denominator ?? 4),
         showTimeSignature:
-          m !== null && (i === 0 || m.numerator !== prevM?.numerator || m.denominator !== prevM?.denominator),
-        hasKeyframe: frameBeats.has(beat)
+          m !== undefined && (i === 0 || m.numerator !== prevM?.numerator || m.denominator !== prevM?.denominator),
+        hasKeyframe: engine.hasKeyframeAt(beat)
       });
     }
 
     if (m) {
       const barEndTime = engine.beatToTimeSec(m.startBeat + m.durationBeats);
       if (barEndTime >= queryStart && timeSec <= queryEnd) {
-        const subCount = Math.max(1, m.numerator);
+        const subCount = pulseCount(m);
         const approxBarPx = (barEndTime - timeSec) * pxPerSec;
         if (subCount > 1 && approxBarPx / subCount >= 8) {
           for (let b = 1; b < subCount; b++) {
-            const subBeat = m.startBeat + (b / subCount) * m.durationBeats;
+            const subBeat = m.startBeat + b * pulseLength(m.denominator);
             const subTime = engine.beatToTimeSec(subBeat);
             if (subTime >= queryStart && subTime <= queryEnd) {
               beatTicks.push({

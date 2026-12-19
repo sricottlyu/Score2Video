@@ -28,6 +28,12 @@
 
 可以打开第 1、2 版 `.s2v` 工程。已有的变速段会标注“旧版按拍”，保持原来的时刻。重新选择曲线会把这一段改为按秒计算，可能影响后续对轨位置。保存时使用第 3 版格式。若还要用旧软件打开原工程，请另存一份。
 
+## 代码结构
+
+- `src/core/tempo` 负责拍点、秒数和小节的换算。界面读取时间图，拖动时从按下那一刻的基线生成编辑草稿。
+- `src/renderer/src/store` 将工程读写、编辑历史、速度操作、音频操作和播放时钟分开。历史记录引用音频资源，工程文件仅保存路径和编辑参数。
+- `src/renderer/src/components` 将谱面排版、时间轴绘制和手势处理分开。播放时按音频设备时钟刷新画面，无伴奏时使用系统单调时钟。
+
 ## 开发与验证指令
 
 ```powershell
@@ -37,10 +43,10 @@ pnpm install
 # 启动本地桌面开发环境
 pnpm run dev
 
-# 运行核心领域单元测试
+# 运行核心计算和编辑状态测试
 pnpm test
 
-# 启动桌面窗口，检查开发页面、导入入口和示例谱面后自动退出
+# 启动桌面窗口，验证导入入口、示例谱面、滑块拖动和撤销重做后退出
 pnpm run test:dev
 
 # 类型检查与生产构建
@@ -81,6 +87,12 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 
 The editor opens version 1 and 2 `.s2v` projects. Existing ramps keep their original timing and carry a legacy beat-based label. Choosing a curve converts that segment to elapsed time, which may shift later alignment points. New saves use version 3. Save a separate copy if you still need the original in an older editor.
 
+## Code Structure
+
+- `src/core/tempo` converts between beats, seconds, and measures. Views read a tempo map. Each drag preview starts from the map at pointer down.
+- `src/renderer/src/store` separates project I/O, history, tempo edits, audio edits, and playback. History references audio assets. Project files store paths and edit settings.
+- `src/renderer/src/components` separates score layout, timeline drawing, and gestures. Preview frames follow the audio clock or a monotonic system clock when there is no backing track.
+
 ## Development Commands
 
 ```powershell
@@ -90,10 +102,10 @@ pnpm install
 # Launch local desktop dev environment
 pnpm run dev
 
-# Run core domain unit tests
+# Test core calculations and editor state
 pnpm test
 
-# Launch the desktop window, check the dev page, import button and demo score, then exit
+# Launch the desktop window, verify import, demo rendering, slider dragging, undo and redo, then exit
 pnpm run test:dev
 
 # Type-check and build production bundles

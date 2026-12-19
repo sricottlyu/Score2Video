@@ -1,3 +1,5 @@
+import { floorIndex } from '../floorIndex';
+import { mapWrittenOffset } from '@core/tempo/measureTiming';
 import type * as alphaTab from '@coderline/alphatab';
 import type { MeasureTimingInfo } from '@core/tempo/tempoMap';
 
@@ -113,9 +115,7 @@ export function buildSpatialMap(
     for (const barBounds of mbBounds.bars) {
       for (const beatBounds of barBounds.beats) {
         const rawOffset = Math.max(0, beatBounds.beat.playbackStart / TICKS_PER_QUARTER);
-        const normRatio =
-          writtenDurationBeats > 0 ? Math.min(1, Math.max(0, rawOffset / writtenDurationBeats)) : 0;
-        const relBeat = normRatio * m.durationBeats;
+        const relBeat = mapWrittenOffset(rawOffset, writtenDurationBeats, m);
         if (relBeat >= m.durationBeats - 1e-4) continue;
 
         const xPos =
@@ -278,17 +278,7 @@ export function buildSpatialMap(
     const last = points[points.length - 1];
     if (beat >= last.beat) return last.x;
 
-    let lo = 0;
-    let hi = points.length - 1;
-    while (lo + 1 < hi) {
-      const mid = (lo + hi) >> 1;
-      if (points[mid].beat <= beat) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-
+    const lo = floorIndex(points, beat, p => p.beat);
     const a = points[lo];
     const b = points[lo + 1];
     const span = b.beat - a.beat;
@@ -303,17 +293,7 @@ export function buildSpatialMap(
     const last = points[points.length - 1];
     if (scoreX >= last.x) return last.beat;
 
-    let lo = 0;
-    let hi = points.length - 1;
-    while (lo + 1 < hi) {
-      const mid = (lo + hi) >> 1;
-      if (points[mid].x <= scoreX) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-
+    const lo = floorIndex(points, scoreX, p => p.x);
     const a = points[lo];
     const b = points[lo + 1];
     const dx = b.x - a.x;
@@ -324,27 +304,7 @@ export function buildSpatialMap(
 
   const getMeasureHighlight = (beat: number): MeasureHighlightRect | null => {
     if (measureEntries.length === 0) return null;
-    if (beat < 0) {
-      const first = measureEntries[0];
-      return {
-        unrolledMeasureIndex: first.measure.measureIndex,
-        originalBarNumber: first.measure.originalBarNumber,
-        x: first.x,
-        y: first.y,
-        width: first.width,
-        height: first.height
-      };
-    }
-
-    let matched = measureEntries[measureEntries.length - 1];
-    for (const entry of measureEntries) {
-      const mEnd = entry.measure.startBeat + entry.measure.durationBeats;
-      if (beat >= entry.measure.startBeat - 1e-6 && beat < mEnd - 1e-6) {
-        matched = entry;
-        break;
-      }
-    }
-
+    const matched = measureEntries[floorIndex(measureEntries, beat + 1e-8, e => e.measure.startBeat)];
     return {
       unrolledMeasureIndex: matched.measure.measureIndex,
       originalBarNumber: matched.measure.originalBarNumber,

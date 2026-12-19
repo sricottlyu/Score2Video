@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { ImportScoreButton } from './ImportScoreButton';
 import {
   useCallback,
@@ -7,27 +8,14 @@ import {
   type DragEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react';
-import * as alphaTab from '@coderline/alphatab';
+import { createScoreApi, readScoreLayout, renderScore } from './scoreLayout';
 import { Video } from 'lucide-react';
 import {
   computePlayheadViewport,
   computeScoreVerticalBandLayout
 } from '@core/spatial/playheadChoreography';
-import { buildSpatialMap, type SpatialMap } from '@core/spatial/spatialMap';
-import { stopExternalAudio } from '@renderer/audio/externalAudioPlayer';
+import { buildSpatialMap } from '@core/spatial/spatialMap';
 import { useProjectStore } from '@renderer/store/projectStore';
-
-interface TrackBadgeLayout {
-  shortName: string;
-  yCenter: number;
-}
-
-interface SvgChunkBox {
-  el: HTMLElement;
-  left: number;
-  right: number;
-  visible: boolean;
-}
 
 interface StageDragSession {
   pointerId: number;
@@ -57,12 +45,8 @@ export function HorizontalScoreViewport() {
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const browseSliderRef = useRef<HTMLInputElement>(null);
 
-  const apiRef = useRef<alphaTab.AlphaTabApi | null>(null);
-  const spatialMapRef = useRef<SpatialMap | null>(null);
-  const trackBadgesRef = useRef<TrackBadgeLayout[]>([]);
-  const scoreHeightRef = useRef<number>(0);
-  const scoreBandRef = useRef<{ top: number; bottom: number } | null>(null);
-  const svgChunksRef = useRef<SvgChunkBox[]>([]);
+  const apiRef = useRef<ReturnType<typeof createScoreApi> | null>(null);
+  const layoutRef = useRef<ReturnType<typeof readScoreLayout>>(null);
 
   // 自由翻谱定位状态（全部放入 ref 保证 60fps 与拖拽零 React 渲染抖动，仅在偏离状态翻转时切换一次 UI 按钮）
   const manualScrollXRef = useRef<number | null>(null);
@@ -86,41 +70,14 @@ export function HorizontalScoreViewport() {
   const isPlaying = useProjectStore((s) => s.isPlaying);
   const videoPreviewSnapToken = useProjectStore((s) => s.videoPreviewSnapToken);
 
-  const loadScoreBytes = useProjectStore((s) => s.loadScoreBytes);
-  const importExternalAudioBytes = useProjectStore((s) => s.importExternalAudioBytes);
+  const importDroppedFile = useProjectStore(s => s.importDroppedFile);
   const loadDemoScore = useProjectStore((s) => s.loadDemoScore);
 
-  // 仅订阅节拍签名字符串，将播放期间 React 组件重渲染从 60Hz 降至实际拍点切换频率 (2~4Hz)
-  const metronomeSig = useProjectStore((s) => {
-    if (!s.scoreBundle) return '';
-    const t = s.currentTimeSec;
-    const ms = s.snapshot.measures;
-    if (t < 0 && s.snapshot.countInEnabled) {
-      const countIn = s.tempoEngine.computeCountInWindow(s.snapshot.countInBars);
-      const openingBar = ms[0];
-      const num = Math.max(1, openingBar?.numerator ?? 4);
-      const den = openingBar?.denominator ?? 4;
-      const openingBpm = s.tempoEngine.bpmAtBeat(0);
-      const secPerPulse = 60 / openingBpm / (den === 8 ? 2 : 1);
-      const elapsedInPre = t - countIn.preStartSec;
-      const activeIdx = Math.max(0, Math.floor(elapsedInPre / secPerPulse)) % num;
-      return `pre:${num}:${activeIdx}`;
-    }
-
-    const beat = s.tempoEngine.timeSecToBeat(Math.max(0, t));
-    const currentMeasure =
-      ms.find((m) => beat >= m.startBeat - 1e-5 && beat < m.startBeat + m.durationBeats - 1e-5) ??
-      ms[0];
-    if (!currentMeasure) return '';
-
-    const beatOffset = Math.max(0, beat - currentMeasure.startBeat);
-    const pulseUnit = currentMeasure.durationBeats / Math.max(1, currentMeasure.numerator);
-    const activeIdx = Math.min(
-      currentMeasure.numerator - 1,
-      Math.floor(beatOffset / Math.max(0.05, pulseUnit))
-    );
-    return `bar:${currentMeasure.numerator}:${activeIdx}`;
-  });
+  // 只在拍点或拍号切换时更新指示灯。
+  const meter = useProjectStore(useShallow(s => {
+    const p = s.tempoEngine.positionAtTime(s.currentTimeSec, s.snapshot.countInEnabled ? s.snapshot.countInBars : 0);
+    return p && { isPreRoll: p.inCountIn, totalBeats: p.measure.numerator, activeBeatIdx: p.pulseIndex };
+  }));
 
   // 监听预览舞台尺寸变化
   useEffect(() => {
@@ -144,7 +101,8 @@ export function HorizontalScoreViewport() {
     const store = useProjectStore.getState();
     const canvas = overlayCanvasRef.current;
     const transformEl = scrollTransformRef.current;
-    const spatial = spatialMapRef.current;
+    const layout = layoutRef.current;
+    const spatial = layout?.spatial;
     if (!canvas || !transformEl) return;
 
     const dpr = window.devicePixelRatio || 1;
@@ -166,8 +124,8 @@ export function HorizontalScoreViewport() {
     }
 
     const beat = store.tempoEngine.timeSecToBeat(timeSec);
-    const rawHeight = scoreHeightRef.current || transformEl.offsetHeight || height;
-    const band = scoreBandRef.current;
+    const rawHeight = layout.height || transformEl.offsetHeight || height;
+    const band = layout.band;
     const { fitScale, verticalOffset, stripTop, stripBottom, stripHeight } =
       computeScoreVerticalBandLayout({
         rawScoreHeight: rawHeight,
@@ -225,10 +183,10 @@ export function HorizontalScoreViewport() {
     }
 
     // 离屏 SVG 分片可见性裁剪：仅保留当前视口附近分片参与绘制，显著提升长曲谱流畅度
-    if (svgChunksRef.current.length > 0) {
+    if (layout.chunks.length > 0) {
       const visLeftUnscaled = activeScrollX / fitScale - 650;
       const visRightUnscaled = (activeScrollX + width) / fitScale + 650;
-      for (const chunk of svgChunksRef.current) {
+      for (const chunk of layout.chunks) {
         const shouldBeVisible = chunk.right >= visLeftUnscaled && chunk.left <= visRightUnscaled;
         if (shouldBeVisible !== chunk.visible) {
           chunk.visible = shouldBeVisible;
@@ -275,10 +233,10 @@ export function HorizontalScoreViewport() {
     }
 
     // 3. 最左侧常驻轨道名角标
-    if (store.snapshot.visual.showPinnedTrackBadges && trackBadgesRef.current.length > 0) {
+    if (store.snapshot.visual.showPinnedTrackBadges && layout.badges.length > 0) {
       ctx.font = '600 11px "Microsoft YaHei UI", "Segoe UI", sans-serif';
       ctx.textBaseline = 'middle';
-      for (const badge of trackBadgesRef.current) {
+      for (const badge of layout.badges) {
         const textWidth = ctx.measureText(badge.shortName).width;
         const pillW = textWidth + 14;
         const pillH = 20;
@@ -313,17 +271,7 @@ export function HorizontalScoreViewport() {
     const hostEl = scoreHostRef.current;
     if (!hostEl) return;
 
-    const settings = new alphaTab.Settings();
-    settings.core.engine = 'svg';
-    settings.core.fontDirectory = './font/';
-    settings.core.enableLazyLoading = false;
-    settings.core.useWorkers = false;
-    settings.display.layoutMode = alphaTab.LayoutMode.Horizontal;
-    settings.display.scale = 1.0;
-    settings.display.padding = [28, 40, 28, 40];
-    settings.player.enablePlayer = false;
-
-    const api = new alphaTab.AlphaTabApi(hostEl, settings);
+    const api = createScoreApi(hostEl);
     apiRef.current = api;
 
     api.error.on((err) => {
@@ -334,84 +282,15 @@ export function HorizontalScoreViewport() {
 
     api.postRenderFinished.on(() => {
       const state = useProjectStore.getState();
-      if (!api.boundsLookup) return;
-
-      spatialMapRef.current = buildSpatialMap(
-        api.boundsLookup,
-        state.snapshot.measures,
-        state.snapshot.visual.scrollMappingMode
-      );
-
-      let minSysTop = Number.POSITIVE_INFINITY;
-      let maxSysBottom = 0;
-      for (const sys of api.boundsLookup.staffSystems) {
-        minSysTop = Math.min(minSysTop, sys.realBounds.y, sys.visualBounds.y);
-        maxSysBottom = Math.max(
-          maxSysBottom,
-          sys.realBounds.y + sys.realBounds.h,
-          sys.visualBounds.y + sys.visualBounds.h
-        );
-      }
-      scoreHeightRef.current = Math.max(maxSysBottom, hostEl.offsetHeight);
-      scoreBandRef.current =
-        Number.isFinite(minSysTop) && maxSysBottom > minSysTop
-          ? { top: minSysTop, bottom: maxSysBottom }
-          : null;
-
-      // 采集横向 SVG 分片盒模型供视口裁剪提速使用
-      const rawSvgs = Array.from(hostEl.querySelectorAll<HTMLElement>('.at-surface-svg'));
-      svgChunksRef.current = rawSvgs
-        .map((el) => {
-          const left = el.offsetLeft;
-          const widthVal = el.offsetWidth;
-          return {
-            el,
-            left,
-            right: left + widthVal,
-            visible: true
-          };
-        })
-        .filter((chunk) => chunk.right > chunk.left);
-
-      const firstSys = api.boundsLookup.staffSystems[0];
-      const firstMasterBar = firstSys?.bars[0];
-      const badges: TrackBadgeLayout[] = [];
-      if (firstMasterBar && state.scoreBundle) {
-        const trackSpanMap = new Map<number, { minY: number; maxY: number }>();
-        for (const barBounds of firstMasterBar.bars) {
-          const trackIdx = barBounds.bar.staff.track.index;
-          const topY = barBounds.realBounds.y;
-          const bottomY = barBounds.realBounds.y + barBounds.realBounds.h;
-          const prev = trackSpanMap.get(trackIdx);
-          if (!prev) {
-            trackSpanMap.set(trackIdx, { minY: topY, maxY: bottomY });
-          } else {
-            prev.minY = Math.min(prev.minY, topY);
-            prev.maxY = Math.max(prev.maxY, bottomY);
-          }
-        }
-
-        for (const [trackIdx, span] of trackSpanMap.entries()) {
-          const meta = state.scoreBundle.tracks.find((t) => t.index === trackIdx);
-          if (meta) {
-            badges.push({
-              shortName: meta.shortName,
-              yCenter: 0.5 * (span.minY + span.maxY)
-            });
-          }
-        }
-      }
-      trackBadgesRef.current = badges;
-
+      if (!state.scoreBundle || apiRef.current !== api) return;
+      layoutRef.current = readScoreLayout(api, hostEl, state.scoreBundle, state.snapshot);
       drawFrameAtTime(useProjectStore.getState().currentTimeSec);
     });
 
     return () => {
       api.destroy();
       apiRef.current = null;
-      spatialMapRef.current = null;
-      scoreBandRef.current = null;
-      svgChunksRef.current = [];
+      layoutRef.current = null;
     };
   }, [drawFrameAtTime]);
 
@@ -420,47 +299,12 @@ export function HorizontalScoreViewport() {
     const api = apiRef.current;
     if (!api || !scoreBundle) return;
 
-    const score = scoreBundle.unrolledScore;
-    for (const track of score.tracks) {
-      const mode = trackStaffModes[track.index] ?? 'both';
-      for (const staff of track.staves) {
-        if (staff.isPercussion) {
-          staff.showStandardNotation = true;
-          staff.showTablature = false;
-          continue;
-        }
-        if (staff.isStringed) {
-          staff.showTablature = mode === 'both' || mode === 'tab';
-          staff.showStandardNotation = mode === 'both' || mode === 'standard';
-        } else {
-          staff.showStandardNotation = true;
-          staff.showTablature = false;
-        }
-      }
-    }
-
-    const res = api.settings.display.resources;
-    const staffColor = alphaTab.model.Color.fromJson(visual.staffLineColor);
-    const noteColor = alphaTab.model.Color.fromJson(visual.noteAndTabColor);
-    if (staffColor) {
-      res.staffLineColor = staffColor;
-      res.barSeparatorColor = staffColor;
-    }
-    if (noteColor) {
-      res.mainGlyphColor = noteColor;
-      res.secondaryGlyphColor = noteColor;
-      res.scoreInfoColor = noteColor;
-      res.barNumberColor = noteColor;
-    }
-
-    api.updateSettings();
-    const renderTracks = visibleTrackIndices.length > 0 ? visibleTrackIndices : [0];
-    api.renderScore(score, renderTracks);
+    layoutRef.current = null;
+    renderScore(api, scoreBundle, useProjectStore.getState().snapshot);
   }, [
     scoreBundle,
     visibleTrackIndices,
     trackStaffModes,
-    measures,
     visual.staffLineColor,
     visual.noteAndTabColor
   ]);
@@ -468,8 +312,8 @@ export function HorizontalScoreViewport() {
   // 切换滚谱对位模式或小节时间参数时，直接复用已有排版坐标重算空间映射
   useEffect(() => {
     const api = apiRef.current;
-    if (!api?.boundsLookup || !scoreBundle) return;
-    spatialMapRef.current = buildSpatialMap(
+    if (!api?.boundsLookup || !layoutRef.current || !scoreBundle) return;
+    layoutRef.current.spatial = buildSpatialMap(
       api.boundsLookup,
       measures,
       visual.scrollMappingMode
@@ -490,8 +334,8 @@ export function HorizontalScoreViewport() {
   // 暂停时同一时间戳在调速后可能对应另一拍，须同步刷新游标。
   useEffect(() => {
     return useProjectStore.subscribe((state, prevState) => {
-      if (!state.isPlaying && (state.currentTimeSec !== prevState.currentTimeSec ||
-          state.snapshot.keyframes !== prevState.snapshot.keyframes)) {
+      if (state.currentTimeSec !== prevState.currentTimeSec ||
+          state.snapshot.keyframes !== prevState.snapshot.keyframes) {
         drawFrameAtTime(state.currentTimeSec);
       }
     });
@@ -514,7 +358,7 @@ export function HorizontalScoreViewport() {
     visual.highlightColor
   ]);
 
-  // 60fps 播放驱动循环
+  // 进入播放时退出手动浏览，后续帧由时间订阅触发。
   useEffect(() => {
     if (!isPlaying) return;
 
@@ -524,38 +368,7 @@ export function HorizontalScoreViewport() {
       setIsDetachedView(false);
     }
 
-    let rafId = 0;
-    let lastTimestamp = performance.now();
-
-    const tick = (now: number) => {
-      const dt = Math.min(0.1, (now - lastTimestamp) / 1000);
-      lastTimestamp = now;
-
-      const store = useProjectStore.getState();
-      const nextTime = store.currentTimeSec + dt;
-      const stopTarget =
-        store.auditionEndSec !== null
-          ? Math.min(store.renderEndSec, store.auditionEndSec)
-          : store.renderEndSec;
-
-      if (nextTime >= stopTarget) {
-        stopExternalAudio();
-        useProjectStore.setState({
-          currentTimeSec: stopTarget,
-          isPlaying: false,
-          auditionEndSec: null
-        });
-        drawFrameAtTime(stopTarget);
-        return;
-      }
-
-      store.setCurrentTimeSec(nextTime);
-      drawFrameAtTime(nextTime);
-      rafId = requestAnimationFrame(tick);
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    drawFrameAtTime(useProjectStore.getState().currentTimeSec);
   }, [isPlaying, drawFrameAtTime]);
 
   // 非 passive 滚轮翻谱：在曲谱视口滚轮快速左右查看段落
@@ -566,10 +379,7 @@ export function HorizontalScoreViewport() {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const store = useProjectStore.getState();
-      if (store.isPlaying) {
-        stopExternalAudio();
-        useProjectStore.setState({ isPlaying: false, auditionEndSec: null });
-      }
+      if (store.isPlaying) store.togglePlay();
       const deltaPx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       const base = manualScrollXRef.current ?? lastActiveScrollXRef.current;
       const next = Math.min(maxScrollXRef.current, Math.max(0, base + deltaPx * 1.15));
@@ -582,7 +392,7 @@ export function HorizontalScoreViewport() {
   }, [scoreBundle, drawFrameAtTime]);
 
   const handleStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || !scoreBundle || !spatialMapRef.current) return;
+    if (e.button !== 0 || !scoreBundle || !layoutRef.current) return;
     const target = e.target as HTMLElement;
     if (target.closest('.return-preview-btn') || target.closest('.score-browse-dock')) {
       return;
@@ -610,10 +420,7 @@ export function HorizontalScoreViewport() {
       drag.moved = true;
       setIsPanning(true);
       const store = useProjectStore.getState();
-      if (store.isPlaying) {
-        stopExternalAudio();
-        useProjectStore.setState({ isPlaying: false, auditionEndSec: null });
-      }
+      if (store.isPlaying) store.togglePlay();
     }
 
     if (drag.moved) {
@@ -640,14 +447,11 @@ export function HorizontalScoreViewport() {
     setIsPanning(false);
 
     // 未拖动即视为单击谱面：按点击像素位置精准反查拍点并移动游标，同时停留在当前翻谱画面
-    if (!drag.moved && spatialMapRef.current && stageRef.current) {
+    if (!drag.moved && layoutRef.current && stageRef.current) {
       const store = useProjectStore.getState();
       if (store.snapshot.initialBpm === null) return;
 
-      if (store.isPlaying) {
-        stopExternalAudio();
-        useProjectStore.setState({ isPlaying: false, auditionEndSec: null });
-      }
+      if (store.isPlaying) store.togglePlay();
 
       const rect = stageRef.current.getBoundingClientRect();
       const clickLocalX = e.clientX - rect.left;
@@ -656,7 +460,7 @@ export function HorizontalScoreViewport() {
       manualScrollXRef.current = activeScrollX;
 
       const clickedUnscaledX = (activeScrollX + clickLocalX) / fitScale;
-      const clickedBeat = spatialMapRef.current.xToBeat(clickedUnscaledX);
+      const clickedBeat = layoutRef.current.spatial.xToBeat(clickedUnscaledX);
       const targetSec = store.tempoEngine.beatToTimeSec(clickedBeat);
 
       store.seekToTimeSec(targetSec, { fromScoreViewport: true });
@@ -676,28 +480,10 @@ export function HorizontalScoreViewport() {
     setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
-    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-    const filePath = window.score2videoApi?.getPathForFile(file) || null;
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-
-    if (['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'].includes(ext)) {
-      void importExternalAudioBytes(bytes, file.name, filePath, 0);
-      return;
-    }
-    loadScoreBytes(bytes, file.name, filePath);
+    await importDroppedFile(file);
   };
 
   const isOverlayMode = visual.videoMode === 'overlayStrip';
-  const parsedMetronome = (() => {
-    if (!metronomeSig) return null;
-    const [kind, totalStr, activeStr] = metronomeSig.split(':');
-    return {
-      isPreRoll: kind === 'pre',
-      totalBeats: Number(totalStr) || 4,
-      activeBeatIdx: Number(activeStr) || 0
-    };
-  })();
 
   return (
     <div
@@ -741,14 +527,14 @@ export function HorizontalScoreViewport() {
       <canvas ref={overlayCanvasRef} className="score-overlay-canvas" />
 
       {/* 画面顶部视觉节拍器指示灯 */}
-      {scoreBundle && parsedMetronome && (
+      {scoreBundle && meter && (
         <div className="visual-metronome-pill">
           <span className="metronome-tag">
-            {parsedMetronome.isPreRoll ? '预备拍' : '节拍'}
+            {meter.isPreRoll ? '预备拍' : '节拍'}
           </span>
           <div className="metronome-dots">
-            {Array.from({ length: parsedMetronome.totalBeats }, (_, i) => {
-              const isActive = i === parsedMetronome.activeBeatIdx;
+            {Array.from({ length: meter.totalBeats }, (_, i) => {
+              const isActive = i === meter.activeBeatIdx;
               const isStrong = i === 0;
               return (
                 <span
@@ -789,10 +575,7 @@ export function HorizontalScoreViewport() {
             title="左右滑动自由翻看全曲，单击谱面即可移动游标"
             onChange={(e) => {
               const store = useProjectStore.getState();
-              if (store.isPlaying) {
-                stopExternalAudio();
-                useProjectStore.setState({ isPlaying: false, auditionEndSec: null });
-              }
+              if (store.isPlaying) store.togglePlay();
               manualScrollXRef.current = Number(e.target.value);
               drawFrameAtTime(useProjectStore.getState().currentTimeSec);
             }}

@@ -77,21 +77,31 @@ export function updatePlayingExternalAudioGain(gainDb: number): void {
  * 按当前时间轴位置、外部音频偏移、dB 增益以及裁剪窗口预约同步播放：
  * 若未勾选“保留 0 秒前音频”且播放头处于预备拍负时间区间，会自动延迟至 0.000s 准点切入
  */
-export function startSyncedExternalAudio(params: {
+interface PlaybackPlan {
   audioBuffer: AudioBuffer | null;
   currentTimeSec: number;
   offsetSec: number;
-  gainDb?: number;
+  gainDb: number;
   effectiveWindow: { startSec: number; endSec: number } | null;
-  stopAtTimeSec?: number | null;
-}): void {
-  stopExternalAudio();
+  stopAtTimeSec: number | null;
+}
 
-  const { audioBuffer, currentTimeSec, offsetSec, gainDb = 0, effectiveWindow, stopAtTimeSec } = params;
+export function startPlaybackClock(params: PlaybackPlan): () => number {
+  stopExternalAudio();
+  const ctx = params.audioBuffer ? getAudioContext() : null;
+  if (ctx?.state === 'suspended') void ctx.resume();
+  const now = ctx ? () => ctx.currentTime : () => performance.now() / 1000;
+  const origin = now();
+  if (ctx) scheduleAudio(ctx, origin, params);
+  return () => params.currentTimeSec + (now() - origin);
+}
+
+function scheduleAudio(ctx: AudioContext, origin: number, params: PlaybackPlan): void {
+  const { audioBuffer, currentTimeSec, offsetSec, gainDb, effectiveWindow, stopAtTimeSec } = params;
   if (!audioBuffer || !effectiveWindow) return;
 
   const effectiveEnd =
-    stopAtTimeSec !== null && stopAtTimeSec !== undefined
+    stopAtTimeSec !== null
       ? Math.min(effectiveWindow.endSec, stopAtTimeSec)
       : effectiveWindow.endSec;
 
@@ -109,11 +119,6 @@ export function startSyncedExternalAudio(params: {
     effectiveEnd - timelinePlayStart
   );
   if (playDurationSec <= 0.002) return;
-
-  const ctx = getAudioContext();
-  if (ctx.state === 'suspended') {
-    void ctx.resume();
-  }
 
   const gainNode = ctx.createGain();
   gainNode.gain.value = dbToLinearGain(gainDb);
@@ -135,7 +140,7 @@ export function startSyncedExternalAudio(params: {
       }
     }
   };
-  source.start(ctx.currentTime + delaySec, bufferOffsetSec, playDurationSec);
+  source.start(origin + delaySec, bufferOffsetSec, playDurationSec);
   activeSourceNode = source;
   activeGainNode = gainNode;
 }

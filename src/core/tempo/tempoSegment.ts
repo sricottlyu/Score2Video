@@ -1,3 +1,4 @@
+import { floorIndex } from '../floorIndex';
 import {
   BEZIER_PRESETS, bezierParameter, evaluateCubicBezierEasing, sampleBezierAxis, sampleBezierDerivative,
   type BezierControlPoints, type BezierPresetName
@@ -65,17 +66,6 @@ const GL8_WEIGHTS = [
   0.2223810344533745,
   0.1012285362903763
 ];
-
-export function floorIndex<T>(array: T[], value: number, key: (item: T) => number) {
-  let lo = 0;
-  let hi = array.length;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (key(array[mid]) <= value) lo = mid;
-    else hi = mid;
-  }
-  return lo;
-}
 
 export function isDiagonal(cp: BezierControlPoints) {
   return cp.x1 === cp.y1 && cp.x2 === cp.y2;

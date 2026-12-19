@@ -58,7 +58,7 @@ export function AlignmentBar({ beat }: { beat?: number }) {
 
 export function KeyframePopoverBar() {
   const keyframes = useProjectStore(s => s.snapshot.keyframes);
-  const measures = useProjectStore(s => s.snapshot.measures);
+  const engine = useProjectStore(s => s.tempoEngine);
   const id = useProjectStore(s => s.selectedKeyframeId);
   const side = useProjectStore(s => s.selectedSide);
   const preference = useProjectStore(s => s.speedEdit);
@@ -81,8 +81,8 @@ export function KeyframePopoverBar() {
   const preset = memory?.preset ?? 'linear';
   const mode = memory?.custom ? 'customBezier' : preset;
   const legacy = !uniform && memory?.legacyBeat;
-  const ownerMeasure = measures.find(m => selectedKf.beat >= m.startBeat - 1e-8 &&
-    selectedKf.beat < m.startBeat + m.durationBeats - 1e-8);
+  const ownerMeasure = selectedKf.beat < engine.getTotalBeats() - 1e-8
+    ? engine.measureAt(engine.measureIndexAt(selectedKf.beat)) : undefined;
   const timeLabel = ownerMeasure ? 'M' + ownerMeasure.originalBarNumber +
     (selectedKf.beat === ownerMeasure.startBeat ? ' 开头' : ' +' + Number((selectedKf.beat - ownerMeasure.startBeat).toFixed(2)) + '拍') : '曲尾';
 

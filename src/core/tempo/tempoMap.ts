@@ -1,23 +1,16 @@
+import { floorIndex } from '../floorIndex';
+import { measureIndexAt, mapWrittenOffset, pulseCount, pulseLength, type MeasureTimingInfo } from './measureTiming';
 import {
   clampBezierControlPoints, splitBezier, type BezierControlPoints, type BezierPresetName
 } from './cubicBezier';
 import {
-  TempoSegment, clampBpm, curvePoints, durationEditor, floorIndex, isUniform,
+  TempoSegment, clampBpm, curvePoints, durationEditor, isUniform,
   type Alignment, type SpeedEdit, type SpeedSide, type TempoKeyframe
 } from './tempoSegment';
 
 export { clampBpm, type TempoKeyframe } from './tempoSegment';
 
-export interface MeasureTimingInfo {
-  measureIndex: number;
-  originalBarNumber: number;
-  startBeat: number;
-  durationBeats: number;
-  numerator: number;
-  denominator: number;
-  isPickup: boolean;
-  actualBeats?: number;
-}
+export type { MeasureTimingInfo } from './measureTiming';
 
 export interface CountInWindow {
   countInBeats: number;
@@ -66,21 +59,30 @@ export function completeKeyframes(input: TempoKeyframe[], total: number, initial
   return frames;
 }
 
-export class TempoMapEngine {
-  private readonly measures: MeasureTimingInfo[];
-  private readonly keyframes: TempoKeyframe[];
+// 已发布的时间图只暴露查询。编辑从同一基线创建草稿，不能改写旧的映射。
+export class TempoMap {
+  protected measures: MeasureTimingInfo[];
+  protected readonly keyframes: TempoKeyframe[];
   private segments: TempoSegment[] = [];
-  private totalBeats = 0;
-  private totalTime = 0;
+  protected totalBeats = 0;
+  protected totalTime = 0;
 
-  constructor(init: { measures: MeasureTimingInfo[]; keyframes: TempoKeyframe[] }) {
+  constructor(init: TempoMap | { measures: MeasureTimingInfo[]; keyframes: TempoKeyframe[] }) {
+    if (init instanceof TempoMap) {
+      this.measures = init.measures;
+      this.keyframes = init.getKeyframes();
+      this.segments = init.segments;
+      this.totalBeats = init.totalBeats;
+      this.totalTime = init.totalTime;
+      return;
+    }
     this.measures = init.measures.map(m => ({ ...m }));
     this.recomputeMeasureStarts();
     this.keyframes = completeKeyframes(init.keyframes, this.totalBeats);
     this.rebuild();
   }
 
-  private rebuild() {
+  protected rebuild() {
     this.segments = [];
     let time = 0;
     for (let i = 1; i < this.keyframes.length; i++) {
@@ -100,7 +102,30 @@ export class TempoMapEngine {
     return index <= 0 ? 0 : this.measures[index]?.startBeat ?? this.totalBeats;
   }
 
-  private atBeat(beat: number) {
+  public get measureCount() { return this.measures.length; }
+  public measureAt(index: number): Readonly<MeasureTimingInfo> | undefined { return this.measures[index]; }
+  public measureIndexAt(beat: number) { return measureIndexAt(this.measures, beat); }
+
+  public hasKeyframeAt(beat: number) {
+    const i = floorIndex(this.keyframes, beat + EPS, k => k.beat);
+    return !!this.keyframes[i] && Math.abs(this.keyframes[i].beat - beat) < EPS;
+  }
+
+  public positionAtTime(time: number, countInBars = 0) {
+    const beat = this.timeSecToBeat(time);
+    const measure = this.measureAt(this.measureIndexAt(beat));
+    if (!measure) return null;
+    const unit = pulseLength(measure.denominator);
+    const inCountIn = time < 0 && countInBars > 0 &&
+      time >= this.computeCountInWindow(countInBars).preStartSec;
+    const pulses = Math.floor((beat - measure.startBeat) / unit + EPS);
+    const pulseIndex = inCountIn
+      ? ((pulses % measure.numerator) + measure.numerator) % measure.numerator
+      : Math.min(pulseCount(measure) - 1, Math.max(0, pulses));
+    return { measure, beat, pulseIndex, inCountIn };
+  }
+
+  protected atBeat(beat: number) {
     return this.segments[floorIndex(this.segments, beat, s => s.a.beat)];
   }
 
@@ -137,7 +162,58 @@ export class TempoMapEngine {
     return this.atTime(time).beatAt(time);
   }
 
+  /**
+   * 计算开头预备拍窗口：默认按开头拍号敲满 1 整小节，兼容弱起小节
+   */
+  public computeCountInWindow(countInBars = 1, customBeats?: number): CountInWindow {
+    const first = this.measures[0];
+    const num = first ? first.numerator : 4;
+    const den = first ? first.denominator : 4;
+    const beatsPerFullBar = num * pulseLength(den);
+    const countInBeats = customBeats !== undefined ? Math.max(1, customBeats) : Math.max(1, countInBars) * beatsPerFullBar;
+    const openingBpm = this.bpmAtBeat(0);
+    const countInDurationSec = countInBeats * (60 / openingBpm);
+    return {
+      countInBeats,
+      countInDurationSec,
+      preStartSec: -countInDurationSec
+    };
+  }
+
+  /**
+   * 计算变速段局部试听区间：自动往前带 1 整小节助跑，并在结束后延长 1 拍收尾
+   */
+  public computeAuditionWindow(segmentStartBeat: number, segmentEndBeat: number): AuditionWindow {
+    const startMeasureIdx = this.measureIndexAt(segmentStartBeat);
+    const leadInMeasureIdx = Math.max(0, startMeasureIdx - 1);
+    const startBeat = this.measures[leadInMeasureIdx]?.startBeat ?? 0;
+    const endBeat = Math.min(this.totalBeats, segmentEndBeat + 1);
+    return { startBeat, endBeat };
+  }
+
+  public forEditing() { return new TempoMapEngine(this); }
+
+  protected recomputeMeasureStarts(): void {
+    let cursorBeat = 0;
+    for (let i = 0; i < this.measures.length; i++) {
+      this.measures[i].measureIndex = i;
+      this.measures[i].startBeat = cursorBeat;
+      cursorBeat += this.measures[i].durationBeats;
+    }
+    this.totalBeats = cursorBeat;
+  }
+}
+
+export class TempoMapEngine extends TempoMap {
   public insertKeyframe(beat: number): string {
+    const count = this.keyframes.length;
+    const id = this.insertPoint(beat);
+    if (this.keyframes.length !== count) this.rebuild();
+    return id;
+  }
+
+  // 对轨会同时插点和求解相邻段，等两端数值都确定后再发布一次完整时间图。
+  private insertPoint(beat: number): string {
     const existing = this.keyframes.find(k => Math.abs(k.beat - beat) < EPS);
     if (existing) return existing.id;
     if (!(beat > 0 && beat < this.totalBeats)) throw new Error('关键帧超出曲谱范围');
@@ -145,17 +221,18 @@ export class TempoMapEngine {
     const bpm = this.bpmAtBeat(beat);
     const k: TempoKeyframe = { id: 'beat-' + beat, beat, leftBpm: bpm, rightBpm: bpm };
     while (this.keyframes.some(frame => frame.id === k.id)) k.id += '-';
-    const memory = s.a.curveToNext;
+    const i = floorIndex(this.keyframes, beat, frame => frame.beat);
+    const start = this.keyframes[i];
+    const memory = start.curveToNext;
     if (memory) {
       k.curveToNext = memory;
       if (!isUniform(s.a, s.b) && (memory.custom || memory.preset !== 'linear')) {
         const [left, right] = splitBezier(s.cp, s.progressAtBeat(beat));
-        s.a.curveToNext = { ...memory, custom: left };
+        start.curveToNext = { ...memory, custom: left };
         k.curveToNext = { ...memory, custom: right };
       }
     }
-    this.keyframes.splice(this.keyframes.indexOf(s.b), 0, k);
-    this.rebuild();
+    this.keyframes.splice(i + 1, 0, k);
     return k.id;
   }
 
@@ -171,15 +248,18 @@ export class TempoMapEngine {
 
   private segmentForSide(id: string, side: SpeedSide) {
     const i = this.keyframes.findIndex(k => k.id === id);
-    return this.segments[side === 'left' ? i - 1 : i];
+    const start = side === 'left' ? i - 1 : i;
+    const a = this.keyframes[start];
+    const b = this.keyframes[start + 1];
+    return a && b ? { a, b } : null;
   }
 
   // 以选中端为准，只改同段的另一端。两端相同即为匀速，原来的曲线记忆不用动。
   public makeSegmentUniform(id: string, side: SpeedSide): boolean {
     const s = this.segmentForSide(id, side);
     if (!s || isUniform(s.a, s.b)) return false;
-    if (side === 'left') s.a.rightBpm = s.end;
-    else s.b.leftBpm = s.start;
+    if (side === 'left') s.a.rightBpm = s.b.leftBpm;
+    else s.b.leftBpm = s.a.rightBpm;
     this.rebuild();
     return true;
   }
@@ -207,10 +287,13 @@ export class TempoMapEngine {
   public alignBarline(index: number, target: number, options: Alignment) {
     if (!Number.isInteger(index) || index < 1 || index > this.measures.length || !Number.isFinite(target)) return null;
     const beat = this.getBarStartBeat(index);
-    const id = this.insertKeyframe(beat);
+    const id = this.insertPoint(beat);
     const i = this.keyframes.findIndex(k => k.id === id);
-    const before = this.segments[i - 1];
-    const after = this.segments[i];
+    const a = this.keyframes[i - 1];
+    const b = this.keyframes[i];
+    const c = this.keyframes[i + 1];
+    const before = new TempoSegment(a, b, this.atBeat(a.beat).startTime);
+    const after = c && new TempoSegment(b, c, before.startTime + before.seconds);
     const left = durationEditor(before, 'left', options.left);
     const right = after && options.right !== 'keep' ? durationEditor(after, 'right', options.right) : null;
     const end = after ? after.startTime + after.seconds : this.totalTime;
@@ -233,10 +316,11 @@ export class TempoMapEngine {
   ): void {
     if (fromMeasureIndex < 0 || fromMeasureIndex >= this.measures.length) return;
 
+    this.measures = this.getMeasures();
     // 变拍后保持每个节点所在的小节与小节内比例，尤其是最后一个节点。
     const locations = this.keyframes.map(k => {
-      const m = this.measures[floorIndex(this.measures, k.beat, bar => bar.startBeat)];
-      return { m, ratio: (k.beat - m.startBeat) / m.durationBeats };
+      const m = this.measures[this.measureIndexAt(k.beat)];
+      return { m, written: m.durationBeats, offset: k.beat - m.startBeat };
     });
     const origNum = this.measures[fromMeasureIndex].numerator;
     const origDen = this.measures[fromMeasureIndex].denominator;
@@ -249,61 +333,15 @@ export class TempoMapEngine {
       m.numerator = numerator;
       m.denominator = denominator;
       if (!m.isPickup || m.actualBeats === undefined) {
-        m.durationBeats = numerator * (4 / denominator);
+        m.durationBeats = numerator * pulseLength(denominator);
       }
     }
 
     this.recomputeMeasureStarts();
     this.keyframes.forEach((k, i) => {
-      const { m, ratio } = locations[i];
-      k.beat = m.startBeat + ratio * m.durationBeats;
+      const { m, written, offset } = locations[i];
+      k.beat = m.startBeat + mapWrittenOffset(offset, written, m);
     });
     this.rebuild();
-  }
-
-  /**
-   * 计算开头预备拍窗口：默认按开头拍号敲满 1 整小节，兼容弱起小节
-   */
-  public computeCountInWindow(countInBars = 1, customBeats?: number): CountInWindow {
-    const first = this.measures[0];
-    const num = first ? first.numerator : 4;
-    const den = first ? first.denominator : 4;
-    const beatsPerFullBar = num * (4 / den);
-    const countInBeats = customBeats !== undefined ? Math.max(1, customBeats) : Math.max(1, countInBars) * beatsPerFullBar;
-    const openingBpm = this.bpmAtBeat(0);
-    const countInDurationSec = countInBeats * (60 / openingBpm);
-    return {
-      countInBeats,
-      countInDurationSec,
-      preStartSec: -countInDurationSec
-    };
-  }
-
-  /**
-   * 计算变速段局部试听区间：自动往前带 1 整小节助跑，并在结束后延长 1 拍收尾
-   */
-  public computeAuditionWindow(segmentStartBeat: number, segmentEndBeat: number): AuditionWindow {
-    let startMeasureIdx = 0;
-    for (let i = 0; i < this.measures.length; i++) {
-      if (this.measures[i].startBeat <= segmentStartBeat + 1e-6) {
-        startMeasureIdx = i;
-      } else {
-        break;
-      }
-    }
-    const leadInMeasureIdx = Math.max(0, startMeasureIdx - 1);
-    const startBeat = this.measures[leadInMeasureIdx]?.startBeat ?? 0;
-    const endBeat = Math.min(this.totalBeats, segmentEndBeat + 1);
-    return { startBeat, endBeat };
-  }
-
-  private recomputeMeasureStarts(): void {
-    let cursorBeat = 0;
-    for (let i = 0; i < this.measures.length; i++) {
-      this.measures[i].measureIndex = i;
-      this.measures[i].startBeat = cursorBeat;
-      cursorBeat += this.measures[i].durationBeats;
-    }
-    this.totalBeats = cursorBeat;
   }
 }

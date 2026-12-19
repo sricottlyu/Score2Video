@@ -4,10 +4,23 @@ import { InspectorPanel } from '@renderer/components/InspectorPanel';
 import { TimelinePanel } from '@renderer/components/TimelinePanel';
 import { useProjectStore } from '@renderer/store/projectStore';
 
-/**
- * Score2Video 主工作区：整合顶部标题栏、60fps 横向滚谱预览舞台、非线性波形时间轴与右侧设置面板
- */
+// 窗口刷新只负责请求当前帧，播放时间由独立时钟决定。
+function usePlaybackFrames() {
+  const playing = useProjectStore(s => s.isPlaying);
+  useEffect(() => {
+    if (!playing) return;
+    let id: number;
+    function tick() {
+      useProjectStore.getState().tickPlayback();
+      if (useProjectStore.getState().isPlaying) id = requestAnimationFrame(tick);
+    }
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [playing]);
+}
+
 export default function App() {
+  usePlaybackFrames();
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
   const togglePlay = useProjectStore((s) => s.togglePlay);
