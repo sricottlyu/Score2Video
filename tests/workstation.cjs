@@ -40,7 +40,8 @@ function fail(error) {
   console.error('桌面验证失败', error);
   app.exit(1);
 }
-setTimeout(() => fail('超时'), 55000);
+const recovery = process.argv.includes('--recovery');
+setTimeout(() => fail('超时'), recovery ? 115000 : 55000);
 app.once('browser-window-created', (_, win) => {
   const page = win.webContents;
   page.setAudioMuted(true);
@@ -52,13 +53,13 @@ app.once('browser-window-created', (_, win) => {
   page.once('render-process-gone', (_, info) => fail(info.reason));
   page.once('did-finish-load', async () => {
     const run = code => page.executeJavaScript(code, true);
-    const wait = code => run(`(async () => {
-      const until = Date.now() + 10000;
+    const wait = (code, timeout = 10000) => run(`(async () => {
+      const until = Date.now() + ${timeout};
       while (!(${code})) {
         if (Date.now() > until) throw new Error('等待超时 ' + ${JSON.stringify(code)} + ' ' +
           [document.visibilityState, window.meters?.[0]?.context.state, window.meters?.[0]?.context.currentTime] +
           ' ' + document.body.innerText.slice(-600));
-        await new Promise(r => setTimeout(r, 30));
+        await new Promise(r => setTimeout(r, ${timeout > 10000 ? 500 : 30}));
       }
     })()`);
     const click = selector => run('document.querySelector(' + JSON.stringify(selector) + ').click()');
@@ -70,6 +71,10 @@ app.once('browser-window-created', (_, win) => {
       await wait('document.querySelector(".empty-stage-actions .btn-secondary")');
       await click('.empty-stage-actions .btn-secondary');
       await wait('document.querySelector(".alphatab-host svg") && document.title.startsWith("*")');
+      if (recovery) {
+        await require('./desktop/recovery.cjs')({ page, run, click, wait, key, target });
+        return app.exit(0);
+      }
       await key('s');
       await wait('document.title.startsWith("演奏 1.s2v")');
       const original = JSON.parse(readFileSync(target(1), 'utf8'));
@@ -149,9 +154,9 @@ app.once('browser-window-created', (_, win) => {
       await click('.timeline-play-btn');
       await wait('!window.audible()');
       console.log('录音首次导入、快捷开关、保存重开、录音与合成双路输出和曲中节拍设置通过');
-      await click('.inspector-header nav button:nth-child(3)');
-      await wait('document.querySelector(".mix-solo")');
-      await click('.mix-solo');
+      await require('./desktop/unassigned.cjs')({
+        profile, run, click, wait, key, selectFile: file => { selected = file; }
+      });
       await wait('document.title.startsWith("*")');
       win.close();
       await new Promise(r => setTimeout(r,300));
