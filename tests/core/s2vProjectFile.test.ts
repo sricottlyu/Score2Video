@@ -20,6 +20,7 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
       savedAtIso: '2026-12-17T00:00:00.000Z',
       scoreSource: {
         kind: 'file',
+        embedded: 'YWJj',
         fileName: 'song.gp',
         filePath: 'D:/Music/song.gp'
       },
@@ -116,6 +117,8 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
     expect(legacy.version).toBe(4);
     expect(legacy.snapshot.keyframes[1]).toMatchObject({ leftBpm: 191.69, rightBpm: 138 });
     expect(legacy.snapshot.keyframes[2].leftBpm).toBe(138);
+    expect(() => serializeS2vProject(legacy)).toThrow(/内嵌/);
+    legacy.scoreSource.embedded = doc.scoreSource.embedded;
     expect(serializeS2vProject(legacy)).not.toMatch(/anchors|endBpm/);
     expect(clampAudioGainDb(30)).toBe(12);
     expect(clampAudioGainDb(-40)).toBe(-24);
@@ -139,6 +142,7 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
     expect(engine.bpmAtBeat(4)).toBeCloseTo(90, 9);
     engine.insertKeyframe(4);
     doc.snapshot.keyframes = engine.getKeyframes();
+    doc.scoreSource.embedded = 'YWJj';
     const reopened = new TempoMapEngine(parseS2vProject(serializeS2vProject(doc)).snapshot);
     expect(reopened.beatToTimeSec(8)).toBeCloseTo(8 * Math.log(2), 9);
     reopened.setCurve('a', 'linear');
@@ -171,6 +175,12 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
     expect(engine.beatToTimeSec(4)).toBeCloseTo(mid + 0.1, 8);
     expect(engine.beatToTimeSec(8)).toBeCloseTo(2 * Math.PI, 8);
     expect(engine.getKeyframes().slice(0, 2).every(k => k.curveToNext?.legacyBeat)).toBe(true);
+  });
+
+  it.each([undefined, null, 1, '', ' ', '!!!=', '====', 'YQ==YQ==', 'A'])('第 4 版拒绝损坏或缺失的内嵌曲谱 %j', embedded => {
+    const json = JSON.stringify({ format: S2V_PROJECT_FORMAT, version: 4,
+      scoreSource: { kind: 'demo', embedded }, snapshot: { measures: [{}], sound: defaultSound() } });
+    expect(() => parseS2vProject(json)).toThrow(/内嵌/);
   });
 
   it('第 4 版内嵌二进制原谱，保留跨库手动音色、未绑定和录音历史', () => {

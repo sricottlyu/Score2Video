@@ -181,6 +181,7 @@ function readKeyframes(
  * 将当前 Score2Video 工程序列化为可读的 JSON 字符串（.s2v）
  */
 export function serializeS2vProject(doc: S2vProjectDocument): string {
+  if (!doc.scoreSource.embedded) throw new Error('保存工程前需要内嵌原始曲谱。');
   return JSON.stringify(doc, null, 2);
 }
 
@@ -205,11 +206,18 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
 
   const rawSource = assertRecord(root.scoreSource, 'scoreSource');
   const scoreSource: S2vScoreSourceRef = {
-    ...(root.version === 4 && typeof rawSource.embedded === 'string' ? { embedded: rawSource.embedded } : {}),
     kind: rawSource.kind === 'demo' ? 'demo' : 'file',
     fileName: typeof rawSource.fileName === 'string' ? rawSource.fileName : '未命名曲谱',
     filePath: typeof rawSource.filePath === 'string' && rawSource.filePath.length > 0 ? rawSource.filePath : null
   };
+  if (root.version === 4) {
+    // 只检查编码完整性，打开时再解码一次。缺失不能降级成旧版的路径或当前示例。
+    const encoded = rawSource.embedded;
+    if (typeof encoded !== 'string' || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+      throw new Error('第 4 版工程的内嵌曲谱缺失或数据损坏。');
+    }
+    scoreSource.embedded = encoded;
+  }
 
   const rawSnap = assertRecord(root.snapshot, 'snapshot');
   if (!Array.isArray(rawSnap.measures) || rawSnap.measures.length === 0) {

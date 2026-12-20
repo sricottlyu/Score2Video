@@ -5,17 +5,63 @@ import { loadAndPrepareAlphaTex, loadAndPrepareScore } from '@core/score/scoreLo
 import { readInstruments } from '@core/score/instrumentSource';
 import { DEMO_ROCK_SCORE_TEX } from '../../src/renderer/src/sample/demoRockScore';
 
-const xml = (partName: string, program?: string) => strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+const xml = (partName: string, program?: string, bank = '1', channel = '1') => strToU8(`<?xml version="1.0" encoding="UTF-8"?>
 <score-partwise version="4.0"><part-list><score-part id="P1">
 <part-name>${partName}</part-name>
 <score-instrument id="P1-I1"><instrument-name>${partName}</instrument-name></score-instrument>
-<midi-instrument id="P1-I1"><midi-channel>1</midi-channel>
+<midi-instrument id="P1-I1"><midi-channel>${channel}</midi-channel><midi-bank>${bank}</midi-bank>
 ${program === undefined ? '<!-- <midi-program>7</midi-program> -->' : '<midi-program>' + program + '</midi-program>'}
 </midi-instrument></score-part></part-list>
 <part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
 <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>`);
 
+// 单轨 GP3，通道表中所有通道都显式使用钢琴 0，便于分辨损坏通道导致的默认钢琴。
+function gp3(port: number, channel: number) {
+  const data = Buffer.alloc(1024);
+  const version = 'FICHIER GUITAR PRO v3.00';
+  data[0] = version.length;
+  data.write(version, 1);
+  let offset = 31 + 8 * 5 + 4 + 1; // 版本、八个空文本、备注数、三连音标志
+  function int(value: number) { offset = data.writeInt32LE(value, offset); }
+  int(120);
+  int(0);
+  offset += 64 * 12; // 四端口、每个端口十六通道
+  int(1);
+  int(1);
+  data.set([3, 4, 4], offset);
+  offset += 3 + 42; // 四四拍、轨道标志和名称
+  int(1);
+  int(64);
+  offset += 6 * 4;
+  for (const value of [port, channel, 2, 20, 0, 0, 1]) int(value);
+  data.set([64, 2, 254, 0], offset); // 一个全休止符
+  return data.subarray(0, offset + 4);
+}
+
 describe('只采用原谱明确给出的乐器', () => {
+  it('AlphaTex 注释与未知名称不构成有效声明，显式钢琴仍绑定', () => {
+    expect(loadAndPrepareAlphaTex('\\track "Bass" // \\instrument (7)\n 0.6.1').tracks[0].program).toBeNull();
+    const track = (name: string) => loadAndPrepareAlphaTex(
+      '\\track "Bass" \\instrument (' + name + ') \\tuning (E2 A1 D2 G1) 0.4.1'
+    ).tracks[0];
+    expect(track('UnknownName').program).toBeNull();
+    expect(track('AcousticGrandPiano').program).toBe(0);
+  });
+  it.each([['0', '1'], ['x', '1'], ['1x', '1'], ['16385', '1'], ['1', '0'], ['1', '17'], ['1', '1x']])(
+    'MusicXML 原始库号 %s 或通道 %s 无效，不能用默认值替代', (bank, channel) => {
+      expect(loadAndPrepareScore(xml('Bass', '1', bank, channel)).tracks[0].program).toBeNull();
+    });
+  it.each([[1, 1, 0], [0, 1, null], [1, 17, null]])('GP3 端口 %i 通道 %i 不误用默认钢琴', (port, channel, expected) => {
+    const { log, logLevel } = alphaTab.Logger;
+    try {
+      alphaTab.Logger.logLevel = alphaTab.LogLevel.None;
+      expect(loadAndPrepareScore(gp3(port!, channel!)).tracks[0].program).toBe(expected);
+      expect(alphaTab.Logger.log).toBe(log);
+      expect(alphaTab.Logger.logLevel).toBe(alphaTab.LogLevel.None);
+    } finally {
+      alphaTab.Logger.logLevel = logLevel;
+    }
+  });
   it('旋律轨的 MIDI 高位库号 1 对应音源库 1，不会误判为鼓组 128', () => {
     const { tracks } = loadAndPrepareAlphaTex(DEMO_ROCK_SCORE_TEX).unrolledScore;
     tracks[0].playbackInfo.bank = 1 << 7;

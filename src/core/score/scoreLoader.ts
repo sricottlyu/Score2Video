@@ -1,5 +1,5 @@
 import * as alphaTab from '@coderline/alphatab';
-import { readInstruments, type Instrument } from './instrumentSource';
+import { importScore, readInstruments, type Instrument, type InstrumentSource } from './instrumentSource';
 import { isUniform } from '@core/tempo/tempoSegment';
 import {
   clampBpm, completeKeyframes,
@@ -40,9 +40,9 @@ export interface LoadedScoreBundle {
  */
 export function loadAndPrepareScore(bytes: Uint8Array): LoadedScoreBundle {
   const settings = new alphaTab.Settings();
-  const rawScore = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+  const { rawScore, source } = importScore(bytes, settings);
   const explicitTempo = detectExplicitTempoInSource(bytes, rawScore);
-  return prepareLoadedScore(rawScore, settings, explicitTempo, bytes);
+  return prepareLoadedScore(rawScore, settings, explicitTempo, source);
 }
 
 /**
@@ -54,7 +54,7 @@ export function loadAndPrepareAlphaTex(tex: string): LoadedScoreBundle {
   importer.initFromString(tex, settings);
   const rawScore = importer.readScore();
   const explicitTempo = /\\tempo\b/i.test(tex) || rawScore.tempo !== 120;
-  return prepareLoadedScore(rawScore, settings, explicitTempo, tex);
+  return prepareLoadedScore(rawScore, settings, explicitTempo, importer.scoreNode ?? tex);
 }
 
 /**
@@ -90,7 +90,7 @@ function prepareLoadedScore(
   rawScore: alphaTab.model.Score,
   settings: alphaTab.Settings,
   explicitTempoDetected: boolean,
-  source: Uint8Array | string
+  source: InstrumentSource
 ): LoadedScoreBundle {
   const instruments = readInstruments(source, rawScore.tracks);
   const { unrolledScore, sequence } = unrollScore(rawScore, settings);

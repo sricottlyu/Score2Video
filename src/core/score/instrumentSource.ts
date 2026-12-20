@@ -1,10 +1,39 @@
-import type { model } from '@coderline/alphatab';
+import { importer, Logger, LogLevel, type model, type Settings } from '@coderline/alphatab';
 import { SaxesParser } from 'saxes';
 import { soundFontBank } from '../audio/mixSettings';
 import { readScoreText } from './scoreContainer';
 
-type Declaration = number | 'declared' | undefined;
+type Declaration = number | undefined;
+type TexScore = importer.alphaTex.AlphaTexScoreNode;
+export type InstrumentSource = Uint8Array | string | TexScore | { invalidChannels: Set<number> };
 export interface Instrument { program: number | null; bank: number; reason?: string }
+
+export function importScore(bytes: Uint8Array, settings: Settings) {
+  const load = () => importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+  if (!new TextDecoder().decode(bytes.subarray(1, 23)).startsWith('FICHIER GUITAR PRO ')) {
+    return { rawScore: load(), source: bytes };
+  }
+  // GP3–5 在端口或通道损坏时会补入钢琴 0。仅同步读取期间捕获这个诊断，保留原日志行为。
+  const invalidChannels = new Set<number>();
+  const { log, logLevel } = Logger;
+  const warnings = logLevel !== LogLevel.None && logLevel <= LogLevel.Warning;
+  try {
+    if (!warnings) Logger.logLevel = LogLevel.Warning;
+    Logger.log = {
+      info: log.info.bind(log), debug: log.debug.bind(log),
+      error: (...args) => { if (logLevel !== LogLevel.None) log.error(...args); },
+      warning(category, message, ...details) {
+        const match = /^Track (\d+) has an invalid MIDI port /.exec(message);
+        if (match) invalidChannels.add(Number(match[1]) - 1);
+        if (warnings) log.warning(category, message, ...details);
+      }
+    };
+    return { rawScore: load(), source: { invalidChannels } };
+  } finally {
+    Logger.log = log;
+    Logger.logLevel = logLevel;
+  }
+}
 
 // 解析器会把缺失的音色补成钢琴或吉他。只扫描谱头，按原文件而非补齐后的数字判断。
 function xmlPrograms(xml: string): Declaration[] {
@@ -36,7 +65,10 @@ function xmlPrograms(xml: string): Declaration[] {
     const name = stack.pop();
     const value = content.trim();
     if (name === 'Tracks' && stack.at(-1) === 'MasterTrack') order.push(...value.split(/\s+/));
-    if (track && declarations.get(track) === undefined) {
+    if (track && active && (name === 'midi-channel' || name === 'midi-bank')) {
+      const limit = name === 'midi-channel' ? 16 : 16384;
+      if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > limit) declarations.set(track, NaN);
+    } else if (track && declarations.get(track) === undefined) {
       const music = name === 'midi-program' && active;
       const gp = name === 'Program' && ['GeneralMidi', 'MIDI', 'MidiConnection', 'MIDISettings'].includes(parent);
       if (music || gp) declarations.set(track, /^\d+$/.test(value) ? Number(value) - Number(music) : NaN);
@@ -50,22 +82,42 @@ function xmlPrograms(xml: string): Declaration[] {
   return order.length ? order.map(id => declarations.get(id)) : Array.from(declarations.values());
 }
 
-function declarations(source: Uint8Array | string, tracks: model.Track[]): Declaration[] {
-  if (typeof source !== 'string') {
-    // GP3–5 的每条轨道由固定的通道表指定音色，不使用文本名称猜测。
-    if (new TextDecoder().decode(source.subarray(1, 23)).startsWith('FICHIER GUITAR PRO')) {
-      return tracks.map(t => t.playbackInfo.program);
+function texPrograms(score: TexScore, tracks: model.Track[]): Declaration[] {
+  // 直接读语法树中的命令，忽略注释和引号里的同名文本。
+  const programs: Declaration[] = [];
+  let index = -1;
+  for (const bar of score.bars) {
+    for (const meta of bar.metaData) {
+      const tag = meta.tag.tag.text.toLowerCase();
+      if (tag === 'track') index++;
+      if (tag !== 'instrument') continue;
+      const i = Math.max(0, index);
+      const arg = meta.arguments?.arguments[0];
+      if (arg && 'value' in arg && typeof arg.value === 'number') {
+        programs[i] = arg.value;
+      } else if (arg && 'text' in arg && typeof arg.text === 'string') {
+        const name = arg.text.toLowerCase().replaceAll(' ', '');
+        const program = tracks[i]?.playbackInfo.program;
+        // alphaTab 对未知名称也返回 0，只有实际的钢琴名和打击乐声明才可接受该值。
+        programs[i] = program === 0 && name !== 'acousticgrandpiano' && name !== 'percussion' ? NaN : program;
+      } else programs[i] = NaN;
     }
+  }
+  return programs;
+}
+
+function declarations(source: InstrumentSource, tracks: model.Track[]): Declaration[] {
+  if (typeof source !== 'string' && !(source instanceof Uint8Array)) {
+    if ('bars' in source) return texPrograms(source, tracks);
+    return tracks.map((t, i) => source.invalidChannels.has(i) ? NaN : t.playbackInfo.program);
   }
   const text = typeof source === 'string' ? source : readScoreText(source);
   if (!text) return [];
   if (text.trimStart().startsWith('<')) return xmlPrograms(text);
-  const parts = text.split(/\\track\b/i);
-  if (parts.length > 1) parts.shift();
-  return parts.map(part => /\\instrument\b/i.test(part) ? 'declared' : undefined);
+  return texPrograms(new importer.alphaTex.AlphaTexParser(text).read(), tracks);
 }
 
-export function readInstruments(source: Uint8Array | string, tracks: model.Track[]): Instrument[] {
+export function readInstruments(source: InstrumentSource, tracks: model.Track[]): Instrument[] {
   let written: Declaration[];
   try {
     written = declarations(source, tracks);
@@ -76,8 +128,7 @@ export function readInstruments(source: Uint8Array | string, tracks: model.Track
   return tracks.map((track, i) => {
     const info = track.playbackInfo;
     const drum = track.staves.some(s => s.isPercussion);
-    const declaration = written[i];
-    const program = declaration === 'declared' ? info.program : declaration;
+    const program = written[i];
     if (program === undefined) {
       return { program: null, bank: 0, reason: track.name ? '原谱只有轨名，未指定音色' : '原谱缺少乐器信息' };
     }

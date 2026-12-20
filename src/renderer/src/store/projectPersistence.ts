@@ -68,12 +68,13 @@ export function createPersistence(
     });
   }
 
-  async function cleanup(projectId: string, origin: RecoveryCopy | null) {
-    await discardRecovery(projectId);
-    if (origin) await discardRecovery(origin.projectId, origin.id);
+  async function cleanup(projectId: string, origin: RecoveryCopy | null, keepGroup?: string) {
+    // 按版本清理会连带删除更早的副本。同组切换时保留整组，待选中的版本保存或放弃后再清理。
+    if (projectId !== keepGroup) await discardRecovery(projectId);
+    if (origin && origin.projectId !== keepGroup) await discardRecovery(origin.projectId, origin.id);
   }
 
-  function saveProjectToDisk(saveAs = false) {
+  function saveProjectToDisk(saveAs = false, keepGroup?: string) {
     const api = desktop();
     const { scoreBundle, projectId } = get();
     const revision = edits.committed();
@@ -99,7 +100,7 @@ export function createPersistence(
         set({ savedProject: result, recoveryOrigin: null, isDirty, loadError: null,
           statusNotice: '工程已保存：' + result.fileName + (isDirty ? '（仍有新修改）' : '') });
         if (result.warning) warn(result.warning);
-        await cleanup(projectId, state.recoveryOrigin);
+        await cleanup(projectId, state.recoveryOrigin, keepGroup);
         await remember(result.filePath);
         return true;
       } catch (error) {
@@ -148,7 +149,7 @@ export function createPersistence(
   }
 
   return {
-    writing: () => pending, cleanup, remember,
+    writing: () => pending, hasRecovery: () => recovered !== null, cleanup, remember,
     actions: { saveProjectToDisk, writeRecovery, refreshProjects, setRecoveryInterval, discardRecovery }
   };
 }

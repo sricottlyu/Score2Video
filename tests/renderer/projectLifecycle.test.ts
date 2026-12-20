@@ -166,6 +166,20 @@ it('拖入工程只用原始谱字节；旧谱丢失可取消重选，加载期�
   expect(get().snapshot.countInBars).toBe(7);
 });
 
+it.each(['file', 'demo'])('第 4 版 %s 缺少内嵌曲谱时保留当前工程，不尝试关联或替换示例', async kind => {
+  await get().saveProjectToDisk();
+  get().setCountInBars(2);
+  const before = get().snapshot;
+  const doc = JSON.parse(disk);
+  doc.scoreSource = { kind, filePath: '/old/demo.gp' };
+  disk = JSON.stringify(doc);
+  expect(await get().openProjectFromDisk()).toBe(false);
+  expect(get().snapshot).toBe(before);
+  expect(get().loadError).toContain('内嵌');
+  expect(desktop.readFileBytes).not.toHaveBeenCalled();
+  expect(desktop.openScoreDialog).not.toHaveBeenCalled();
+});
+
 it('自动恢复避开预览、未变化和已保存的状态，恢复旧版只清理该版本之前的副本', async () => {
   await get().writeRecovery();
   await get().writeRecovery();
@@ -191,6 +205,58 @@ it('自动恢复避开预览、未变化和已保存的状态，恢复旧版只�
   expect(desktop.saveProjectDialog).toHaveBeenCalledTimes(1);
   await get().saveProjectToDisk();
   expect(desktop.discardRecovery).toHaveBeenCalledWith(copy.projectId, copy.id);
+});
+
+it.each(['save', 'discard'] as const)('同组从版本 2 切回 1 时选择 %s，不会删掉目标或更新版本', async choice => {
+  await get().saveProjectToDisk();
+  const projectId = crypto.randomUUID();
+  const copies = [1, 2, 3].map(id => ({
+    projectId, id: String(id), title: '待恢复', createdAt: '2026-12-19', target: target()
+  }));
+  const versions = new Map(copies.map(copy => {
+    const doc = JSON.parse(disk);
+    doc.snapshot.countInBars = Number(copy.id);
+    return [copy.id, JSON.stringify(doc)];
+  }));
+  vi.stubGlobal('window', { score2videoApi: {
+    ...desktop,
+    readRecovery: async (copy: RecoveryCopy) => {
+      if (!versions.has(copy.id)) throw new Error('副本已删除');
+      return versions.get(copy.id);
+    },
+    discardRecovery: async (id: string, through?: string) => {
+      if (id === projectId) for (const key of versions.keys()) if (!through || key <= through) versions.delete(key);
+    }
+  } });
+  expect(await get().recoverProject(copies[1])).toBe(true);
+  if (choice === 'save') {
+    desktop.confirmChange.mockResolvedValueOnce('save');
+    desktop.saveProjectDialog.mockRejectedValueOnce(new Error('写入失败'));
+    expect(await get().recoverProject(copies[0])).toBe(false);
+    expect(get().snapshot.countInBars).toBe(2);
+    expect(versions.size).toBe(3);
+  }
+  desktop.confirmChange.mockResolvedValueOnce(choice);
+  expect(await get().recoverProject(copies[0])).toBe(true);
+  expect(get().snapshot.countInBars).toBe(1);
+  expect(versions.has('1')).toBe(true);
+  expect(versions.has('3')).toBe(true);
+  await get().saveProjectToDisk();
+  expect(versions.has('1')).toBe(false);
+  expect(versions.has('3')).toBe(true);
+});
+
+it.each(['requestClose', 'newProject'] as const)('撤销回存档点后 %s 仅清除本次会话自动副本', async action => {
+  await get().saveProjectToDisk();
+  const { projectId } = get();
+  desktop.discardRecovery.mockClear();
+  get().setCountInBars(3);
+  await get().writeRecovery();
+  get().undo();
+  expect(get().isDirty).toBe(false);
+  expect(await get()[action]()).toBe(true);
+  expect(desktop.confirmChange).not.toHaveBeenCalled();
+  expect(desktop.discardRecovery.mock.calls).toEqual([[projectId, undefined]]);
 });
 
 it('录音只在首次导入时关闭合成，原路径变更内容后拒绝误连，目录重连保留编辑', async () => {

@@ -23,7 +23,7 @@ export function createProjectFiles(
     startProject(media, { ...empty, visual: edits.committed().visual }, demo);
 
   // 所有替换工程的入口共用这个提交点。允许耗时加载被更新的请求抢占，失败不动当前文档和历史。
-  async function change(load?: Loader) {
+  async function change(load?: Loader, keepGroup?: string) {
     const ticket = ++request;
     const api = desktop();
     const { projectId } = get();
@@ -39,17 +39,18 @@ export function createProjectFiles(
       if (writing && !await writing) return false;
       if (!current()) return false;
       const previous = get();
-      let discardConfirmed = false;
+      // 撤销回存档点后不会再弹出确认框，仍要在成功离开时清掉本次会话的过期副本。
+      let shouldCleanup = !previous.isDirty && persistence.hasRecovery();
       if (previous.isDirty && api?.confirmChange) {
         const choice = await api.confirmChange(projectName(previous));
         if (!current() || choice === 'cancel') return false;
-        if (choice === 'save' && !await persistence.actions.saveProjectToDisk()) return false;
-        discardConfirmed = choice === 'discard';
+        if (choice === 'save' && !await persistence.actions.saveProjectToDisk(false, keepGroup)) return false;
+        shouldCleanup = choice === 'discard';
         if (!current()) return false;
       }
-      const cleanup = () => persistence.cleanup(projectId, previous.recoveryOrigin);
+      const cleanup = () => persistence.cleanup(projectId, previous.recoveryOrigin, keepGroup);
       if (!load) {
-        if (discardConfirmed) await cleanup();
+        if (shouldCleanup) await cleanup();
         return current();
       }
       const pending = load(current);
@@ -61,7 +62,7 @@ export function createProjectFiles(
       if (!current()) return false;
       install(project);
       invalidateAudio();
-      if (discardConfirmed) await cleanup();
+      if (shouldCleanup) await cleanup();
       if (project.savedProject?.filePath) await persistence.remember(project.savedProject.filePath);
       return true;
     } catch (error) {
@@ -86,7 +87,7 @@ export function createProjectFiles(
       const content = await desktop()!.readRecovery(copy);
       if (!current()) return null;
       return restoreProject(content, null, copy, current);
-    });
+    }, copy.projectId);
   }
 
   async function pickMedia(kind: 'score' | 'audio') {
