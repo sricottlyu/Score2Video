@@ -39,7 +39,8 @@
 2. 在「管理音源库」查看数量、名称、路径和状态，搜索并试听。用「打开库目录」复制 `.sf2` 或 `.sf3`，切回窗口后自动刷新，也可批量添加。默认目录为 `%LOCALAPPDATA%\Score2Video\SoundFonts`，便携模式使用程序旁的 `SoundFonts`。支持子目录和更换位置。「临时添加」仅在本工程中引用，之后可复制入库。
 3. 隐藏谱表不影响声音。用 `M` 静音、`S` 独奏，可同时独奏多轨。双击音量滑块回到 0 dB。首次导入录音会关闭合成，保留分轨设置。要一起听，在时间轴重新开启合成。
 4. 预备拍默认一整小节，曲中默认只显示拍灯。两者可独立设置画面、声音和音量。预备可按小节或拍数设置，复合拍可按三拍一组提示。时间轴的节拍声开关保留拍灯设置。
-5. 预览自动跟随设备输出。蓝牙耳机仍有延迟时，在「声音」把曲中节拍器设为「画面与声音」，对照拍灯调节「预览同步微调」。声音晚就调大，早就调小。可输入毫秒数，或用按钮每次调 10 毫秒。换设备后点「归零」恢复自动同步。微调只保存在本机，不改录音偏移、工程或导出时间。暂停后耳机可能仍会播完已收到的一小段声音。
+5. 无需导入曲谱。在「声音 → 预览同步微调」打开「独立节拍器校准」，工程会暂停，只有拍灯和拍声循环。先用每分钟 60 拍对照橙色第一拍和重音。声音比灯晚就调大，早就调小。可输入毫秒数或每次增减 10 毫秒，再换每分钟 90 或 120 拍复核。点「完成」或按 `Esc` 退出，工程保持暂停。
+6. 微调只保存在本机。换设备可归零，负值最多抵消自动估计的延迟。蓝牙耳机可能在暂停后播完已收到的声音。校准后若只有录音和曲谱对不上，再检查波形和小节线。工程里的录音起始偏移和对轨会影响成片，预览微调不参与离线导出。
 
 参见[第三阶段设计](docs/superpowers/specs/2026-12-19-phase3.md)和[验收记录](docs/superpowers/plans/2026-12-19-phase3-acceptance.md)。
 
@@ -120,7 +121,8 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 2. The bank manager shows counts, names, locations and status. Search and preview presets. Open the library directory to copy in `.sf2` or `.sf3` files. Returning to the app refreshes the list. Bulk import is also available. The default is `%LOCALAPPDATA%\Score2Video\SoundFonts`, or `SoundFonts` beside the portable executable. Subdirectories and custom locations are supported. Temporary banks are referenced only by the current project and can be copied into the library later.
 3. Hidden staves remain audible. Use `M` to mute and `S` to solo one or more tracks. Double-click a gain slider to reset to 0 dB. The first recording import turns synthesis off and keeps the mix. Re-enable synthesis in the timeline to hear both.
 4. The count-in defaults to a full bar and the song defaults to visual beats. Set visuals, clicks and levels independently. Choose bars or beats for the count-in and optional groups of three for compound meters. The timeline click switch preserves the visual setting.
-5. Preview follows device output automatically. If Bluetooth playback still lags, open Sound, enable both visual and audible song beats and compare the light with the click. Increase the preview sync adjustment if sound is late or decrease it if sound is early. Enter milliseconds or use the 10 ms buttons. Reset to zero when switching devices. This local setting leaves recording offsets, projects and export timing unchanged. Headphones may finish playing a short buffer after you pause.
+5. With or without a score, open the standalone metronome under Sound → Preview Sync. Project playback pauses while the lights and clicks loop on their own. Start at 60 BPM and compare the orange first beat with the accent. Increase the adjustment if sound is late and decrease it if sound is early. Enter milliseconds or use the 10 ms buttons, then check again at 90 or 120 BPM. Click Done or press `Esc` to exit. The project stays paused.
+6. The adjustment is local. Reset it when switching devices. Negative values can cancel up to the estimated latency. Bluetooth headphones may play buffered sound after pausing. If only the recording and score disagree after calibration, compare the waveform with the barlines. Recording offsets and alignment affect the finished video. Preview adjustments are excluded from offline export.
 
 See the [phase 3 design](docs/superpowers/specs/2026-12-19-phase3.md#english) and [acceptance record](docs/superpowers/plans/2026-12-19-phase3-acceptance.md#english).
 

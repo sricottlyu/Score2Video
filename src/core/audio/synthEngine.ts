@@ -1,5 +1,6 @@
 import { SoundBankLoader, SpessaSynthProcessor, type BasicPreset, type MIDIController } from 'spessasynth_core';
 import type { Click, PerformanceEvent, VoiceRoute } from './performancePlan';
+import { clickSamples } from './clickSamples';
 import { soundFontBank } from './mixSettings';
 
 export interface SynthPlan {
@@ -81,16 +82,6 @@ function dispatch(part: Part, event: PerformanceEvent) {
       }
       break;
   }
-}
-
-function clickSamples(rate: number, strong: boolean) {
-  const data = new Float32Array(Math.round(rate * 0.035));
-  for (let i = 0; i < data.length; i++) {
-    const t = i / rate;
-    const angle = 2 * Math.PI * (strong ? 1650 : 1100) * t;
-    data[i] = (strong ? 0.32 : 0.2) * Math.exp(-t * 175) * (Math.sin(angle) + 0.25 * Math.sin(2.5 * angle));
-  }
-  return data;
 }
 
 // 与浏览器设备无关，每次只渲染一个实时音频块，也可供后续离线导出复用。

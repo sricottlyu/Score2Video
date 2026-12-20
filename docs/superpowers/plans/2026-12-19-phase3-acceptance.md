@@ -19,6 +19,7 @@
 - [x] 3E2 改名、重名、重复、替换、缺失、写入中、单项与目录重连，缓存命中及切谱释放。
 - [x] 3F1 三个选项卡、快捷开关、默认与手动绑定、解除与还原、隐藏仍响、静音仍显、多轨独奏、增益归零与撤销、存档往返。
 - [x] 3G1 运行单元测试、类型检查、生产构建、真实桌面启动与交互，检查长谱重算、内存及音频输出。
+- [x] 3G2 未导入曲谱时打开独立节拍器，验证调节、变速、停止、退出。播放录音和合成时切入，确认工程暂停、无混音，退出后停留在切入位置。
 
 ## 验收记录
 
@@ -32,8 +33,15 @@
 | 3E–3F | 真实 SF2 和 SF3、损坏文件、目录迁移及内容变化均有自动测试。在 1120 × 720 窗口完成临时添加、试听、跨库绑定、重连、复制、去重、解绑和恢复自动。在生产窗口导入只有轨名与无名称的两轨谱，均保持未绑定，单独选择、撤销和混音存档通过。 |
 | 3G | 23 个测试文件中的 191 项测试通过。运行 `pnpm test --no-cache`、`pnpm run typecheck`、`pnpm run test:dev`、`pnpm run test:desktop` 和 `pnpm run test:recovery`。后两项包含生产构建。512 小节、4,096 个音符生成 12,302 个事件，分三轮改速各 50 次，单次重算平均约 1.2 至 1.6 毫秒。每轮垃圾回收后脚本的 JavaScript 堆约 30.8 MiB。 |
 | 回归检查 | 更新后 23 个文件共 196 项测试通过。`W` 对轨拖动与精确输入保留秒数，`V` 调速保留拍点，验证取消和跨工具撤销重做。模拟输出时间戳、失效回退与抖动，检查暂停、跳转、播放中调整和录音重新排程。桌面窗口验证本机毫秒值重载、步进、归零和工程未修改状态。冷缓存复现首次开启合成触发开发服务重载，启动时预构建依赖后，已编辑工程保持打开，输出端有合成采样。另用 234 小节工程对轨 6 次，关闭录音后启用合成，再分三组各切换 8 轮，页面始终只加载一次。未测量耳机端声学延迟。 |
+| 独立节拍器 | 更新后 24 个文件共 200 项测试通过。用 44.1 和 48 千赫的采样率对照工程节拍声，强弱拍逐采样相同。模拟跳至第 5004 拍核对切灯边界。桌面测试中切入校准后只测到一路拍声，退出后测到静音，工程没有新增修改。 |
 
 性能数据是单机抽样，内存数字仅覆盖时间图与事件测试进程。未模拟整机断电，未覆盖全部第三方音源、声卡、驱动或第三方制谱软件的变体。安装包、文件关联及离线视频导出属于第四阶段。
+
+## 第四阶段待验收的导出同步
+
+- [ ] 视频帧和音频采样共用工程起点，包含负时间预备拍与保留的谱前录音。视频第 `k` 帧取起点加 `k / 帧率` 秒，音频第 `n` 个采样取起点加 `n / 48000` 秒，均从零编号。离线渲染不得读取播放设备、系统延迟或本机微调。
+- [ ] 在长谱开头、中间、结尾及变速前后安排同一时刻的亮灯和短促拍声。按每秒 30 帧和 60 帧分别输出，重新解码成片，按实际显示和播放时间戳比对首次亮灯帧与拍声起点。目标为每处误差不超过一帧，首尾无累积漂移。检查编码器前置填充和裁剪。
+- [ ] 同一工程分别在微调为 0、+250 和 −100 毫秒时导出，对比解码后的各标记时间应一致。单独将录音起始偏移增加 100 毫秒，验证未被裁剪的录音标记后移 4800 个采样，谱面和节拍声保持原位。
 
 ---
 
@@ -56,6 +64,7 @@ Follow the [phase 3 design](../specs/2026-12-19-phase3.md#english) from 3A throu
 - [x] 3E2 Renames, collisions, duplicates, replacements, missing and in-progress files, individual and folder relinking, cache hits and release.
 - [x] 3F1 Three tabs, shortcuts, default and manual assignments, clear and restore, hidden but audible, muted but visible, multiple solos, gain reset, undo and save round trips.
 - [x] 3G1 Run tests, type checks, production build, desktop startup and interactions. Inspect long-score recomputation, memory and audio output.
+- [x] 3G2 Use standalone calibration without a score. Check adjustments, tempo changes, stop and exit. Switch from simultaneous recording and synth playback and verify isolation, pause and position on exit.
 
 ## Acceptance record
 
@@ -69,5 +78,12 @@ Checks ran on a Windows development machine. Desktop tests used isolated profile
 | 3E–3F | Tests cover real SF2 and SF3 files, corrupt data, relocation and content changes. A 1120 × 720 desktop session exercised temporary import, preview, cross-bank binding, relinking, copying, deduplication, clearing and restoring automatic assignments. In production, a name-only track and an unnamed track both stayed unassigned. Individual assignment, undo and mix persistence passed. |
 | 3G | All 191 tests in 23 files passed. Ran `pnpm test --no-cache`, `pnpm run typecheck`, `pnpm run test:dev`, `pnpm run test:desktop` and `pnpm run test:recovery`. The last two include production builds. A 512-bar score with 4,096 notes produced 12,302 events. Three batches of 50 tempo edits averaged about 1.2–1.6 ms per recomputation. The script used about 30.8 MiB of JavaScript heap after garbage collection in each batch. |
 | Regression checks | All 196 tests in 23 files passed after the update. Dragging and precise entry in Alignment mode (`W`) preserve time. Tempo edits in Pointer mode (`V`) preserve the beat. Tested cancellation and undo and redo across tools. Simulated output timestamps, fallback and jitter to check pausing, seeking, live adjustments and recording rescheduling. Desktop checks covered reloading, stepping and resetting the local millisecond adjustment without dirtying the project. Reproduced a cold-cache development reload on first synthesis. Prebuilding the dependency preserved edits and produced synth samples. On a 234-measure project, aligned six barlines, disabled recording playback, enabled synthesis and toggled it eight times per batch for three batches. The page loaded once. Acoustic headphone latency was not measured. |
+| Standalone metronome | All 200 tests in 24 files passed after the update. Accents and weak beats matched project clicks sample for sample at 44.1 and 48 kHz. Simulated a jump to beat index 5004 to check light timing. Desktop tests observed only the calibration output during playback and silence after exit. The project remained clean. |
 
 Measurements are machine-specific. The heap figure covers only the timing and event test process. The checks did not simulate physical power loss or exhaust all third-party banks, audio devices, drivers or score editor variants. Packaging, file association and offline video export are planned for phase 4.
+
+## Pending phase 4 export synchronization checks
+
+- [ ] Use a common project origin for video frames and audio samples, including negative count-in time and retained pre-score recording. Evaluate zero-based frame `k` at the origin plus `k / fps` seconds and sample `n` at the origin plus `n / 48000` seconds. Exclude the playback device, reported latency and local adjustment from offline rendering.
+- [ ] Schedule simultaneous flashes and clicks near the beginning, middle and end of a long score and around tempo changes. Export at 30 and 60 fps, decode the files and compare the first lit frame with click onset using presentation timestamps. Target at most one frame of error at each marker with no cumulative drift. Check encoder priming and trimming.
+- [ ] Export the same project with adjustments of 0, +250 and −100 ms. Verify identical marker times after decoding. Separately increase recording offset by 100 ms and verify that an unclipped recording marker shifts by 4800 samples while the score and clicks stay fixed.

@@ -1,0 +1,64 @@
+.preview-sync {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+.preview-sync input { min-width: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.preview-sync button { padding: 5px 10px; }
+
+.open-calibration { justify-content: center; }
+
+.sync-calibration {
+  width: min(440px, 90vw);
+  max-height: 90vh;
+  padding: 22px 24px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: 0 18px 70px #0009;
+}
+.sync-calibration::backdrop { background: rgb(8 10 15 / 87%); }
+.sync-calibration header, .sync-calibration h2, .sync-calibration footer,
+.sync-lamps, .calibration-tempo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sync-calibration header, .sync-calibration footer { justify-content: space-between; }
+.sync-calibration h2 { font-size: 16px; margin: 0; }
+.sync-calibration .panel-section-header { margin-bottom: 10px; }
+.sync-calibration p { margin: 10px 0 20px; font-size: 12px; }
+.sync-calibration footer {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.sync-calibration footer button { flex-shrink: 0; }
+.sync-calibration [role="alert"] { color: #fda4af; }
+.sync-lamps {
+  margin: 22px 0 14px;
+  padding: 25px 14px;
+  border-radius: 10px;
+  background: var(--bg-root);
+  justify-content: space-evenly;
+}
+/* 拍点瞬间切换，不让过渡动画改变看到的起拍时间。 */
+.sync-lamps span {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #292f3a;
+  color: var(--text-secondary);
+  font: 600 21px system-ui;
+}
+.sync-lamps [aria-current] { background: #38bdf8; color: #071d29; box-shadow: 0 0 24px #38bdf85e; }
+.sync-lamps [aria-current]:first-child { background: var(--accent-amber); color: #251501; box-shadow: 0 0 24px #f59e0b66; }
+.calibration-tempo { justify-content: center; margin-bottom: 22px; }
+.calibration-tempo button { padding: 6px 12px; }
+.calibration-tempo [aria-pressed="true"] { color: #93c5fd; border-color: var(--accent-primary); }

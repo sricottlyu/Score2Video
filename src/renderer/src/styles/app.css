@@ -242,7 +242,6 @@ body,
   height: 9px;
   border-radius: 50%;
   background: rgba(148, 163, 184, 0.35);
-  transition: transform 0.06s ease, background-color 0.06s ease;
 }
 
 .metronome-dot.is-active {

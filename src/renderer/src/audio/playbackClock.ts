@@ -5,7 +5,6 @@ import {
   getAudioContext, scheduleAudio, stopExternalAudio, updatePlayingExternalAudioGain
 } from './externalAudioPlayer';
 import { canStream, SynthStream } from './synthStream';
-import { usePreviewSync } from './previewSync';
 import { outputPosition } from './outputPosition';
 
 function routesFor({ snapshot, scoreBundle }: ProjectStoreState) {
@@ -39,9 +38,7 @@ export class PlaybackClock {
   // 排程依据引擎即将渲染的位置。界面、暂停和试听结束依据耳机正在输出的位置。
   read() {
     if (this.origin === null) return this.position;
-    const output = this.ctx && this.followOutput
-      ? outputPosition(this.ctx, usePreviewSync.getState().trimMs)
-      : this.now();
+    const output = this.ctx && this.followOutput ? outputPosition(this.ctx) : this.now();
     this.displayed = Math.max(this.displayed, output - this.origin);
     return this.displayed;
   }

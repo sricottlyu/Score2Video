@@ -77,6 +77,8 @@ app.once('browser-window-created', (_, win) => {
           page.reload();
         });
         await wait('document.querySelector(".empty-stage-actions .btn-secondary")');
+        await require('./desktop/output.cjs')(page);
+        await require('./desktop/calibration.cjs')({ run, click, wait }, false);
       }
       await click('.empty-stage-actions .btn-secondary');
       await wait('document.querySelector(".alphatab-host svg") && document.title.startsWith("*")');
@@ -126,7 +128,6 @@ app.once('browser-window-created', (_, win) => {
       await wait('document.querySelector(".mix-mute")?.ariaPressed === "true"');
       console.log('内嵌原谱、首次与原地保存、另存为、重开、星号、混音撤销均通过');
 
-      await require('./desktop/output.cjs')(page);
       await click('.timeline-play-btn');
       await wait('document.querySelector(".timeline-timecode strong").innerText.startsWith("-") && window.audible()');
       await wait('document.querySelector(".timeline-timecode strong").innerText.startsWith("00:00.") && window.audible()');
@@ -155,8 +156,7 @@ app.once('browser-window-created', (_, win) => {
       await wait('document.querySelector(".audio-card-head") && document.querySelector(".alphatab-host svg")');
       await click('.timeline-play-btn');
       await wait('window.activeOutputs() === 2');
-      await click('.timeline-play-btn');
-      await wait('!window.audible()');
+      await require('./desktop/calibration.cjs')({ run, click, wait }, true);
       console.log('录音首次导入、快捷开关、保存重开、录音与合成双路输出和曲中节拍设置通过');
       await require('./desktop/unassigned.cjs')({
         profile, run, click, wait, key, selectFile: file => { selected = file; }

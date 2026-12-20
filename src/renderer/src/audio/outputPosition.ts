@@ -1,5 +1,8 @@
+import { usePreviewSync } from './previewSync';
+
 // 输出时间戳描述设备正在播放的采样。将它从采集时刻外推到本帧，不能再减一次设备延迟。
-export function outputPosition(ctx: AudioContext, trimMs: number): number {
+export function outputPosition(ctx: AudioContext): number {
+  const { trimMs } = usePreviewSync.getState();
   const render = ctx.currentTime;
   const stamp = ctx.getOutputTimestamp?.();
   const elapsed = stamp?.performanceTime ? (performance.now() - stamp.performanceTime) / 1000 : Infinity;
