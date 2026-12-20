@@ -13,7 +13,7 @@
 - **摇滚与通用曲谱支持**：支持导入 `Guitar Pro`（`.gp3`、`.gp4`、`.gp5`、`.gpx`、`.gp`）及 `MusicXML`（`.musicxml`、`.xml`、`.mxl`），自动按实际演奏顺序展开反复记号与跳房子并保留原谱小节号。
 - **三段式无顿挫滚谱**：起步游标右移、巡航阶段游标锁死在可调位置（默认 `25%`，支持 `10% ~ 50%`）而谱面平滑左移、收尾谱面靠右停住并由游标走完末尾。
 - **速度曲线与毫秒级实录对轨**：支持非均匀拍点与渐快/渐慢三次贝塞尔曲线编辑、局部助跑试听、`[V]` 指针预览与 `[W]` 小节线对轨工具分离、音频波形显示以及负时间音频开关与首尾裁剪线。
-- **双模式高清离线输出**：支持全屏视频（`.mp4` / `.mkv` / `.mov`）及原生带透明通道的叠加横条视频（`.mov` / `.webm`），默认 `60fps` 离线逐帧渲染。
+- **离线视频输出（第四阶段计划）** 将支持全屏视频（`.mp4` / `.mkv` / `.mov`）及原生带透明通道的叠加横条视频（`.mov` / `.webm`），默认 `60fps` 离线逐帧渲染。
 
 ## 导入与速度编辑
 
@@ -26,13 +26,27 @@
 7. 要把变速段改成匀速，选中想保留的那一侧，点击 **匀速**。例如从 120 渐快到 160 的一段，选终点左侧就全段保持 160，选起点右侧就全段保持 120。按一次 `Ctrl+Z` 可以恢复原速度和曲线。
 8. 左右浏览时间轴后，点击底部滚动条旁的 **回到游标** 可以找回播放位置，缩放保持不变。游标离开视野时按钮会亮起。在谱面上点击定位也会自动将离屏游标带回视野。
 
-可以打开第 1、2 版 `.s2v` 工程。已有的变速段会标注“旧版按拍”，保持原来的时刻。重新选择曲线会把这一段改为按秒计算，可能影响后续对轨位置。保存时使用第 3 版格式。若还要用旧软件打开原工程，请另存一份。
+## 工程保存与恢复
+
+- 导入曲谱或示例即创建工程。用 `Ctrl+N` 新建、`Ctrl+O` 打开、`Ctrl+S` 保存、`Ctrl+Shift+S` 另存为。也可直接拖入 `.s2v`。标题中的星号表示有未保存的修改。
+- 第 4 版 `.s2v` 内嵌原谱，保存画面、轨道、速度、录音对齐和混音。录音和自定义音源只存路径与内容指纹。换电脑时请一并带上这些文件，缺失时可单独定位或选目录搜索。
+- 打开第 1 至 3 版会沿用原有计时和声音设置。旧版按拍计时的曲线重新选型后改按秒计算，可能改变后续对轨。首次覆盖旧工程时另留一份带旧版本号的文件。以后每次覆盖会把上次存档留在同目录的 `.s2v.bak` 中，需要时可复制并改名为新的 `.s2v`。
+- 在「工程」设置自动恢复间隔。默认每分钟为有变化的工程写一份恢复副本，每个工程最多五份，未命名工程也适用。异常退出后可选择版本、打开原件或稍后处理。恢复副本不会覆盖正式文件，恢复后首次保存会询问路径。
+
+## 声音与音源库
+
+1. 在「声音」选择默认音源。只有原谱明确给出有效音色时才自动绑定。仅有乐器名、信息缺失或无法识别时，该轨暂不发声，点击「未绑定 · 选音色」手动指定。可跨库选音色、解除绑定或恢复自动。自动模式跟随谱内换音色，手动模式固定整轨。
+2. 在「管理音源库」查看数量、名称、路径和状态，搜索并试听。用「打开库目录」复制 `.sf2` 或 `.sf3`，切回窗口后自动刷新，也可批量添加。默认目录为 `%LOCALAPPDATA%\Score2Video\SoundFonts`，便携模式使用程序旁的 `SoundFonts`。支持子目录和更换位置。「临时添加」仅在本工程中引用，之后可复制入库。
+3. 隐藏谱表不影响声音。用 `M` 静音、`S` 独奏，可同时独奏多轨。双击音量滑块回到 0 dB。首次导入录音会关闭合成，保留分轨设置。要一起听，在时间轴重新开启合成。
+4. 预备拍默认一整小节，曲中默认只显示拍灯。两者可独立设置画面、声音和音量。预备可按小节或拍数设置，复合拍可按三拍一组提示。时间轴的节拍声开关保留拍灯设置。
+
+参见[第三阶段设计](docs/superpowers/specs/2026-12-19-phase3.md)和[验收记录](docs/superpowers/plans/2026-12-19-phase3-acceptance.md)。
 
 ## 代码结构
 
 - `src/core/tempo` 负责拍点、秒数和小节的换算。界面读取时间图，拖动时从按下那一刻的基线生成编辑草稿。
-- `src/renderer/src/store` 将工程读写、编辑历史、速度操作、音频操作和播放时钟分开。历史记录引用音频资源，工程文件仅保存路径和编辑参数。
-- `src/renderer/src/components` 将谱面排版、时间轴绘制和手势处理分开。播放时按音频设备时钟刷新画面，无伴奏时使用系统单调时钟。
+- `src/renderer/src/store` 将工程读写、编辑历史、速度操作、音频操作和播放时钟分开。历史记录共享音频资源。`src/main` 负责工程写入、恢复和音源目录。
+- `src/renderer/src/components` 将谱面排版、时间轴绘制和手势处理分开。播放时按音频设备时钟刷新画面。`src/core/audio` 生成演奏事件和音频块，后台线程负责实时合成。
 
 ## 开发与验证指令
 
@@ -49,6 +63,12 @@ pnpm test
 # 启动桌面窗口，验证导入入口、示例谱面、滑块拖动和撤销重做后退出
 pnpm run test:dev
 
+# 构建并验证生产窗口、保存重开、混音和音频输出
+pnpm run test:desktop
+
+# 额外等待两次 30 秒自动恢复，模拟重启并检查原件保护
+pnpm run test:recovery
+
 # 类型检查与生产构建
 pnpm run typecheck
 pnpm run build
@@ -57,6 +77,7 @@ pnpm run build
 ## 开源致谢
 
 - 乐谱解析与排版核心基于 [alphaTab](https://alphatab.net/)（`MPL-2.0` 开源许可），完整保留其原生渲染署名规范。
+- 合成使用 `spessasynth_core`（Apache-2.0）。内置 [MuseScore General 0.2](https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/) 随附[原始许可与采样致谢](src/renderer/public/builtin/MuseScore_General_LICENSE.txt)。
 
 ---
 ---
@@ -72,7 +93,7 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 - **Rock & Universal Score Support**: Imports `Guitar Pro` (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`) and `MusicXML` (`.musicxml`, `.xml`, `.mxl`), automatically unrolling repeats and alternate endings while preserving original bar numbers.
 - **Three-Stage Smooth Scrolling**: Stationary launch while the playhead moves to a configurable anchor ratio (default `25%`, adjustable `10%–50%`), locked-playhead cruising as the score scrolls smoothly left, and right-edge landing without jarring page flips.
 - **Tempo Curves & Millisecond Live-Audio Sync**: Supports piecewise tempo keyframes, monotonic Cubic Bézier tempo ramps with lead-in audition, separated `[V]` pointer and `[W]` barline alignment tools, waveform visualization, and pre-0s audio toggle with start/end trim lines.
-- **Dual-Mode Offline Video Export**: Deterministic `60fps` rendering for Full-Screen videos (`.mp4` / `.mkv` / `.mov`) and true alpha-channel Transparent Overlay Strips (`.mov` / `.webm`).
+- **Offline video export (planned for phase 4)** will provide deterministic `60fps` rendering for Full-Screen videos (`.mp4` / `.mkv` / `.mov`) and true alpha-channel Transparent Overlay Strips (`.mov` / `.webm`).
 
 ## Importing a Score and Editing Tempo
 
@@ -85,13 +106,27 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 7. To flatten a ramp, select the side whose tempo you want to keep and click **Constant**. For a ramp from 120 to 160, select the left side of the end keyframe for a steady 160 or the right side of the start keyframe for a steady 120. Press `Ctrl+Z` once to restore the original tempo and curve.
 8. After panning, click **Return to Playhead** beside the timeline scrollbar to find the playhead at the current zoom. The button lights up when the playhead is off screen. Clicking the score to seek also brings an off-screen playhead back into view.
 
-The editor opens version 1 and 2 `.s2v` projects. Existing ramps keep their original timing and carry a legacy beat-based label. Choosing a curve converts that segment to elapsed time, which may shift later alignment points. New saves use version 3. Save a separate copy if you still need the original in an older editor.
+## Projects and recovery
+
+- Importing a score or example creates a project. Use `Ctrl+N` for New, `Ctrl+O` for Open, `Ctrl+S` for Save and `Ctrl+Shift+S` for Save As. You can also drop a `.s2v` file. An asterisk in the title indicates unsaved edits.
+- Version 4 embeds the score and saves appearance, tracks, tempo, alignment and mix. Recordings and custom banks are referenced by path and content fingerprint. Take these files with you when moving computers. Relink a file or search a folder if an asset is missing.
+- Versions 1–3 keep their timing and audio behavior. Changing a legacy beat-based curve to another shape switches it to elapsed time and may shift later alignment. The first overwrite of an older project keeps a versioned copy. Subsequent saves keep the previous revision in a sibling `.s2v.bak` file. Copy it to a new `.s2v` filename to open it.
+- Set the recovery interval in Project. By default, changes are backed up once a minute, with up to five copies per project, including unnamed projects. After an interruption, pick a revision, open the original or defer. Recovery keeps the original intact and asks for a destination on the next save.
+
+## Sound and banks
+
+1. Choose a default bank in Sound. Only explicit, valid programs are assigned automatically. A name alone, missing information or invalid data leaves the track silent. Use the unassigned voice picker to select a preset manually. Assign across banks, clear an assignment or restore automatic mode. Automatic voices follow program changes and manual voices stay fixed.
+2. The bank manager shows counts, names, locations and status. Search and preview presets. Open the library directory to copy in `.sf2` or `.sf3` files. Returning to the app refreshes the list. Bulk import is also available. The default is `%LOCALAPPDATA%\Score2Video\SoundFonts`, or `SoundFonts` beside the portable executable. Subdirectories and custom locations are supported. Temporary banks are referenced only by the current project and can be copied into the library later.
+3. Hidden staves remain audible. Use `M` to mute and `S` to solo one or more tracks. Double-click a gain slider to reset to 0 dB. The first recording import turns synthesis off and keeps the mix. Re-enable synthesis in the timeline to hear both.
+4. The count-in defaults to a full bar and the song defaults to visual beats. Set visuals, clicks and levels independently. Choose bars or beats for the count-in and optional groups of three for compound meters. The timeline click switch preserves the visual setting.
+
+See the [phase 3 design](docs/superpowers/specs/2026-12-19-phase3.md#english) and [acceptance record](docs/superpowers/plans/2026-12-19-phase3-acceptance.md#english).
 
 ## Code Structure
 
 - `src/core/tempo` converts between beats, seconds, and measures. Views read a tempo map. Each drag preview starts from the map at pointer down.
-- `src/renderer/src/store` separates project I/O, history, tempo edits, audio edits, and playback. History references audio assets. Project files store paths and edit settings.
-- `src/renderer/src/components` separates score layout, timeline drawing, and gestures. Preview frames follow the audio clock or a monotonic system clock when there is no backing track.
+- `src/renderer/src/store` separates project I/O, history, tempo edits, audio edits, and playback. History shares audio assets. `src/main` manages writes, recovery and bank indexing.
+- `src/renderer/src/components` separates score layout, timeline drawing, and gestures. Preview frames follow the audio clock. `src/core/audio` generates events and audio blocks, with real-time synthesis running in a worker.
 
 ## Development Commands
 
@@ -108,6 +143,12 @@ pnpm test
 # Launch the desktop window, verify import, demo rendering, slider dragging, undo and redo, then exit
 pnpm run test:dev
 
+# Build and verify production UI, save and reopen, mixing and audio output
+pnpm run test:desktop
+
+# Wait through two 30-second recovery cycles and check originals after reload
+pnpm run test:recovery
+
 # Type-check and build production bundles
 pnpm run typecheck
 pnpm run build
@@ -116,3 +157,4 @@ pnpm run build
 ## Open-Source Attributions
 
 - Score parsing and notation engraving powered by [alphaTab](https://alphatab.net/) (`MPL-2.0`), preserving its native attribution notice untouched.
+- Synthesis uses `spessasynth_core` (Apache-2.0). The bundled [MuseScore General 0.2](https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/) includes the [original license and sample credits](src/renderer/public/builtin/MuseScore_General_LICENSE.txt).

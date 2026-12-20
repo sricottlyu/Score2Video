@@ -2,14 +2,13 @@
 // 让应用自己创建窗口、加载开发服务和预加载脚本，不接管导航或文件对话框。
 const { app, dialog } = require('electron');
 const assert = require('node:assert/strict');
-const { mkdirSync } = require('node:fs');
+const { mkdtempSync } = require('node:fs');
 const path = require('node:path');
 
-const profile = path.join(__dirname, '..', 'out', 'dev-start-profile');
-mkdirSync(profile, { recursive: true });
+const profile = mkdtempSync(path.join(__dirname, '..', 'out', 'dev-start-'));
 app.setPath('userData', profile);
 process.env.PORTABLE_EXECUTABLE_DIR = profile;
-// 此进程只加载内置示例。模拟用户放弃关闭，实际触发工程保护。
+// 此进程只加载内置示例。模拟用户放弃修改后关闭，实际触发工程保护。
 dialog.showMessageBox = async () => ({ response: 1 });
 
 // app.exit 也会触发窗口关闭事件，只报告第一个结果。
@@ -64,6 +63,11 @@ async function checkSlider(page) {
 setTimeout(() => finish('30 秒内未能打开工作站并加载示例'), 30_000);
 app.once('browser-window-created', (_, window) => {
   const page = window.webContents;
+  // 界面检查依赖动画帧，测试窗口被遮挡时仍需刷新。
+  page.setBackgroundThrottling(false);
+  page.on('console-message', event => {
+    if (event.level === 'error') console.error(event.message);
+  });
   page.on('did-fail-load', (_, code, reason, url, mainFrame) => {
     if (mainFrame) finish(`${url} ${reason} (${code})`);
   });
@@ -78,9 +82,13 @@ app.once('browser-window-created', (_, window) => {
       }
       await page.executeJavaScript(`(async () => {
         async function visible(selector) {
+          const deadline = performance.now() + 10000;
           while (true) {
             const el = document.querySelector(selector);
             if (el?.checkVisibility({ visibilityProperty: true }) && !el.disabled) return el;
+            if (performance.now() > deadline) {
+              throw new Error('等待控件超时 ' + selector + ' ' + document.body.innerText.slice(-400));
+            }
             await new Promise(requestAnimationFrame);
           }
         }
