@@ -5,6 +5,7 @@ import { computeRenderTimeBounds } from '@core/tempo/renderBounds';
 import { TempoMap } from '@core/tempo/tempoMap';
 import { timeToTimelineX } from '@core/timeline/magneticSnap';
 import { selectTempoSide, type TempoSelection } from './tempoSelection';
+import { revealTimelineTime } from './timelineView';
 import type { ProjectAccess, ProjectStoreState } from './projectStore';
 import type { LoadedProject } from './projectFiles';
 
@@ -81,7 +82,7 @@ interface EditOptions {
   engine?: TempoMap;
   fixedFrameId?: string | null;
   audioAsset?: ProjectRevision['audioAsset'];
-  patch?: Partial<TempoSelection & Pick<ProjectStoreState, 'statusNotice' | 'isDecodingAudio'>>;
+  patch?: Partial<TempoSelection & Pick<ProjectStoreState, 'statusNotice' | 'isDecodingAudio' | 'timelineViewStartSec'>>;
 }
 
 export type ProjectEdits = ReturnType<typeof createProjectEdits>;
@@ -146,7 +147,14 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
     const applied = { snapshot, audioAsset: to.audioAsset, ...deriveTiming(snapshot, state), ...flags() };
     const previous = state.snapshot.keyframes.find(k => k.id === state.selectedKeyframeId);
     const selected = snapshot.keyframes.find(k => k.id === state.selectedKeyframeId);
-    const keep = anchor === 'beat' && selected && selected.beat === previous?.beat;
+    let timelineViewStartSec = state.timelineViewStartSec;
+    if (selected && previous) {
+      if (selected.beat !== previous.beat && snapshot.measures === state.snapshot.measures) {
+        timelineViewStartSec = revealTimelineTime(state, applied.tempoEngine.beatToTimeSec(selected.beat));
+      } else if (anchor === 'beat' && selected.beat === previous.beat) {
+        timelineViewStartSec = keepFrameInPlace(state, applied.tempoEngine, selected.id, state);
+      }
+    }
     set({
       ...applied,
       isDecodingAudio: false,
@@ -155,9 +163,7 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
       auditionEndSec: null,
       currentTimeSec: playheadAfterEdit(state, applied, anchor, state),
       ...selectTempoSide(state, selected?.id ?? null, state.selectedSide),
-      timelineViewStartSec: keep
-        ? keepFrameInPlace(state, applied.tempoEngine, selected.id, state)
-        : state.timelineViewStartSec
+      timelineViewStartSec
     });
   }
 

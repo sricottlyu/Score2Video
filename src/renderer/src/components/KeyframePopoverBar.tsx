@@ -1,9 +1,10 @@
 import { SpeedInput } from './SpeedInput';
 import { segmentBpmLabels } from './tempoLane';
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
-import { Headphones, RotateCcw, Trash2, X } from 'lucide-react';
+import { Headphones, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
 import type { BezierControlPoints, BezierPresetName } from '@core/tempo/cubicBezier';
 import { planRampEdit } from '@core/tempo/rampEdit';
+import { pulseOffset } from '@core/tempo/measureTiming';
 import { curvePoints, isUniform, type CurveLock, type SpeedEdit, type SpeedSide } from '@core/tempo/tempoSegment';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { alignmentAt, speedEditFor } from '@renderer/store/tempoSelection';
@@ -12,11 +13,11 @@ const PRESETS = {
   linear: '线性', easeBoth: '两端缓', easeMiddle: '中间缓', easeIn: '缓入', easeOut: '缓出', customBezier: '自定义曲线'
 };
 const SHAPES = Object.keys(PRESETS) as (keyof typeof PRESETS)[];
-const LOCKS = { both: '固定两端速度', left: '固定左侧速度', right: '固定右侧速度' };
+const LOCKS = { both: '固定两端速度', left: '固定起点速度', right: '固定终点速度' };
 const HINTS = {
   both: '两端速度不变，拖动一个手柄时另一个自动补偿。',
-  left: '固定本段左端（起点）的速度，两个手柄独立调整，自动计算右端速度。',
-  right: '固定本段右端（终点）的速度，两个手柄独立调整，自动计算左端速度。'
+  left: '固定本段起点速度，两个手柄独立调整，自动计算终点速度。',
+  right: '固定本段终点速度，两个手柄独立调整，自动计算起点速度。'
 };
 const EDITS = { point: '点操作', span: '段操作', keep: '不变' };
 
@@ -66,7 +67,7 @@ export function AlignmentBar({ beat }: { beat?: number }) {
   );
 }
 
-export function KeyframePopoverBar() {
+export function KeyframePopoverBar({ editPosition }: { editPosition: (id: string) => void }) {
   const keyframes = useProjectStore(s => s.snapshot.keyframes);
   const engine = useProjectStore(s => s.tempoEngine);
   const id = useProjectStore(s => s.selectedKeyframeId);
@@ -101,8 +102,9 @@ export function KeyframePopoverBar() {
   const canConvert = legacy && available('customBezier');
   const ownerMeasure = selectedKf.beat < engine.getTotalBeats() - 1e-8
     ? engine.measureAt(engine.measureIndexAt(selectedKf.beat)) : undefined;
-  const timeLabel = ownerMeasure ? 'M' + ownerMeasure.originalBarNumber +
-    (selectedKf.beat === ownerMeasure.startBeat ? ' 开头' : ' +' + Number((selectedKf.beat - ownerMeasure.startBeat).toFixed(2)) + '拍') : '曲尾';
+  const offset = ownerMeasure ? pulseOffset(ownerMeasure, selectedKf.beat) : 0;
+  const offsetLabel = offset <= 0 ? '开头' : offset < 0.005 ? '不足0.01拍' : '+' + Number(offset.toFixed(2)) + '拍';
+  const timeLabel = ownerMeasure ? 'M' + ownerMeasure.originalBarNumber + ' ' + offsetLabel : '曲尾';
 
   function sideButton(which: SpeedSide, bpm?: number) {
     if (bpm === undefined) return null;
@@ -116,7 +118,10 @@ export function KeyframePopoverBar() {
   return (
     <div className={uniform ? "keyframe-popover-bar" : "keyframe-popover-bar ramp-bar"}>
       <div className="kf-section">
-        <span className="kf-badge">{timeLabel}</span>
+        {index > 0 && index < keyframes.length - 1 ? (
+          <button type="button" className="kf-badge kf-position-button" title="按小节和拍偏移移动关键帧"
+            onClick={() => editPosition(selectedKf.id)}>{timeLabel}<Pencil size={11} /></button>
+        ) : <span className="kf-badge" title="曲首和曲尾的位置固定">{timeLabel}</span>}
         <div className="kf-mode-pills">
           {sideButton('left', selectedKf.leftBpm)}
           {sideButton('right', selectedKf.rightBpm)}

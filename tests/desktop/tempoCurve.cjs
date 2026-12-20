@@ -80,6 +80,8 @@ module.exports = async function checkTempoCurve(page) {
     await paint();
 
     const lock = find('.kf-curve-lock');
+    check([...lock.options].map(o => o.text).join('/') === '固定两端速度/固定起点速度/固定终点速度',
+      '变速段应按起点、终点命名');
     const select = async mode => {
       const old = get().snapshot.keyframes;
       lock.value = mode;
@@ -98,7 +100,7 @@ module.exports = async function checkTempoCurve(page) {
     await paint();
     checkTime();
     const left = get().snapshot.keyframes;
-    check(left[0].rightBpm === a.rightBpm && left[1].leftBpm > a.rightBpm + 65, '固定左侧速度时缓入未补偿右端');
+    check(left[0].rightBpm === a.rightBpm && left[1].leftBpm > a.rightBpm + 65, '固定起点速度时缓入未补偿终点');
     get().setSelectedKeyframeId(b.id, 'left');
     await paint();
     const bar = find('.ramp-bar');
@@ -109,7 +111,7 @@ module.exports = async function checkTempoCurve(page) {
     shape('缓出').click();
     await paint();
     checkTime();
-    check(get().snapshot.keyframes[1].leftBpm === fixedEnd && get().snapshot.initialBpm < a.rightBpm, '固定右侧速度未补偿左端');
+    check(get().snapshot.keyframes[1].leftBpm === fixedEnd && get().snapshot.initialBpm < a.rightBpm, '固定终点速度未补偿起点');
     const fixedShape = get().snapshot;
     pointer(p1, 'pointerdown', 10, 60);
     pointer(svg, 'pointermove', 18, 55);

@@ -62,6 +62,26 @@ describe('时间轴跟随编辑目标', () => {
     expect(get().currentTimeSec).toBeCloseTo(15, 8);
   });
 
+  it('移动位置时保留游标谱面拍点，远距离修改、撤销、重做时关键帧始终可见', () => {
+    const id = get().selectedKeyframeId!;
+    get().editSpeed(id, 'right', 'span', 80);
+    get().seekToTimeSec(340.25);
+    const visible = () => {
+      const frame = get().snapshot.keyframes.find(k => k.id === id)!;
+      const x = xAt(get().tempoEngine.beatToTimeSec(frame.beat));
+      expect(x).toBeGreaterThan(0);
+      expect(x).toBeLessThan(get().timelineWidthPx);
+      expect(cursorBeat()).toBeCloseTo(680.5, 8);
+    };
+    get().moveKeyframe(id, 400.69);
+    expect(get().snapshot.keyframes[1].beat).toBeCloseTo(400.69, 8);
+    visible();
+    get().undo();
+    visible();
+    get().redo();
+    visible();
+  });
+
   it('取消拖动还原拍点和秒数，改速前后曲尾仍在曲尾', () => {
     const id = get().selectedKeyframeId!;
     get().seekToTimeSec(get().scoreEndTimeSec);

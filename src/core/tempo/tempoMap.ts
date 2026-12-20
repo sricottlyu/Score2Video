@@ -24,6 +24,10 @@ export interface AuditionWindow {
   endBeat: number;
 }
 
+type KeyframeMove =
+  | { ok: false; reason: 'boundary' | 'outside' | 'unchanged' }
+  | { ok: true; index: number; beat: number; timeSec: number; shiftSec: number };
+
 const EPS = 1e-8;
 
 // 统一为有明确首尾的长卷。缺省左速表示之前一直匀速，首尾没有朝外的一侧。
@@ -111,6 +115,22 @@ export class TempoMap {
   public hasKeyframeAt(beat: number) {
     const i = floorIndex(this.keyframes, beat + EPS, k => k.beat);
     return !!this.keyframes[i] && Math.abs(this.keyframes[i].beat - beat) < EPS;
+  }
+
+  // 移动的是变速点本身。两段的端速和形状不变，段长与拍数成正比。
+  // 变速点向后移动 Δ 拍，前段增加 Δ 拍、后段减少 Δ 拍，两者的时长变化之和就是后续偏移。
+  public planKeyframeMove(id: string, beat: number): KeyframeMove {
+    const index = this.keyframes.findIndex(k => k.id === id);
+    const before = this.segments[index - 1], after = this.segments[index];
+    if (!before || !after) return { ok: false, reason: 'boundary' };
+    const left = before.seconds / before.beats;
+    const right = after.seconds / after.beats;
+    if (!Number.isFinite(beat) || beat <= before.a.beat + EPS || beat >= after.b.beat - EPS) {
+      return { ok: false, reason: 'outside' };
+    }
+    const delta = beat - after.a.beat;
+    if (Math.abs(delta) < EPS) return { ok: false, reason: 'unchanged' };
+    return { ok: true, index, beat, timeSec: after.startTime + delta * left, shiftSec: delta * (left - right) };
   }
 
   public positionAtTime(time: number, countInBars = 0, customBeats?: number) {
@@ -208,6 +228,14 @@ export class TempoMap {
 }
 
 export class TempoMapEngine extends TempoMap {
+  public moveKeyframe(id: string, beat: number): boolean {
+    const move = this.planKeyframeMove(id, beat);
+    if (!move.ok) return false;
+    this.keyframes[move.index].beat = move.beat;
+    this.rebuild();
+    return true;
+  }
+
   public insertKeyframe(beat: number): string {
     const count = this.keyframes.length;
     const id = this.insertPoint(beat);

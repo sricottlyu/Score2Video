@@ -6,6 +6,7 @@ import {
   DEFAULT_PX_PER_SEC, clampTimelineZoom, timeToTimelineX, timelineMinTime, zoomTimelineAroundX
 } from '@core/timeline/magneticSnap';
 import { AlignmentBar, KeyframePopoverBar } from '@renderer/components/KeyframePopoverBar';
+import { KeyframePositionDialog } from './KeyframePositionDialog';
 import { TimelineToolbar } from '@renderer/components/TimelineToolbar';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { drawTimelineBase, drawOverlay, type CachedTimelineLayout } from './timelineCanvas';
@@ -56,10 +57,12 @@ export function TimelinePanel() {
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const layoutRef = useRef<CachedTimelineLayout | null>(null);
   const { dragRef, dragBpmRange, hoverBarline, snapGuide, audioDropPreview, contextPopover,
-    setContextPopover, applyBarlineTime, dropHandlers, canvasHandlers } = useTimelineGestures(layoutRef, canvasRef);
+    setContextPopover, applyBarlineTime, editPosition, dropHandlers, canvasHandlers } = useTimelineGestures(layoutRef, canvasRef);
   const overlay = useRef({ hoverBarline, snapGuide, audioDropPreview });
   overlay.current = { hoverBarline, snapGuide, audioDropPreview };
   const { keyframes, externalAudio, initialBpm } = snapshot;
+  const moving = contextPopover?.kind === 'keyframe' && contextPopover.id === selectedKeyframeId
+    ? keyframes.find(k => k.id === contextPopover.id) : undefined;
   const showAudioLane = Boolean(scoreBundle && externalAudio && externalAudio.enabled);
 
   const timelineBounds = useMemo(() => {
@@ -268,7 +271,9 @@ export function TimelinePanel() {
       {activeTool === 'barline'
         ? <AlignmentBar beat={contextPopover?.kind === 'barline'
           ? tempoEngine.getBarStartBeat(contextPopover.measureIndex) : hoverBarline?.beat} />
-        : <KeyframePopoverBar />}
+        : <KeyframePopoverBar editPosition={editPosition} />}
+      {moving && <KeyframePositionDialog key={moving.id} frame={moving} engine={tempoEngine}
+        close={() => setContextPopover(null)} />}
 
       {initialBpm === null && (
         <div className="timeline-warn-strip">
@@ -288,7 +293,7 @@ export function TimelinePanel() {
           {...canvasHandlers}
         />
 
-        {contextPopover && (
+        {contextPopover && contextPopover.kind !== 'keyframe' && (
           <div
             className="timeline-context-popover"
             style={{ left: `${contextPopover.x}px`, top: `${contextPopover.y}px` }}

@@ -1,20 +1,8 @@
 import type { StoreApi } from 'zustand';
-import { timelineMinTime, timeToTimelineX } from '@core/timeline/magneticSnap';
+import { centeredTimelineStart, revealTimelineTime } from './timelineView';
 import { PlaybackClock } from '@renderer/audio/playbackClock';
 import { stopVoicePreview } from '@renderer/audio/previewVoice';
 import type { ProjectAccess, ProjectStoreState } from './projectStore';
-
-function centeredTimelineStart(state: ProjectStoreState, time: number): number {
-  const min = timelineMinTime(state.renderStartSec, state.snapshot.externalAudio?.offsetSec);
-  return Math.max(min, time - state.timelineWidthPx / (2 * state.timelinePxPerSec));
-}
-
-function revealScoreSeek(state: ProjectStoreState, time: number): number {
-  const { timelineViewStartSec: start, timelinePxPerSec: scale, timelineWidthPx: width } = state;
-  const x = timeToTimelineX(time, start, scale);
-  // 只在游标贴边或离屏时移动，连续点击相邻音符不打断浏览。
-  return x >= 24 && x <= width - 24 ? start : centeredTimelineStart(state, time);
-}
 
 type PlaybackActions = Pick<ProjectStoreState, 'togglePlay' | 'stopAndReset' | 'tickPlayback' |
   'seekToTimeSec' | 'startSegmentAudition' | 'centerTimelineOnPlayhead'>;
@@ -73,7 +61,7 @@ export function createPlayback(
       const currentTimeSec = Math.min(state.renderEndSec, Math.max(state.renderStartSec, time));
       if (state.isPlaying) clock.start(currentTimeSec, state.auditionEndSec);
       set({ currentTimeSec, ...(options?.fromScoreViewport
-        ? { timelineViewStartSec: revealScoreSeek(state, currentTimeSec) }
+        ? { timelineViewStartSec: revealTimelineTime(state, currentTimeSec) }
         : { videoPreviewSnapToken: state.videoPreviewSnapToken + 1 }) });
     },
 

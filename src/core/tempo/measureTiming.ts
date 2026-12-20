@@ -16,6 +16,16 @@ export function pulseLength(denominator: number) {
   return 4 / denominator;
 }
 
+// 属性栏中的“+ 0 拍”就是小节线，拍的单位与谱面拍号一致。
+export function pulseOffset(m: MeasureTimingInfo, beat: number) {
+  return (beat - m.startBeat) / pulseLength(m.denominator);
+}
+
+export function beatAtOffset(m: MeasureTimingInfo, offset: number): number | null {
+  const beats = offset * pulseLength(m.denominator);
+  return Number.isFinite(beats) && beats >= 0 && beats <= m.durationBeats ? m.startBeat + beats : null;
+}
+
 export function measureIndexAt(measures: readonly MeasureTimingInfo[], beat: number) {
   return floorIndex(measures, beat + 1e-8, m => m.startBeat);
 }

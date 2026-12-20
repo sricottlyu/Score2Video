@@ -2,11 +2,12 @@ import { clampBpm, type TempoMapEngine } from '@core/tempo/tempoMap';
 import { curvePoints, isUniform } from '@core/tempo/tempoSegment';
 import { roundToMs } from '@core/timeline/magneticSnap';
 import { emptySelection, selectTempoSide } from './tempoSelection';
+import { revealTimelineTime } from './timelineView';
 import type { ProjectEdits, PlayheadAnchor } from './projectEdits';
 import type { ProjectAccess, ProjectStoreState } from './projectStore';
 
 type TempoActions = Pick<ProjectStoreState, 'setInitialBpm' | 'setOpeningTimeSignature' | 'insertKeyframe' |
-  'editSpeed' | 'makeSegmentUniform' | 'deleteKeyframe' | 'setCurveLock' | 'updateKeyframeTransition' |
+  'moveKeyframe' | 'editSpeed' | 'makeSegmentUniform' | 'deleteKeyframe' | 'setCurveLock' | 'updateKeyframeTransition' |
   'setMeasureTimeSignature' | 'alignBarline'>;
 
 export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits): TempoActions {
@@ -53,6 +54,12 @@ export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits):
       const existing = state.snapshot.keyframes.find(k => Math.abs(k.beat - clamped) < 1e-8);
       if (existing) return state.setSelectedKeyframeId(existing.id);
       changeTempo(true, engine => selectTempoSide(state, engine.insertKeyframe(clamped), 'right'));
+    },
+
+    moveKeyframe: (id, beat) => {
+      changeTempo(true, engine => engine.moveKeyframe(id, beat) && {
+        timelineViewStartSec: revealTimelineTime(get(), engine.beatToTimeSec(beat))
+      });
     },
 
     editSpeed: (id, side, edit, bpm, commit = true) => {

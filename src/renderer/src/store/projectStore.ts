@@ -148,6 +148,7 @@ export interface ProjectStoreState extends TempoSelection {
   commitInteractiveEdit: () => void;
   cancelInteractiveEdit: () => void;
   insertKeyframe: (beat: number) => void;
+  moveKeyframe: (id: string, beat: number) => void;
   editSpeed: (id: string, side: SpeedSide, edit: SpeedEdit, bpm: number, commit?: boolean) => void;
   makeSegmentUniform: (id: string, side: SpeedSide) => void;
   setCurveLock: (id: string, lock: CurveLock) => void;

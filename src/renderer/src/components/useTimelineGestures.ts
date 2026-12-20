@@ -20,6 +20,7 @@ type ActiveDragState =
   | { kind: 'audioTrimEnd' };
 
 type ContextPopoverState =
+  | { kind: 'keyframe'; id: string }
   | {
       kind: 'barline';
       x: number;
@@ -342,6 +343,15 @@ export function useTimelineGestures(
     insertKeyframe(snapped.snappedBeat ?? tempoEngine.timeSecToBeat(snapped.timeSec));
   };
 
+  function editPosition(id: string, side = selectedSide) {
+    const index = keyframes.findIndex(k => k.id === id);
+    if (index <= 0 || index === keyframes.length - 1 || dragRef.current) return;
+    const state = useProjectStore.getState();
+    if (state.isPlaying) state.togglePlay();
+    setSelectedKeyframeId(id, side);
+    setContextPopover({ kind: 'keyframe', id });
+  }
+
   const handleCanvasContextMenu = (e: ReactMouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     if (!scoreBundle || !layoutRef.current) return;
@@ -364,6 +374,21 @@ export function useTimelineGestures(
         originalBarNumber: nearestBar.originalBarNumber,
         valueStr: nearestBar.timeSec.toFixed(3)
       });
+      return;
+    }
+
+    if (activeTool === 'pointer' && canEditTempo && y < layout.audioTop) {
+      if (y > RULER_HEIGHT) {
+        const hit = hitTempo(layout.lane, x, y);
+        if (hit?.kind === 'marker') {
+          const { id, side } = hit.marker;
+          editPosition(id, hit.overlap && id === selectedKeyframeId ? selectedSide : side);
+        }
+      } else if (y <= 15) {
+        const bar = nearestBarline(layout, x);
+        const at = bar?.hasKeyframe && keyframes.find(k => Math.abs(k.beat - bar.beat) < 1e-8);
+        if (at) editPosition(at.id, at.id === selectedKeyframeId ? selectedSide : 'right');
+      }
       return;
     }
 
@@ -416,7 +441,7 @@ export function useTimelineGestures(
 
   return {
     dragRef, dragBpmRange, hoverBarline, snapGuide, audioDropPreview,
-    contextPopover, setContextPopover, applyBarlineTime,
+    contextPopover, setContextPopover, applyBarlineTime, editPosition,
     dropHandlers: { onDragOver: handleTimelineDragOver, onDragLeave: handleTimelineDragLeave, onDrop: handleTimelineDrop },
     canvasHandlers: {
       onPointerDown: handleCanvasPointerDown, onPointerMove: handleCanvasPointerMove,

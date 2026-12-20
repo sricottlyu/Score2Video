@@ -14,20 +14,13 @@ import {
 } from 'lucide-react';
 import { countInQuarters } from '@core/audio/mixSettings';
 import { MAX_PX_PER_SEC, MIN_PX_PER_SEC } from '@core/timeline/magneticSnap';
+import { formatTimeMs } from '@core/timeline/timecode';
 import { useProjectStore } from '@renderer/store/projectStore';
 
 interface TimelineToolbarProps {
   onZoomStep: (factor: number) => void;
   onZoomSet: (nextPxPerSec: number) => void;
   onFitTimeline: () => void;
-}
-
-function formatTimeMs(sec: number): string {
-  const sign = sec < -1e-6 ? '-' : '';
-  const abs = Math.abs(sec);
-  const mins = Math.floor(abs / 60);
-  const rem = abs - mins * 60;
-  return `${sign}${String(mins).padStart(2, '0')}:${rem.toFixed(3).padStart(6, '0')}`;
 }
 
 /**

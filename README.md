@@ -19,12 +19,14 @@
 
 1. 在空白谱面中央点击 **导入曲谱或工程文件**。选择 Guitar Pro 或 MusicXML 曲谱开始新工程，选择 `.s2v` 继续原工程。也可以用下方的内置示例练习。
 2. 按 `V` 进入指针模式。选中关键帧的左侧或右侧三角形，上下拖动或输入速度。**点操作**只改选中的一侧，**段操作**同时改变相邻匀速段的两端。点击曲线可选中该段起点的右侧。匀速段默认使用段操作，变速段默认使用点操作。
+   - 要移动变速点，点编辑栏左上角的位置标签，或右键关键帧。输入**展开小节**和小节内的拍偏移。反复段会注明原谱编号。偏移从 0 开始，6/8 拍的一拍按八分音符计算。点「本小节开头」或「下一小节线」可以精确对齐。
+   - 绝对时间仅供预览。移动保留所有速度和曲线形状，可能改变后续对轨。检查本帧和后续关键帧分别提前或推迟多少，再点「应用」。首尾帧固定，不能重合或跨过邻帧。关键帧不支持横向拖动。
 3. 例如，要从 120 渐快到 160，随后立刻回到 120，在原本 120 的段落中间加一帧，用点操作把左侧改成 160。要让后段保持 160，再选右侧，用段操作改成 160。
 4. 按 `W` 进入对轨模式。单击小节线插入或选中关键帧，左右拖动对齐波形，右键可输入精确到毫秒的秒数。左右两侧分别按曲线选择默认操作，下一帧的时刻保持不变。若希望后段保持原速并随之平移，请在右侧选**不变**。第一小节线固定在零秒，要移动录音请拖动音频块。
 5. 拖动时按 `Esc` 取消。用 `Ctrl+Z` 撤销，`Ctrl+Y` 重做。暂停时，`V` 指针模式下调速或改曲线会保留拍点。`W` 对轨模式下保留绝对时间，可以先在波形上找到鼓点，再把小节线拖到游标。撤销和重做沿用原操作的规则。上下拖动调速时，关键帧的横向位置保持不动。手动选项在同一目标上保留。指针模式换帧或换侧、对轨模式换小节线后恢复自动选择。
 6. 定好变速段的起止时间后，在 BPM 输入框旁选择固定模式，再用小图或时间轴调整同一条曲线。**锁时长**表示拖手柄、切换或恢复预设时，起止时刻和相邻区间保持不变。点「试听」检查段内节奏。
    - **固定两端速度**为默认模式。拖动一个手柄，另一个自动补偿。只显示等时预设，线性段可选「线性」「两端缓」「中间缓」。
-   - **固定左侧速度**保留本段起速，自动调整末速。**固定右侧速度**保留末速，自动调整起速。两个手柄可独立调整，还可以选「缓入」「缓出」。到达 10–500 BPM 的边界时限制拖动，超界预设置灰。
+   - **固定起点速度**保留本段起速，自动调整末速。**固定终点速度**保留末速，自动调整起速。两个手柄可独立调整，还可以选「缓入」「缓出」。到达 10–500 BPM 的边界时限制拖动，超界预设置灰。
    - 切换模式本身不改速度或曲线。每段的模式随 `.s2v` 保存，切分后两段各自继承。直接改速度、改成匀速或对轨仍能改变时长。若首段起速改变，开头预备拍也会跟着变。
 7. 要把变速段改成匀速，选中想保留的那一侧，点击 **匀速**。例如从 120 渐快到 160 的一段，选终点左侧就全段保持 160，选起点右侧就全段保持 120。按一次 `Ctrl+Z` 可以恢复原速度和曲线。
 8. 左右浏览时间轴后，点击底部滚动条旁的 **回到游标** 可以找回播放位置，缩放保持不变。游标离开视野时按钮会亮起。在谱面上点击定位也会自动将离屏游标带回视野。
@@ -104,12 +106,14 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 
 1. Click **Import Score or Project File** in the center of the empty score area. Choose a Guitar Pro or MusicXML score to start a project or a `.s2v` file to resume one. The built-in example below it is available for practice.
 2. Press `V` for the pointer. Select a keyframe’s left or right triangle, then drag vertically or type a tempo. **Point** changes the selected side. **Span** changes both ends of the adjacent constant-tempo segment. Clicking a curve selects the right side of its starting keyframe. Constant segments default to Span and ramps default to Point.
+   - To move a tempo change, click its position label in the editor or right-click the keyframe. Enter the **measure in playback order** and a beat offset from zero. Repeats show the original measure number as well. One beat in 6/8 is an eighth note. Use Start of Measure or Next Barline to place the change exactly.
+   - Absolute times are read-only. Moving a keyframe preserves all tempos and curve shapes and may shift later alignments. Check the separate timing changes for this keyframe and later ones before clicking Apply. The first and last keyframes are fixed. Interior keyframes cannot cross or overlap neighbors or be dragged horizontally.
 3. To accelerate from 120 to 160 and immediately return to 120, add a keyframe halfway through a passage at 120. Use Point to change its left side to 160. To continue at 160 instead, select its right side and use Span to set it to 160.
 4. Press `W` for alignment. Click a barline to insert or select a keyframe, drag horizontally to match the waveform, or right-click to enter seconds with millisecond precision. Each side defaults to the operation for its own curve, keeping the next keyframe’s time fixed. Choose **Keep** on the right to shift the following music without changing its tempo. The first barline stays at zero. Drag the audio clip to move the recording.
 5. Press `Esc` to cancel a drag. Undo with `Ctrl+Z` and redo with `Ctrl+Y`. When paused, tempo and curve edits in Pointer mode (`V`) keep the same beat. Alignment mode (`W`) keeps the same time. Find a drum hit on the waveform, then drag a barline to the playhead. Undo and redo follow the original edit’s rule. A tempo drag keeps the keyframe at the same horizontal position. Manual choices stay with the current target. Switching keyframes or sides in Pointer mode or switching barlines in Alignment mode restores automatic selection.
 6. Set the start and end times of the ramp, choose a lock mode beside the BPM field and shape the same curve in the editor or timeline. **Duration locked** keeps endpoint times and neighboring segments intact when dragging handles, selecting presets or resetting the curve. Use Audition to check the timing inside the ramp.
    - **Lock both tempos** is the default. The other handle compensates as you drag. Only presets with the same duration appear. Linear ramps offer Linear, Gentle Ends and Gentle Middle.
-   - **Lock left tempo** keeps the starting tempo and adjusts the ending tempo. **Lock right tempo** keeps the ending tempo and adjusts the starting tempo. Both allow independent handles and offer Ease In and Ease Out. Drags stop at the 10–500 BPM limits and unavailable presets are disabled.
+   - **Lock starting tempo** keeps the starting tempo and adjusts the ending tempo. **Lock ending tempo** keeps the ending tempo and adjusts the starting tempo. Both allow independent handles and offer Ease In and Ease Out. Drags stop at the 10–500 BPM limits and unavailable presets are disabled.
    - Changing modes leaves the curve and tempos intact. Each segment saves its mode in the `.s2v` project. Splitting a segment gives each part its own copy. Direct tempo edits, flattening and alignment can still change duration. A new opening tempo also changes the count-in.
 7. To flatten a ramp, select the side whose tempo you want to keep and click **Constant**. For a ramp from 120 to 160, select the left side of the end keyframe for a steady 160 or the right side of the start keyframe for a steady 120. Press `Ctrl+Z` once to restore the original tempo and curve.
 8. After panning, click **Return to Playhead** beside the timeline scrollbar to find the playhead at the current zoom. The button lights up when the playhead is off screen. Clicking the score to seek also brings an off-screen playhead back into view.

@@ -134,7 +134,7 @@ flowchart LR
    - 一段从 $R_i$ 连接到 $L_{i+1}$。两端相等时按匀速处理，保留该段的曲线设置。两端不同时恢复所选预设或自定义曲线，首次默认线性。小图和时间轴的横轴都表示经过的时间，纵轴都表示速度。渐慢时两图均向右下方倾斜。
    - 调整变速曲线时保持本段起止时刻和相邻段不变。两处视图共用同一组控制点。切换固定模式只修改本段设置，沿用原计时，支持撤销和重做。每段随工程保存，切分后两段独立继承。新段和未记录模式的旧段默认固定两端。手动改速、转匀速和对轨仍按各自规则重算时长。
    - **固定两端速度**时，保持单位曲线下的面积，把另一手柄投影到等面积直线的可行部分。碰到单调性或手柄边界时限制主动手柄。线性段提供「线性」「两端缓」「中间缓」，非对称曲线只提供等时预设。
-   - **固定左侧速度**保留本段起速，**固定右侧速度**保留末速。两个手柄可独立调整，另提供「缓入」「缓出」。设单位曲线面积为 $w$，平均速度为 $(1-w)R_i+wL_{i+1}$。改变面积后，根据原平均速度反算未固定端的速度。仅修改本段内侧速度，首速变化同步更新预备拍。到达 10–500 BPM 的边界时限制手柄，超界预设和恢复按钮置灰。时间轴按实际速度换算手柄位置，小图按新端点缩放。
+   - **固定起点速度**保留本段起速，**固定终点速度**保留末速。两个手柄可独立调整，另提供「缓入」「缓出」。设单位曲线面积为 $w$，平均速度为 $(1-w)R_i+wL_{i+1}$。改变面积后，根据原平均速度反算未固定端的速度。仅修改本段内侧速度，首速变化同步更新预备拍。到达 10–500 BPM 的边界时限制手柄，超界预设和恢复按钮置灰。时间轴按实际速度换算手柄位置，小图按新端点缩放。
    - 设 $T$ 为段长（秒），$u$ 为段内时间进度，$E$ 为三次贝塞尔缓动函数。由速度积分得到经过的拍数，整段拍数决定时长。
      $$u = \frac{t-t_i}{T}, \qquad B(u) = R_i + (L_{i+1} - R_i) E(u)$$
      $$T = \frac{60(s_{i+1} - s_i)}{\int_0^1 B(v)\,\mathrm{d}v}, \qquad s(t) = s_i + \frac{T}{60}\int_0^u B(v)\,\mathrm{d}v$$
@@ -142,6 +142,8 @@ flowchart LR
    - 时间轴小节与展开后的谱面小节一一对应。修改拍号时重算拍点网格，保留关键帧在各自小节中的相对位置。
 3. **指针与小节线对轨**
    - 在 `V` 模式下，点击曲线选中该段起点右侧。左右同时命中时优先选右侧，再次点击已选标记可切换侧别。上下拖动或输入速度，点操作只改当前侧，段操作同步改变同一匀速段的两端。变速段仅允许点操作。
+   - 点击位置标签或右键内部关键帧，暂停播放并打开位置编辑窗。只接收展开小节编号与从零起算的拍偏移，显示原谱编号。按拍号分母计拍，弱起以实际长度为准。可选本小节开头或下一小节线。禁止水平拖帧、移动首尾、重合或越过邻帧。
+   - 确认前只读预览目标时间与后续偏移。设关键帧后移 $d$ 个四分音符，前后段每个四分音符的平均时长为 $p$、$q$，本帧时刻改变 $dp$，下一帧及之后改变 $d(p-q)$。保留编号、全部速度、曲线和固定模式，不移动外部录音。应用只产生一次可撤销编辑，关闭或原位确认不改变工程。
    - 变速段可一键改为匀速。选中 B 的左侧，以该速度覆盖 A 的右侧。选中 B 的右侧，以该速度覆盖 C 的左侧。保留该段原有的预设、控制点和计时方式。再次通过点操作拉开两端速度时恢复原曲线。转为匀速可单步撤销和重做。
    - 调速时，时间轴随当前关键帧的时刻变化等量平移，保持它原来的横坐标。上下拖动时维持按下时的速度刻度，超出显示范围才扩展。取消操作会恢复原视图。
    - 暂停时，指针模式下调速和修改曲线保留拍点，预备拍同样换算。对轨模式下保留绝对秒数，谱面根据新速度图更新到该时刻，方便先定位再拖入小节线。播放中及谱外录音区域保留秒数。撤销和重做以当前浏览位置为准，沿用原操作的定位规则。超出新范围时停在最近的边界。
@@ -336,7 +338,7 @@ flowchart LR
    - A segment connects $R_i$ to $L_{i+1}$. Equal values give constant tempo and retain the segment’s curve settings. Different values restore the selected preset or custom curve, defaulting to linear. Both the curve editor and timeline plot tempo against elapsed time. Slowing down produces a downward slope in both views.
    - Shaping a ramp preserves both endpoint times and neighboring segments. Both views share control points. Changing the lock mode affects only that segment's settings, reuses its timing and supports undo and redo. Projects store the mode for each segment. Split segments inherit independent copies. New segments and older segments without a mode default to locking both tempos. Direct tempo edits, flattening and alignment retain their own timing rules.
    - **Lock both tempos** preserves the area under the normalized curve by projecting the opposite handle onto the feasible part of the equal-area line. Limit the active handle at monotonicity or handle bounds. Linear ramps offer Linear, Gentle Ends and Gentle Middle. Asymmetric ramps offer only presets with the same duration.
-   - **Lock left tempo** keeps the starting tempo and **Lock right tempo** keeps the ending tempo. The handles move independently and Ease In and Ease Out are also offered. For normalized area $w$, the average tempo is $(1-w)R_i+wL_{i+1}$. Solve for the unlocked endpoint using the original average after changing the area. Only the tempo inside the ramp changes. Changes to the opening tempo also update the count-in. Limit drags at 10–500 BPM and disable presets and resets outside that range. The timeline uses actual tempo coordinates while the editor scales to the new endpoints.
+   - **Lock starting tempo** keeps the starting tempo and **Lock ending tempo** keeps the ending tempo. The handles move independently and Ease In and Ease Out are also offered. For normalized area $w$, the average tempo is $(1-w)R_i+wL_{i+1}$. Solve for the unlocked endpoint using the original average after changing the area. Only the tempo inside the ramp changes. Changes to the opening tempo also update the count-in. Limit drags at 10–500 BPM and disable presets and resets outside that range. The timeline uses actual tempo coordinates while the editor scales to the new endpoints.
    - Let $T$ be the duration in seconds, $u$ the elapsed fraction of that duration and $E$ a cubic Bézier easing function. Integrating tempo gives the beats played. The total beat count determines the duration.
      $$u = \frac{t-t_i}{T}, \qquad B(u) = R_i + (L_{i+1} - R_i) E(u)$$
      $$T = \frac{60(s_{i+1} - s_i)}{\int_0^1 B(v)\,\mathrm{d}v}, \qquad s(t) = s_i + \frac{T}{60}\int_0^u B(v)\,\mathrm{d}v$$
@@ -344,6 +346,8 @@ flowchart LR
    - Each timeline measure corresponds to one unrolled score measure. A time signature change updates the beat grid and preserves each keyframe’s relative position within its measure.
 3. **Pointer and barline alignment**
    - In `V`, clicking a curve selects the right side of its starting keyframe. Overlapping hits favor the right side. Clicking the selected marker again switches sides. Drag vertically or enter a tempo. Point changes only that side. Span changes both ends of the same constant-tempo segment. Editing a ramp allows Point only.
+   - Clicking the position label or right-clicking an interior keyframe pauses playback and opens the position editor. Accept only a measure number in playback order and a zero-based beat offset. Display the original measure number. Count beats using the denominator and respect actual pickup length. Offer shortcuts to the current and next barlines. Prevent horizontal dragging, moving the first or last keyframe, and crossing or overlapping neighbors.
+   - Preview the target time and downstream shift as read-only values. For a move of $d$ quarter notes with mean durations $p$ and $q$ seconds per quarter note in the preceding and following segments, the current time changes by $dp$ and later keyframes shift by $d(p-q)$. Preserve the keyframe ID, all tempos, curves, lock modes and recording position. Apply creates one undoable edit. Closing or retaining the same position leaves the project unchanged.
    - The Constant action flattens a ramp in one step. Selecting B’s left side copies its tempo to A’s right side. Selecting B’s right side copies its tempo to C’s left side. The segment retains its preset, control points and timing basis. Making the endpoints differ with Point restores the previous curve. The action supports single-step undo and redo.
    - During a tempo edit, the timeline pans by the change in the keyframe’s time to keep its horizontal position fixed. A vertical drag keeps the initial tempo scale until it exceeds that range. Cancelling restores the original view.
    - While paused, tempo and curve edits in Pointer mode preserve the beat, including during count-in. Alignment mode preserves absolute time and redraws the score at that time so users can locate a sound and drag a barline to it. Playback and audio outside the score and count-in retain elapsed time. Undo and redo apply the original edit’s rule at the current browsing position. Positions outside the new range move to the nearest boundary.
