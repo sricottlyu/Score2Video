@@ -1,0 +1,217 @@
+.bank-controls,
+.bank-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+
+.bank-controls select {
+  width: 100%;
+}
+
+.bank-controls button {
+  cursor: pointer;
+}
+
+.bank-picker > button {
+  justify-content: space-between;
+  min-width: 0;
+  padding: 5px 7px;
+}
+
+.bank-picker button span,
+.bank-item > *,
+.bank-directory,
+.bank-dialog h2,
+.bank-preset-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bank-picker svg,
+.bank-dialog svg {
+  flex-shrink: 0;
+}
+
+.bank-note {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.bank-dialog {
+  width: min(950px, 94vw);
+  height: min(690px, 92vh);
+  padding: 0;
+  color: var(--text-primary);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  box-shadow: 0 14px 54px #0008;
+}
+
+.bank-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.bank-dialog::backdrop {
+  background: #080b12ae;
+}
+
+.bank-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bank-dialog header,
+.bank-tools,
+.bank-dialog footer,
+.bank-status {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.bank-dialog h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+}
+
+.bank-dialog h2 svg {
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+.bank-dialog .btn-secondary,
+.bank-dialog .btn-primary {
+  flex-shrink: 0;
+  padding: 6px 9px;
+}
+
+.bank-tools,
+.bank-info {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bank-total {
+  margin-left: auto;
+}
+
+.bank-directory,
+.bank-search input,
+.bank-preset-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.bank-status,
+.bank-warning {
+  color: #fde68a;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.bank-status {
+  max-height: 68px;
+  overflow-y: auto;
+  background: var(--warn-bg);
+}
+
+.bank-body {
+  display: grid;
+  grid-template-columns: 32% minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.bank-sidebar,
+.bank-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+  padding: 14px 18px;
+  overflow: auto;
+}
+
+.bank-sidebar {
+  background: var(--bg-root);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.bank-list,
+.bank-presets {
+  overflow: auto;
+  min-height: 80px;
+  scrollbar-width: thin;
+}
+
+.bank-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 10px;
+  margin-bottom: 5px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bank-item strong {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.bank-item:hover,
+.bank-preset:hover {
+  background: var(--bg-elevated);
+}
+
+.bank-item[aria-pressed='true'],
+.bank-active {
+  background: #3b82f624;
+  border-color: var(--accent-primary);
+}
+
+.bank-info {
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.bank-path {
+  max-height: 48px;
+  overflow: auto;
+}
+
+.bank-search {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.bank-preset {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.bank-code {
+  width: 68px;
+  font: 12px Consolas, monospace;
+  color: #93c5fd;
+}
+
+.bank-dialog footer {
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: none;
+}

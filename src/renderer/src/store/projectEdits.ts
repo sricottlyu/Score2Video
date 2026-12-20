@@ -1,3 +1,4 @@
+import { countInQuarters } from '@core/audio/mixSettings';
 import { CommandHistory } from '@core/history/commandHistory';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import { computeRenderTimeBounds } from '@core/tempo/renderBounds';
@@ -37,14 +38,14 @@ function playheadAfterEdit(
   let next = state.isPlaying ? state.currentTimeSec : time;
   if (!state.isPlaying && editKind !== 'other' && time <= old.getScoreEndTimeSec()) {
     const inScore = time >= 0 || (snapshot.countInEnabled &&
-      time >= old.computeCountInWindow(snapshot.countInBars).preStartSec);
+      time >= old.beatToTimeSec(-countInQuarters(snapshot)));
     if (inScore) next = after.tempoEngine.beatToTimeSec(old.timeSecToBeat(time));
   }
   return Math.min(after.renderEndSec, Math.max(after.renderStartSec, next));
 }
 
 // 工程快照只有普通数据。仅在提交时检查有变化的分支，音频样本和渲染对象不参与比较。
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
   const keys = Object.keys(a);
@@ -58,6 +59,8 @@ export function deriveTiming(snapshot: EditableProjectSnapshot, previous?: Proje
   const tempoEngine = engine ?? (unchanged ? previous.tempoEngine : new TempoMap(snapshot));
   if (previous && tempoEngine === previous.tempoEngine &&
       snapshot.countInBars === previous.snapshot.countInBars &&
+      snapshot.sound.countPulses === previous.snapshot.sound.countPulses &&
+      snapshot.sound.enabled === previous.snapshot.sound.enabled &&
       snapshot.countInEnabled === previous.snapshot.countInEnabled &&
       snapshot.externalAudio === previous.snapshot.externalAudio) {
     const { scoreEndTimeSec, renderStartSec, renderEndSec, effectiveAudioWindow } = previous;
@@ -66,8 +69,8 @@ export function deriveTiming(snapshot: EditableProjectSnapshot, previous?: Proje
   const scoreEndTimeSec = tempoEngine.getScoreEndTimeSec();
   const bounds = computeRenderTimeBounds({
     countInEnabled: snapshot.countInEnabled,
-    countInDurationSec: tempoEngine.computeCountInWindow(snapshot.countInBars).countInDurationSec,
-    scoreEndTimeSec, synthEnabled: false, externalAudio: snapshot.externalAudio ?? undefined
+    countInDurationSec: -tempoEngine.beatToTimeSec(-countInQuarters(snapshot)),
+    scoreEndTimeSec, synthEnabled: snapshot.sound.enabled && snapshot.measures.length > 0, externalAudio: snapshot.externalAudio ?? undefined
   });
   return { tempoEngine, scoreEndTimeSec, ...bounds };
 }
@@ -174,6 +177,9 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
     };
   }
 
-  return { apply, baseFor, reset, restoreBase, restoreHistory, beginInteractiveEdit,
+  return { apply, baseFor, reset, restoreBase, restoreHistory,
+    committed: () => commandHistory.current.snapshot,
+    isDragging: () => drag !== null,
+    beginInteractiveEdit,
     commitInteractiveEdit: () => finish(), cancelInteractiveEdit: () => finish(true) };
 }

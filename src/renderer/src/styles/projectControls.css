@@ -1,0 +1,85 @@
+.app-header .project-title {
+  max-width: 30vw;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.project-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) 1.24fr;
+  gap: 5px;
+}
+
+.project-actions .btn-secondary {
+  justify-content: center;
+  padding: 7px 3px;
+  white-space: nowrap;
+}
+
+.project-options {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.project-options select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+div.project-options select {
+  flex: 1;
+}
+
+.recording-missing,
+.recovery-entry {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  background: var(--bg-elevated);
+}
+
+.recording-missing {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+}
+
+.project-recovery {
+  width: min(500px, 88vw);
+  max-height: 80vh;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  padding: 20px;
+}
+
+.project-recovery::backdrop {
+  background: rgb(0 0 0 / 58%);
+}
+
+.project-recovery h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.project-recovery p {
+  color: var(--text-secondary);
+}
+
+.recovery-entry {
+  margin-top: 12px;
+}
+
+.recovery-entry .is-danger {
+  margin-left: auto;
+}

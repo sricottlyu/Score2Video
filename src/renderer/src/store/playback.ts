@@ -1,6 +1,7 @@
 import type { StoreApi } from 'zustand';
 import { timelineMinTime, timeToTimelineX } from '@core/timeline/magneticSnap';
-import { startPlaybackClock, stopExternalAudio, updatePlayingExternalAudioGain } from '@renderer/audio/externalAudioPlayer';
+import { PlaybackClock } from '@renderer/audio/playbackClock';
+import { stopVoicePreview } from '@renderer/audio/previewVoice';
 import type { ProjectAccess, ProjectStoreState } from './projectStore';
 
 function centeredTimelineStart(state: ProjectStoreState, time: number): number {
@@ -22,30 +23,18 @@ export function createPlayback(
   { get, set }: ProjectAccess, subscribe: StoreApi<ProjectStoreState>['subscribe']
 ): PlaybackActions {
   // 每次播放或跳转建立一个绝对时间原点。刷新帧只采样，掉帧不会改变播放速度。
-  let readClock: (() => number) | null = null;
-
-  function startClock(time: number, end: number | null) {
-    const { snapshot, audioAsset, effectiveAudioWindow } = get();
-    const audio = snapshot.externalAudio;
-    readClock = startPlaybackClock({
-      audioBuffer: audio?.enabled ? audioAsset?.audioBuffer ?? null : null,
-      offsetSec: audio?.offsetSec ?? 0,
-      gainDb: audio?.gainDb ?? 0,
-      effectiveWindow: effectiveAudioWindow,
-      currentTimeSec: time,
-      stopAtTimeSec: end
-    });
-  }
+  const clock = new PlaybackClock(get, statusNotice => set({ statusNotice }));
 
   function play(time: number, end: number | null = null) {
-    startClock(time, end);
+    stopVoicePreview();
+    clock.start(time, end);
     set({ currentTimeSec: time, isPlaying: true, auditionEndSec: end,
       videoPreviewSnapToken: get().videoPreviewSnapToken + 1 });
   }
 
   function sample(state: ProjectStoreState, pause = false) {
     const end = Math.min(state.renderEndSec, state.auditionEndSec ?? Infinity);
-    const time = Math.max(state.renderStartSec, readClock?.() ?? state.currentTimeSec);
+    const time = Math.max(state.renderStartSec, clock.read());
     if (pause || time >= end) {
       set({ currentTimeSec: Math.min(time, end), isPlaying: false, auditionEndSec: null });
     } else {
@@ -53,28 +42,11 @@ export function createPlayback(
     }
   }
 
-  // 切谱和撤销也会停止播放。仅音源或裁剪窗口变化才需要重新排程。
+  // 切谱、撤销、结束局部试听都经过这里，即使旧音源仍在异步加载也必须失效。
   subscribe((state, prev) => {
-    if (!prev.isPlaying) return;
-    if (!state.isPlaying) {
-      stopExternalAudio();
-      readClock = null;
-      return;
-    }
-    if (state.snapshot === prev.snapshot) return;
-    const audio = state.snapshot.externalAudio;
-    const old = prev.snapshot.externalAudio;
-    const win = state.effectiveAudioWindow;
-    const oldWin = prev.effectiveAudioWindow;
-    if (state.audioAsset !== prev.audioAsset || audio?.offsetSec !== old?.offsetSec ||
-        win?.startSec !== oldWin?.startSec || win?.endSec !== oldWin?.endSec ||
-        state.currentTimeSec !== prev.currentTimeSec) {
-      const time = Math.max(state.renderStartSec, readClock?.() ?? state.currentTimeSec);
-      startClock(time, state.auditionEndSec);
-      sample(state);
-    } else if (audio && audio.gainDb !== old?.gainDb) {
-      updatePlayingExternalAudioGain(audio.gainDb);
-    }
+    if (state.scoreBundle !== prev.scoreBundle || (prev.isPlaying && !state.isPlaying)) stopVoicePreview();
+    if (state.snapshot !== prev.snapshot || state.isPlaying !== prev.isPlaying ||
+        state.audioAsset !== prev.audioAsset || state.scoreBundle !== prev.scoreBundle) clock.update(state, prev);
   });
 
   return {
@@ -99,7 +71,7 @@ export function createPlayback(
     seekToTimeSec: (time, options) => {
       const state = get();
       const currentTimeSec = Math.min(state.renderEndSec, Math.max(state.renderStartSec, time));
-      if (state.isPlaying) startClock(currentTimeSec, state.auditionEndSec);
+      if (state.isPlaying) clock.start(currentTimeSec, state.auditionEndSec);
       set({ currentTimeSec, ...(options?.fromScoreViewport
         ? { timelineViewStartSec: revealScoreSeek(state, currentTimeSec) }
         : { videoPreviewSnapToken: state.videoPreviewSnapToken + 1 }) });

@@ -1,3 +1,4 @@
+import { meterDisplay } from '@core/audio/meterDisplay';
 import { useShallow } from 'zustand/react/shallow';
 import { ImportScoreButton } from './ImportScoreButton';
 import {
@@ -74,10 +75,7 @@ export function HorizontalScoreViewport() {
   const loadDemoScore = useProjectStore((s) => s.loadDemoScore);
 
   // 只在拍点或拍号切换时更新指示灯。
-  const meter = useProjectStore(useShallow(s => {
-    const p = s.tempoEngine.positionAtTime(s.currentTimeSec, s.snapshot.countInEnabled ? s.snapshot.countInBars : 0);
-    return p && { isPreRoll: p.inCountIn, totalBeats: p.measure.numerator, activeBeatIdx: p.pulseIndex };
-  }));
+  const meter = useProjectStore(useShallow(s => meterDisplay(s.tempoEngine, s.snapshot, s.currentTimeSec)));
 
   // 监听预览舞台尺寸变化
   useEffect(() => {

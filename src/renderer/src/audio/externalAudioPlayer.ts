@@ -9,7 +9,7 @@ let sharedAudioCtx: AudioContext | null = null;
 let activeSourceNode: AudioBufferSourceNode | null = null;
 let activeGainNode: GainNode | null = null;
 
-function getAudioContext(): AudioContext {
+export function getAudioContext(): AudioContext {
   if (!sharedAudioCtx) {
     sharedAudioCtx = new AudioContext();
   }
@@ -86,17 +86,7 @@ interface PlaybackPlan {
   stopAtTimeSec: number | null;
 }
 
-export function startPlaybackClock(params: PlaybackPlan): () => number {
-  stopExternalAudio();
-  const ctx = params.audioBuffer ? getAudioContext() : null;
-  if (ctx?.state === 'suspended') void ctx.resume();
-  const now = ctx ? () => ctx.currentTime : () => performance.now() / 1000;
-  const origin = now();
-  if (ctx) scheduleAudio(ctx, origin, params);
-  return () => params.currentTimeSec + (now() - origin);
-}
-
-function scheduleAudio(ctx: AudioContext, origin: number, params: PlaybackPlan): void {
+export function scheduleAudio(ctx: AudioContext, origin: number, params: PlaybackPlan): void {
   const { audioBuffer, currentTimeSec, offsetSec, gainDb, effectiveWindow, stopAtTimeSec } = params;
   if (!audioBuffer || !effectiveWindow) return;
 

@@ -11,6 +11,7 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
+    "test:desktop": "pnpm run build && electron tests/workstation.cjs",
     "test:dev": "pnpm run dev --entry tests/dev-start.cjs"
   },
   "dependencies": {

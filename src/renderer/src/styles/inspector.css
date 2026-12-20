@@ -1,0 +1,94 @@
+.inspector-panel:has(.inspector-header) {
+  padding: 0;
+  overflow: hidden;
+  gap: 0;
+  font-size: 12px;
+}
+
+.inspector-header, .inspector-header nav, .inspector-header nav button,
+.count-length, .mixer-title {
+  display: flex;
+  align-items: center;
+}
+
+.inspector-header {
+  padding: 10px 12px 0;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inspector-header nav { gap: 4px; }
+
+.inspector-header nav button {
+  font-size: 13px;
+  padding: 10px 10px 13px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  gap: 5px;
+  color: var(--text-secondary);
+  background: none;
+  cursor: pointer;
+}
+
+.inspector-header nav button[aria-pressed="true"] {
+  color: #93c5fd;
+  border-color: #60a5fa;
+}
+
+.inspector-header .history-actions { margin-bottom: 7px; }
+.inspector-header nav button:hover { color: white; }
+
+.inspector-panel > .alert-banner {
+  margin: 10px 12px 0;
+  flex-shrink: 0;
+  max-height: 104px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.inspector-content {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 12px;
+  gap: 12px;
+  min-height: 0;
+}
+.inspector-content .panel-section { flex-shrink: 0; }
+.inspector-content input[type="checkbox"] { accent-color: var(--accent-primary); }
+.inspector-content small { color: var(--text-secondary); }
+.count-length { gap: 10px; }
+
+.click-section, .mixer-channel {
+  border-top: 1px solid #353b48;
+  padding-top: 11px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.mixer-title { gap: 6px; }
+.mixer-title strong {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mixer-title button {
+  font: 600 12px system-ui;
+  background: #161b24;
+  color: var(--text-secondary);
+  border: 1px solid #3b4452;
+  border-radius: 5px;
+  width: 29px;
+  height: 25px;
+  cursor: pointer;
+}
+.mixer-title button:hover { border-color: #8091a7; }
+.mix-mute[aria-pressed="true"] { background: #fb7185; color: #310710; }
+.mix-solo[aria-pressed="true"] { background: #fbbf24; color: #281800; }
+
+@media (max-width: 1360px) {
+  .timeline-toolbar { gap: 5px; padding: 5px 8px; }
+  .timeline-toolbar-group { gap: 5px; }
+  .timeline-zoom-group input[type='range'] { width: 74px; }
+}

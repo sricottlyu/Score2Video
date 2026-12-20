@@ -1,160 +1,80 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
-import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { app, dialog, ipcMain, type BrowserWindow, type OpenDialogOptions } from 'electron';
 import {
-  IPC_CHANNELS,
-  type BinaryFilePayload,
-  type LoadedProjectPayload,
-  type SavedProjectInfo
+  IPC_CHANNELS as channels, type RecoveryCopy, type RecoveryRequest, type SaveProjectRequest
 } from '@shared/ipcTypes';
+import { AUDIO_EXTENSIONS, findRecording, readBinaryFile } from './recordings';
+import { ProjectStorage } from './projectStorage';
 
-// 支持导入的摇滚乐队与通用制谱格式后缀
-const SUPPORTED_SCORE_EXTENSIONS = ['gp', 'gpx', 'gp5', 'gp4', 'gp3', 'musicxml', 'xml', 'mxl'];
-// 支持导入的外部音频格式后缀
-const SUPPORTED_AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'];
+const SCORE_EXTENSIONS = ['gp', 'gpx', 'gp5', 'gp4', 'gp3', 'musicxml', 'xml', 'mxl'];
+const PROJECT_FILTER = [{ name: 'Score2Video 工程存档 (.s2v)', extensions: ['s2v'] }];
 
-async function readBinaryFilePayload(filePath: string): Promise<BinaryFilePayload> {
-  const buffer = await fs.readFile(filePath);
-  return {
-    filePath,
-    fileName: path.basename(filePath),
-    bytes: new Uint8Array(buffer)
-  };
-}
-
-/**
- * 注册主进程与曲谱、外置音频及 .s2v 工程存取相关的 IPC 处理器
- */
 export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): void {
-  ipcMain.handle(IPC_CHANNELS.OPEN_SCORE_DIALOG, async () => {
-    const parentWindow = getMainWindow();
-    const dialogOptions: Electron.OpenDialogOptions = {
+  const storage = new ProjectStorage(app.getPath('userData'));
+
+  function parent() {
+    const window = getMainWindow();
+    if (!window) throw new Error('窗口已关闭。');
+    return window;
+  }
+
+  async function select(options: OpenDialogOptions) {
+    const result = await dialog.showOpenDialog(parent(), { properties: ['openFile'], ...options });
+    return result.canceled ? null : result.filePaths[0];
+  }
+
+  ipcMain.handle(channels.OPEN_SCORE_DIALOG, async () => {
+    const file = await select({
       title: '选择曲谱文件',
-      properties: ['openFile'],
       filters: [
-        {
-          name: '支持的曲谱文件 (Guitar Pro / MusicXML)',
-          extensions: SUPPORTED_SCORE_EXTENSIONS
-        },
+        { name: '支持的曲谱文件 (Guitar Pro / MusicXML)', extensions: SCORE_EXTENSIONS },
         { name: 'Guitar Pro 曲谱', extensions: ['gp', 'gpx', 'gp5', 'gp4', 'gp3'] },
         { name: 'MusicXML 乐谱', extensions: ['musicxml', 'xml', 'mxl'] }
       ]
-    };
-
-    const result = parentWindow
-      ? await dialog.showOpenDialog(parentWindow, dialogOptions)
-      : await dialog.showOpenDialog(dialogOptions);
-
-    if (result.canceled || result.filePaths.length === 0) {
-      return null;
-    }
-
-    return readBinaryFilePayload(result.filePaths[0]);
+    });
+    return file ? readBinaryFile(file, SCORE_EXTENSIONS) : null;
   });
-
-  ipcMain.handle(
-    IPC_CHANNELS.READ_FILE_BYTES,
-    async (_event: IpcMainInvokeEvent, filePath: string) => {
-      const ext = path.extname(filePath).replace('.', '').toLowerCase();
-      if (!SUPPORTED_SCORE_EXTENSIONS.includes(ext)) {
-        throw new Error(`不支持的曲谱格式: .${ext || '未知'}`);
-      }
-      return readBinaryFilePayload(filePath);
-    }
-  );
-
-  ipcMain.handle(IPC_CHANNELS.OPEN_AUDIO_DIALOG, async () => {
-    const parentWindow = getMainWindow();
-    const dialogOptions: Electron.OpenDialogOptions = {
+  ipcMain.handle(channels.READ_FILE_BYTES, (_, file: string) => readBinaryFile(file, SCORE_EXTENSIONS));
+  ipcMain.handle(channels.OPEN_AUDIO_DIALOG, async () => {
+    const file = await select({
       title: '选择外部参考音频文件',
-      properties: ['openFile'],
-      filters: [
-        {
-          name: '音频文件 (WAV / MP3 / FLAC / OGG / AAC / M4A)',
-          extensions: SUPPORTED_AUDIO_EXTENSIONS
-        }
-      ]
-    };
-
-    const result = parentWindow
-      ? await dialog.showOpenDialog(parentWindow, dialogOptions)
-      : await dialog.showOpenDialog(dialogOptions);
-
-    if (result.canceled || result.filePaths.length === 0) {
-      return null;
-    }
-
-    return readBinaryFilePayload(result.filePaths[0]);
+      filters: [{ name: '音频文件 (WAV / MP3 / FLAC / OGG / AAC / M4A)', extensions: AUDIO_EXTENSIONS }]
+    });
+    return file ? readBinaryFile(file, AUDIO_EXTENSIONS) : null;
+  });
+  ipcMain.handle(channels.READ_AUDIO_BYTES, (_, file: string) => readBinaryFile(file, AUDIO_EXTENSIONS));
+  ipcMain.handle(channels.FIND_RECORDING, async (_, fingerprint: string) => {
+    const root = await select({ title: '在目录及子目录中查找原录音', properties: ['openDirectory'] });
+    return root ? findRecording(root, fingerprint) : null;
   });
 
-  ipcMain.handle(
-    IPC_CHANNELS.READ_AUDIO_BYTES,
-    async (_event: IpcMainInvokeEvent, filePath: string) => {
-      const ext = path.extname(filePath).replace('.', '').toLowerCase();
-      if (!SUPPORTED_AUDIO_EXTENSIONS.includes(ext)) {
-        throw new Error(`不支持的音频格式: .${ext || '未知'}`);
-      }
-      return readBinaryFilePayload(filePath);
-    }
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.SAVE_PROJECT_DIALOG,
-    async (
-      _event: IpcMainInvokeEvent,
-      params: { contentJson: string; defaultFileName?: string }
-    ): Promise<SavedProjectInfo | null> => {
-      const parentWindow = getMainWindow();
-      const dialogOptions: Electron.SaveDialogOptions = {
-        title: '保存 Score2Video 工程文件',
-        defaultPath: params.defaultFileName || 'Score2Video工程.s2v',
-        filters: [{ name: 'Score2Video 工程存档 (.s2v)', extensions: ['s2v'] }]
-      };
-
-      const result = parentWindow
-        ? await dialog.showSaveDialog(parentWindow, dialogOptions)
-        : await dialog.showSaveDialog(dialogOptions);
-
-      if (result.canceled || !result.filePath) {
-        return null;
-      }
-
-      const targetPath = result.filePath.toLowerCase().endsWith('.s2v')
-        ? result.filePath
-        : `${result.filePath}.s2v`;
-      await fs.writeFile(targetPath, params.contentJson, 'utf8');
-      return {
-        filePath: targetPath,
-        fileName: path.basename(targetPath)
-      };
-    }
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.OPEN_PROJECT_DIALOG,
-    async (): Promise<LoadedProjectPayload | null> => {
-      const parentWindow = getMainWindow();
-      const dialogOptions: Electron.OpenDialogOptions = {
-        title: '打开 Score2Video 工程文件',
-        properties: ['openFile'],
-        filters: [{ name: 'Score2Video 工程存档 (.s2v)', extensions: ['s2v'] }]
-      };
-
-      const result = parentWindow
-        ? await dialog.showOpenDialog(parentWindow, dialogOptions)
-        : await dialog.showOpenDialog(dialogOptions);
-
-      if (result.canceled || result.filePaths.length === 0) {
-        return null;
-      }
-
-      const targetPath = result.filePaths[0];
-      const contentJson = await fs.readFile(targetPath, 'utf8');
-      return {
-        filePath: targetPath,
-        fileName: path.basename(targetPath),
-        contentJson
-      };
-    }
-  );
+  ipcMain.handle(channels.OPEN_PROJECT_DIALOG, async (_, filePath?: string) => {
+    const file = filePath ?? await select({ title: '打开 Score2Video 工程', filters: PROJECT_FILTER });
+    return file ? storage.open(file) : null;
+  });
+  ipcMain.handle(channels.SAVE_PROJECT_DIALOG, async (_, request: SaveProjectRequest) => {
+    if (request.target && !request.saveAs) return storage.save(request);
+    const defaultPath = path.basename(request.defaultFileName || 'Score2Video工程.s2v');
+    const result = await dialog.showSaveDialog(parent(), {
+      title: request.saveAs ? '工程另存为' : '保存 Score2Video 工程',
+      defaultPath, filters: PROJECT_FILTER, properties: ['showOverwriteConfirmation']
+    });
+    if (result.canceled || !result.filePath) return null;
+    const file = result.filePath;
+    return storage.save(request, file.toLowerCase().endsWith('.s2v') ? file : file + '.s2v');
+  });
+  ipcMain.handle(channels.CONFIRM_CHANGE, async (_, name: string) => {
+    const { response } = await dialog.showMessageBox(parent(), {
+      type: 'question', title: '工程尚未保存', message: '要保存对“' + name + '”的更改吗？',
+      detail: '放弃后将无法恢复这些修改。', buttons: ['保存', '放弃', '取消'],
+      defaultId: 0, cancelId: 2, noLink: true
+    });
+    return ['save', 'discard', 'cancel'][response];
+  });
+  ipcMain.handle(channels.PROJECT_LIST, () => storage.list());
+  ipcMain.handle(channels.PROJECT_RECENT, (_, file: string) => storage.remember(file));
+  ipcMain.handle(channels.RECOVERY_INTERVAL, (_, seconds: number) => storage.setInterval(seconds));
+  ipcMain.handle(channels.RECOVERY_WRITE, (_, data: RecoveryRequest) => storage.writeRecovery(data));
+  ipcMain.handle(channels.RECOVERY_READ, (_, copy: RecoveryCopy) => storage.readRecovery(copy));
+  ipcMain.handle(channels.RECOVERY_DISCARD, (_, id: string, through?: string) => storage.discard(id, through));
 }

@@ -1,6 +1,6 @@
 // 只在测试时先挂载监听器，再从项目的 package.json 加载真实主进程。
 // 让应用自己创建窗口、加载开发服务和预加载脚本，不接管导航或文件对话框。
-const { app } = require('electron');
+const { app, dialog } = require('electron');
 const assert = require('node:assert/strict');
 const { mkdirSync } = require('node:fs');
 const path = require('node:path');
@@ -8,6 +8,9 @@ const path = require('node:path');
 const profile = path.join(__dirname, '..', 'out', 'dev-start-profile');
 mkdirSync(profile, { recursive: true });
 app.setPath('userData', profile);
+process.env.PORTABLE_EXECUTABLE_DIR = profile;
+// 此进程只加载内置示例。模拟用户放弃关闭，实际触发工程保护。
+dialog.showMessageBox = async () => ({ response: 1 });
 
 // app.exit 也会触发窗口关闭事件，只报告第一个结果。
 let finished = false;
@@ -89,6 +92,8 @@ app.once('browser-window-created', (_, window) => {
         demo.click();
         await visible('.timeline-canvas');
         await visible('.alphatab-host svg');
+        document.querySelector('.inspector-header nav button:nth-child(2)').click();
+        await visible('input[name="anchorRatio"]');
       })()`);
       await checkSlider(page);
       console.log('开发启动测试通过', url.href, '主窗口、曲谱导入入口、预加载接口、示例谱面、时间轴、滑动预览和撤销重做');

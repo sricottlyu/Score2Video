@@ -111,16 +111,16 @@ export class TempoMap {
     return !!this.keyframes[i] && Math.abs(this.keyframes[i].beat - beat) < EPS;
   }
 
-  public positionAtTime(time: number, countInBars = 0) {
+  public positionAtTime(time: number, countInBars = 0, customBeats?: number) {
     const beat = this.timeSecToBeat(time);
     const measure = this.measureAt(this.measureIndexAt(beat));
     if (!measure) return null;
     const unit = pulseLength(measure.denominator);
-    const inCountIn = time < 0 && countInBars > 0 &&
-      time >= this.computeCountInWindow(countInBars).preStartSec;
-    const pulses = Math.floor((beat - measure.startBeat) / unit + EPS);
-    const pulseIndex = inCountIn
-      ? ((pulses % measure.numerator) + measure.numerator) % measure.numerator
+    const lead = time < 0 && countInBars > 0 ? this.computeCountInWindow(countInBars, customBeats) : null;
+    const inCountIn = lead !== null && time >= lead.preStartSec;
+    const offset = inCountIn ? beat + lead.countInBeats : beat - measure.startBeat;
+    const pulses = Math.floor(offset / unit + EPS);
+    const pulseIndex = inCountIn ? pulses % measure.numerator
       : Math.min(pulseCount(measure) - 1, Math.max(0, pulses));
     return { measure, beat, pulseIndex, inCountIn };
   }
@@ -170,7 +170,7 @@ export class TempoMap {
     const num = first ? first.numerator : 4;
     const den = first ? first.denominator : 4;
     const beatsPerFullBar = num * pulseLength(den);
-    const countInBeats = customBeats !== undefined ? Math.max(1, customBeats) : Math.max(1, countInBars) * beatsPerFullBar;
+    const countInBeats = customBeats !== undefined ? Math.max(pulseLength(den), customBeats) : Math.max(1, countInBars) * beatsPerFullBar;
     const openingBpm = this.bpmAtBeat(0);
     const countInDurationSec = countInBeats * (60 / openingBpm);
     return {
@@ -187,7 +187,8 @@ export class TempoMap {
     const startMeasureIdx = this.measureIndexAt(segmentStartBeat);
     const leadInMeasureIdx = Math.max(0, startMeasureIdx - 1);
     const startBeat = this.measures[leadInMeasureIdx]?.startBeat ?? 0;
-    const endBeat = Math.min(this.totalBeats, segmentEndBeat + 1);
+    const endMeasure = this.measureAt(this.measureIndexAt(segmentEndBeat));
+    const endBeat = Math.min(this.totalBeats, segmentEndBeat + pulseLength(endMeasure?.denominator ?? 4));
     return { startBeat, endBeat };
   }
 

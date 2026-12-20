@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 import { HorizontalScoreViewport } from '@renderer/components/HorizontalScoreViewport';
 import { InspectorPanel } from '@renderer/components/InspectorPanel';
 import { TimelinePanel } from '@renderer/components/TimelinePanel';
+import { ProjectRecovery } from '@renderer/components/ProjectControls';
 import { useProjectStore } from '@renderer/store/projectStore';
+import { projectName } from '@renderer/store/projectPersistence';
 
 // 窗口刷新只负责请求当前帧，播放时间由独立时钟决定。
 function usePlaybackFrames() {
@@ -19,7 +21,27 @@ function usePlaybackFrames() {
   }, [playing]);
 }
 
+function useProjectWindow() {
+  const name = useProjectStore(projectName);
+  const dirty = useProjectStore(s => s.isDirty);
+  const interval = useProjectStore(s => s.projectList.interval);
+  const title = (dirty ? '* ' : '') + name;
+  useEffect(() => { document.title = title + ' · Score2Video'; }, [title]);
+  useEffect(() => {
+    const { refreshProjects, requestClose } = useProjectStore.getState();
+    void refreshProjects(true);
+    return window.score2videoApi?.onClose(requestClose);
+  }, []);
+  useEffect(() => {
+    if (!interval || !window.score2videoApi) return;
+    const timer = window.setInterval(() => void useProjectStore.getState().writeRecovery(), interval * 1000);
+    return () => window.clearInterval(timer);
+  }, [interval]);
+  return title;
+}
+
 export default function App() {
+  const title = useProjectWindow();
   usePlaybackFrames();
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
@@ -32,6 +54,7 @@ export default function App() {
   // 注册全局工作台快捷键：Ctrl+Z/Y 撤回重做、Ctrl+S 保存、空格播放、V/W 工具切换、S 磁吸、Delete 删点
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
       const target = e.target as HTMLElement | null;
       const isEditingInput =
         target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.tagName === 'SELECT';
@@ -52,10 +75,16 @@ export default function App() {
         return;
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        void saveProjectToDisk();
-        return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const key = e.key.toLowerCase();
+        if (key === 's' || key === 'n' || key === 'o') {
+          e.preventDefault();
+          if (e.repeat) return;
+          if (key === 's') void saveProjectToDisk(e.shiftKey);
+          if (key === 'n') void useProjectStore.getState().newProject();
+          if (key === 'o') void useProjectStore.getState().openProjectFromDisk();
+          return;
+        }
       }
 
       if (isEditingInput) return;
@@ -88,11 +117,20 @@ export default function App() {
   }, [deleteKeyframe, redo, saveProjectToDisk, setActiveTool, togglePlay, toggleSnapEnabled, undo]);
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" onDragOver={event => event.preventDefault()} onDrop={event => {
+      // 谱面和时间轴已自行处理拖入文件，其他区域接收工程文件。
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      const file = event.dataTransfer.files[0];
+      if (file?.name.toLowerCase().endsWith('.s2v') && !document.querySelector('dialog[open]')) {
+        void useProjectStore.getState().importDroppedFile(file);
+      }
+    }}>
+      <ProjectRecovery />
       <header className="app-header">
         <div className="brand-group">
           <strong>Score2Video</strong>
-          <span className="brand-badge">摇滚动态谱视频工作站</span>
+          <span className="project-title" title={title}>{title}</span>
         </div>
         <div className="header-tips">
           <span>

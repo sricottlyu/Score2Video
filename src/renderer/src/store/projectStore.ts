@@ -1,4 +1,6 @@
 import { create, type StoreApi } from 'zustand';
+import { defaultSound, type SoundSettings } from '@core/audio/mixSettings';
+import type { ProjectList, RecoveryCopy, SavedProjectInfo } from '@shared/ipcTypes';
 import type { EditableProjectSnapshot, ThemePreset, VisualAppearanceState } from '@core/project/s2vProjectFile';
 import type { LoadedScoreBundle, StaffDisplayMode } from '@core/score/scoreLoader';
 import { DEFAULT_ANCHOR_RATIO, clampAnchorRatio } from '@core/spatial/playheadChoreography';
@@ -11,6 +13,7 @@ import { createTempoActions } from './tempoActions';
 import { createAudioActions } from './audioActions';
 import { emptySelection, selectTempoSide, type TempoSelection } from './tempoSelection';
 import { createProjectFiles, type LoadedProject } from './projectFiles';
+import { emptyProject } from './projectArchive';
 import type { DecodedExternalAudio } from '@renderer/audio/externalAudioPlayer';
 import { createPlayback } from './playback';
 
@@ -68,12 +71,22 @@ function createEmptySnapshot(): EditableProjectSnapshot {
     keyframes: [],
     countInEnabled: true,
     countInBars: 1,
+    recordingImported: false,
+    sound: defaultSound(),
     externalAudio: null,
     visual: { ...INITIAL_VISUAL_STATE }
   };
 }
 
 export interface ProjectStoreState extends TempoSelection {
+  projectId: string;
+  embeddedScore: string;
+  savedProject: SavedProjectInfo | null;
+  recoveryOrigin: RecoveryCopy | null;
+  isDirty: boolean;
+  projectList: ProjectList;
+  recoveryVisible: boolean;
+  projectWarning: string | null;
   scoreBundle: LoadedScoreBundle | null;
   fileName: string | null;
   scoreFilePath: string | null;
@@ -107,8 +120,8 @@ export interface ProjectStoreState extends TempoSelection {
   clearNotice: () => void;
   pickMedia: (kind: 'score' | 'audio') => Promise<void>;
   importDroppedFile: (file: File, offset?: number) => Promise<void>;
-  loadScoreBytes: (bytes: Uint8Array, fileName: string, filePath?: string | null) => void;
-  loadDemoScore: () => void;
+  loadScoreBytes: (bytes: Uint8Array, fileName: string, filePath?: string | null) => Promise<boolean>;
+  loadDemoScore: () => Promise<boolean>;
   toggleTrackVisibility: (trackIndex: number) => void;
   setTrackStaffMode: (trackIndex: number, mode: StaffDisplayMode) => void;
   setInitialBpm: (bpm: number) => void;
@@ -116,6 +129,7 @@ export interface ProjectStoreState extends TempoSelection {
   setCountInEnabled: (enabled: boolean) => void;
   setCountInBars: (bars: number) => void;
   updateVisual: (patch: Partial<VisualAppearanceState>, commit?: boolean) => void;
+  updateSound: (patch: Partial<SoundSettings>, commit?: boolean) => void;
   applyThemePreset: (preset: Exclude<ThemePreset, 'custom'>) => void;
 
   tickPlayback: () => void;
@@ -157,8 +171,16 @@ export interface ProjectStoreState extends TempoSelection {
   setKeepPreZeroAudio: (keep: boolean) => void;
   setExternalAudioTrim: (clipStartSec: number, clipEndSec: number, commit?: boolean) => void;
 
-  saveProjectToDisk: () => Promise<void>;
-  openProjectFromDisk: () => Promise<void>;
+  reconnectRecording: (folder?: boolean) => Promise<void>;
+  newProject: () => Promise<boolean>;
+  saveProjectToDisk: (saveAs?: boolean) => Promise<boolean>;
+  openProjectFromDisk: (filePath?: string) => Promise<boolean>;
+  requestClose: () => Promise<boolean>;
+  refreshProjects: (startup?: boolean) => Promise<void>;
+  setRecoveryInterval: (interval: number) => Promise<void>;
+  writeRecovery: () => Promise<void>;
+  recoverProject: (copy: RecoveryCopy) => Promise<boolean>;
+  discardRecovery: (projectId: string, through?: string) => Promise<void>;
   undo: () => void;
   redo: () => void;
 }
@@ -172,7 +194,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
     const bounds = deriveTiming(project.snapshot);
     edits.reset(project);
     set({
-      ...project, ...bounds, initialBpmDetected: project.scoreBundle.initialBpmDetected,
+      ...project, ...bounds, initialBpmDetected: project.scoreBundle?.initialBpmDetected ?? true,
+      projectId: crypto.randomUUID(), isDirty: !!project.scoreBundle && !project.savedProject,
       loadError: null, isPlaying: false, auditionEndSec: null, isDecodingAudio: false,
       currentTimeSec: bounds.renderStartSec, videoPreviewSnapToken: 0,
       activeTool: 'pointer', ...emptySelection,
@@ -181,15 +204,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
     });
   }
 
-  const files = createProjectFiles(access, install, (externalAudio, audioAsset) => {
-    get().commitInteractiveEdit();
-    if (get().isPlaying) get().togglePlay();
-    const { fileName, offsetSec } = externalAudio;
-    edits.apply({ ...get().snapshot, externalAudio }, { audioAsset, patch: {
-      isDecodingAudio: false,
-      statusNotice: `已导入外部音频：${fileName}（起始位置 ${offsetSec >= 0 ? '+' : ''}${offsetSec.toFixed(3)}s）`
-    } });
-  });
+  const files = createProjectFiles(access, edits, api.subscribe, install, empty);
 
   function restore(action: 'undo' | 'redo') {
     if (get().isDecodingAudio) {
@@ -200,14 +215,14 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
   }
 
   return {
-    scoreBundle: null,
-    fileName: null,
-    scoreFilePath: null,
-    isDemoScore: false,
+    ...emptyProject(empty),
+    projectId: crypto.randomUUID(),
+    isDirty: false,
+    projectList: { recent: [], interval: 60, recoveries: [] },
+    recoveryVisible: false,
+    projectWarning: null,
     loadError: null,
-    statusNotice: null,
     initialBpmDetected: true,
-    snapshot: empty,
     ...deriveTiming(empty),
     isPlaying: false,
     currentTimeSec: 0,
@@ -219,7 +234,6 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
     timelineViewStartSec: -0.5,
     timelinePxPerSec: DEFAULT_PX_PER_SEC,
     timelineWidthPx: 960,
-    audioAsset: null,
     isDecodingAudio: false,
     canUndo: false,
     canRedo: false,
@@ -252,7 +266,15 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
     },
 
     setCountInEnabled: enabled => edits.apply({ ...get().snapshot, countInEnabled: enabled }),
-    setCountInBars: bars => edits.apply({ ...get().snapshot, countInBars: Math.min(4, Math.max(1, Math.round(bars))) }),
+    setCountInBars: bars => {
+      if (Number.isFinite(bars)) edits.apply({ ...get().snapshot, countInBars: Math.min(16, Math.max(1, Math.round(bars))) });
+    },
+
+    updateSound: (patch, commit = true) => {
+      const snapshot = edits.baseFor(commit)?.snapshot;
+      if (!snapshot) return;
+      edits.apply({ ...snapshot, sound: { ...snapshot.sound, ...patch } }, { commit });
+    },
 
     updateVisual: (patch, commit = true) => {
       const snapshot = edits.baseFor(commit)?.snapshot;

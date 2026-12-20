@@ -1,5 +1,7 @@
 import {
   Anchor,
+  Drum,
+  Piano,
   Magnet,
   Maximize2,
   MousePointer,
@@ -10,6 +12,7 @@ import {
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
+import { countInQuarters } from '@core/audio/mixSettings';
 import { MAX_PX_PER_SEC, MIN_PX_PER_SEC } from '@core/timeline/magneticSnap';
 import { useProjectStore } from '@renderer/store/projectStore';
 
@@ -34,6 +37,11 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
   const scoreBundle = useProjectStore((s) => s.scoreBundle);
   const initialBpm = useProjectStore((s) => s.snapshot.initialBpm);
   const countInBars = useProjectStore(s => s.snapshot.countInEnabled ? s.snapshot.countInBars : 0);
+  const quarters = useProjectStore(s => countInQuarters(s.snapshot));
+  const synth = useProjectStore(s => s.snapshot.sound.enabled);
+  const clickMode = useProjectStore(s => s.snapshot.sound.songMode);
+  const clicks = clickMode === 'audio' || clickMode === 'both';
+  const updateSound = useProjectStore(s => s.updateSound);
   const frames = useProjectStore(s => s.snapshot.keyframes);
   const measures = useProjectStore((s) => s.snapshot.measures);
   const isPlaying = useProjectStore((s) => s.isPlaying);
@@ -54,7 +62,7 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
   const canPlayback = Boolean(scoreBundle) && initialBpm !== null;
   const isAuditioning = isPlaying && auditionEndSec !== null;
 
-  const position = tempoEngine.positionAtTime(currentTimeSec, countInBars);
+  const position = tempoEngine.positionAtTime(currentTimeSec, countInBars, quarters);
   const currentMeasure = position?.measure;
   const beatInBar = (position?.pulseIndex ?? 0) + 1;
   const currentBpm = tempoEngine.bpmAtTimeSec(currentTimeSec);
@@ -98,6 +106,16 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
           title="回到工程起点"
         >
           <RotateCcw size={13} />
+        </button>
+
+        <button className={`btn-tool-toggle ${synth ? 'is-on' : ''}`} title="内置乐器合成"
+          aria-pressed={synth} disabled={!scoreBundle} onClick={() => updateSound({ enabled: !synth })}>
+          <Piano size={15} />
+        </button>
+        <button className={`btn-tool-toggle ${clicks ? 'is-on' : ''}`} title="曲中节拍声（保留拍灯设置）"
+          aria-pressed={clicks} disabled={!scoreBundle}
+          onClick={() => updateSound({ songMode: ({ off: 'audio', audio: 'off', both: 'visual', visual: 'both' } as const)[clickMode] })}>
+          <Drum size={15} />
         </button>
 
         <div className="timeline-timecode" title="当前时间位置 / 工程总终点（精确至 1ms）">

@@ -1,0 +1,137 @@
+import { midi } from '@coderline/alphatab';
+import { floorIndex } from '../floorIndex';
+import { dbToLinearGain, type EditableProjectSnapshot } from '../project/s2vProjectFile';
+import type { LoadedScoreBundle, ScoreTrackMetadata } from '../score/scoreLoader';
+import { mapWrittenOffset, pulseCount, pulseLength } from '../tempo/measureTiming';
+import type { TempoMap } from '../tempo/tempoMap';
+import { countInQuarters, groupSize, trackMix, type BankRef, type ClickMode, type SoundSettings } from './mixSettings';
+
+export type PerformanceEvent = { time: number; track: number; channel: number } & (
+  | { type: 'note'; key: number; velocity: number; end: number }
+  | { type: 'off'; key: number }
+  | { type: 'bend'; value: number; key?: number }
+  | { type: 'cc'; controller: number; value: number }
+  | { type: 'program'; program: number }
+);
+
+export interface VoiceRoute {
+  track: number;
+  font: BankRef;
+  bank: number;
+  program: number;
+  manual: boolean;
+  gain: number;
+}
+
+export interface Click {
+  time: number;
+  strong: boolean;
+  countIn: boolean;
+}
+
+export function voiceRoutes(tracks: ScoreTrackMetadata[], sound: SoundSettings): VoiceRoute[] {
+  if (!sound.enabled) return [];
+  const solo = tracks.some(track => trackMix(sound, track.index).solo);
+  const routes: VoiceRoute[] = [];
+  for (const { index, program, bank } of tracks) {
+    const mix = trackMix(sound, index);
+    const gain = mix.mute || (solo && !mix.solo) ? 0 : dbToLinearGain(mix.gainDb);
+    const binding = mix.binding;
+    if (binding.mode === 'manual') {
+      routes.push({ track: index, font: binding.font, bank: binding.preset.bank,
+        program: binding.preset.program, manual: true, gain });
+    } else if (binding.mode === 'auto' && program !== null) {
+      routes.push({ track: index, font: sound.font, bank, program, manual: false, gain });
+    }
+  }
+  return routes;
+}
+
+export function clickPlan(
+  s: Pick<EditableProjectSnapshot, 'measures' | 'countInEnabled' | 'countInBars' | 'sound'>,
+  tempo: TempoMap
+): Click[] {
+  const clicks: Click[] = [];
+  const audible = (mode: ClickMode) => mode === 'both' || mode === 'audio';
+  const first = s.measures[0];
+  if (first && s.countInEnabled && audible(s.sound.countMode)) {
+    const unit = pulseLength(first.denominator);
+    const length = countInQuarters(s);
+    const step = groupSize(first.numerator, first.denominator, s.sound.grouped);
+    // 例如预备 8 个八分音符，6/8 分组时从第 1、4、7 个细拍起敲。
+    for (let i = 0; i * unit < length; i += step) {
+      clicks.push({ time: tempo.beatToTimeSec(i * unit - length), strong: i % first.numerator === 0, countIn: true });
+    }
+  }
+  if (audible(s.sound.songMode)) {
+    for (let bar = 0; bar < tempo.measureCount; bar++) {
+      const m = tempo.measureAt(bar)!;
+      const unit = pulseLength(m.denominator);
+      const step = groupSize(m.numerator, m.denominator, s.sound.grouped);
+      for (let i = 0; i < pulseCount(m); i += step) {
+        clicks.push({ time: tempo.beatToTimeSec(m.startBeat + i * unit), strong: i === 0, countIn: false });
+      }
+    }
+  }
+  return clicks;
+}
+
+function readTicks({ unrolledScore }: LoadedScoreBundle) {
+  // 直接消费 alphaTab 的原始演奏事件。保留逐音推弦，跳过它为导出文件添加的装饰音整体平移。
+  const events: PerformanceEvent[] = [];
+  const byte = (value: number) => Math.max(0, Math.min(127, Math.round(value)));
+  const wheel = (value: number) => Math.max(0, Math.min(16383, Math.round(value)));
+  const handler: midi.IMidiFileHandler = {
+    addNote(track, time, length, key, velocity, channel) {
+      if (!(length > 0)) return;
+      const end = time + length;
+      events.push({ type: 'note', track, channel, time, key: byte(key), velocity: byte(velocity), end });
+      events.push({ type: 'off', track, channel, time: end, key: byte(key) });
+    },
+    addNoteBend(track, time, channel, key, value) {
+      events.push({ type: 'bend', track, channel, time, key: byte(key), value: wheel(value) });
+    },
+    addBend(track, time, channel, value) {
+      events.push({ type: 'bend', track, channel, time, value: wheel(value) });
+    },
+    addControlChange(track, time, channel, controller, value) {
+      // 首音色和初始音色库只读核实过的原谱声明，不能让解析器的兜底值绕过绑定。
+      if (time === 0 && (controller === 0 || controller === 32)) return;
+      events.push({ type: 'cc', track, channel, time, controller, value: byte(value) });
+    },
+    addProgramChange(track, time, channel, program) {
+      if (time > 0 && program >= 0 && program <= 127) events.push({ type: 'program', track, channel, time, program });
+    },
+    addRest() {}, addMetronome() {}, addTempo() {}, addTimeSignature() {}, finishTrack() {}, addTickShift() {}
+  };
+  const generator = new midi.MidiFileGenerator(unrolledScore, null, handler);
+  generator.generate();
+  events.sort((a, b) => a.time - b.time);
+  const bars = generator.tickLookup.masterBars.map(({ start, end }) => ({ start, end }));
+  return { events, bars };
+}
+
+const scores = new WeakMap<LoadedScoreBundle, ReturnType<typeof readTicks>>();
+const scheduled = new WeakMap<TempoMap, { score: LoadedScoreBundle; events: PerformanceEvent[] }>();
+
+export function performanceEvents(score: LoadedScoreBundle, tempo: TempoMap): PerformanceEvent[] {
+  const cached = scheduled.get(tempo);
+  if (cached?.score === score) return cached.events;
+  const written = scores.get(score) ?? readTicks(score);
+  scores.set(score, written);
+  const { bars } = written;
+  function seconds(tick: number) {
+    const i = floorIndex(bars, tick, bar => bar.start);
+    const bar = bars[i];
+    const m = tempo.measureAt(i)!;
+    const offset = mapWrittenOffset(tick - bar.start, bar.end - bar.start, m);
+    return tempo.beatToTimeSec(m.startBeat + offset);
+  }
+  const events = written.events.map(e => {
+    const time = seconds(e.time);
+    // 尾拍可能跨小节、拍号或速度段，因此单独换算。
+    return e.type === 'note' ? { ...e, time, end: seconds(e.end) } : { ...e, time };
+  });
+  scheduled.set(tempo, { score, events });
+  return events;
+}
