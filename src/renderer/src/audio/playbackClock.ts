@@ -148,7 +148,7 @@ export class PlaybackClock {
       updatePlayingExternalAudioGain(a.gainDb);
     }
     const sound = s.sound;
-    if (next.tempoEngine !== prev.tempoEngine || next.renderEndSec !== prev.renderEndSec || voiceChange ||
+    if (!next.tempoEngine.sharesTimingWith(prev.tempoEngine) || next.renderEndSec !== prev.renderEndSec || voiceChange ||
         s.countInBars !== old.countInBars || s.countInEnabled !== old.countInEnabled ||
         sound.countPulses !== old.sound.countPulses || sound.grouped !== old.sound.grouped ||
         sound.countMode !== old.sound.countMode || sound.songMode !== old.sound.songMode) {

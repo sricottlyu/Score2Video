@@ -3,8 +3,8 @@ import { segmentBpmLabels } from './tempoLane';
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { Headphones, RotateCcw, Trash2, X } from 'lucide-react';
 import type { BezierControlPoints, BezierPresetName } from '@core/tempo/cubicBezier';
-import { matchesDuration } from '@core/tempo/curveEditing';
-import { curvePoints, isUniform, legacyTimeCurve, type SpeedEdit, type SpeedSide } from '@core/tempo/tempoSegment';
+import { planRampEdit } from '@core/tempo/rampEdit';
+import { curvePoints, isUniform, type CurveLock, type SpeedEdit, type SpeedSide } from '@core/tempo/tempoSegment';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { alignmentAt, speedEditFor } from '@renderer/store/tempoSelection';
 
@@ -12,7 +12,12 @@ const PRESETS = {
   linear: '线性', easeBoth: '两端缓', easeMiddle: '中间缓', easeIn: '缓入', easeOut: '缓出', customBezier: '自定义曲线'
 };
 const SHAPES = Object.keys(PRESETS) as (keyof typeof PRESETS)[];
-const CURVE_HINT = '横轴为时间，纵轴为 BPM。拖动一个手柄，另一个自动补偿，保持两端速度和本段时长。';
+const LOCKS = { both: '固定两端速度', left: '固定左侧速度', right: '固定右侧速度' };
+const HINTS = {
+  both: '两端速度不变，拖动一个手柄时另一个自动补偿。',
+  left: '固定本段左端（起点）的速度，两个手柄独立调整，自动计算右端速度。',
+  right: '固定本段右端（终点）的速度，两个手柄独立调整，自动计算左端速度。'
+};
 const EDITS = { point: '点操作', span: '段操作', keep: '不变' };
 
 function EditButtons({ value, uniform, allowKeep, onChange }: {
@@ -68,7 +73,7 @@ export function KeyframePopoverBar() {
   const side = useProjectStore(s => s.selectedSide);
   const preference = useProjectStore(s => s.speedEdit);
   const setMeasureTimeSignature = useProjectStore(s => s.setMeasureTimeSignature);
-  const { setSelectedKeyframeId, updateKeyframeTransition, editSpeed, setSpeedEdit, makeSegmentUniform,
+  const { setSelectedKeyframeId, setCurveLock, updateKeyframeTransition, editSpeed, setSpeedEdit, makeSegmentUniform,
     startSegmentAudition, deleteKeyframe } = useProjectStore.getState();
   const index = keyframes.findIndex(k => k.id === id);
   const selectedKf = keyframes[index];
@@ -88,7 +93,12 @@ export function KeyframePopoverBar() {
   const legacy = !uniform && memory?.legacyBeat;
   const cp = curvePoints(a);
   const duration = engine.beatToTimeSec(b.beat) - engine.beatToTimeSec(a.beat);
-  const canConvert = legacy && !!legacyTimeCurve(a, b);
+  const lock = memory?.fixed ?? 'both';
+  const hint = HINTS[lock] + ' 调整曲线时锁定时长，直接修改 BPM 或改为匀速仍会重新计时。';
+  const unavailable = lock === 'both' ? '此预设需要改变端点速度，可切换到单侧固定。' :
+    '保持时长需要另一端超出可用速度范围（10–500 BPM）。';
+  const available = (key: typeof mode) => !!planRampEdit(a, b, key);
+  const canConvert = legacy && available('customBezier');
   const ownerMeasure = selectedKf.beat < engine.getTotalBeats() - 1e-8
     ? engine.measureAt(engine.measureIndexAt(selectedKf.beat)) : undefined;
   const timeLabel = ownerMeasure ? 'M' + ownerMeasure.originalBarNumber +
@@ -96,9 +106,10 @@ export function KeyframePopoverBar() {
 
   function sideButton(which: SpeedSide, bpm?: number) {
     if (bpm === undefined) return null;
+    const label = which === side ? selectedLabel : Number(bpm.toFixed(2));
     return <button type="button" className={which === side ? 'is-active' : ''}
-      aria-pressed={which === side} onClick={() => setSelectedKeyframeId(selectedKf.id, which)}>
-      {which === 'left' ? '◀ 左 ' : '右 ▶ '}{which === side ? selectedLabel : Number(bpm.toFixed(2))}
+      title={label + ' BPM'} aria-pressed={which === side} onClick={() => setSelectedKeyframeId(selectedKf.id, which)}>
+      {which === 'left' ? '◀ 左' : '右 ▶'}<span className="kf-side-value"> {label}</span>
     </button>;
   }
 
@@ -114,7 +125,16 @@ export function KeyframePopoverBar() {
           <SpeedInput key={selectedKf.id + side} bpm={selectedBpm} label={selectedLabel}
             commit={value => editSpeed(selectedKf.id, side, edit, value)} />
         </label>
-        <EditButtons value={edit} uniform={uniform} onChange={v => v !== 'keep' && setSpeedEdit(v)} />
+        {uniform || legacy ? (
+          <EditButtons value={edit} uniform={uniform} onChange={v => v !== 'keep' && setSpeedEdit(v)} />
+        ) : (
+          <label className="kf-inline-field" title={hint}>
+            <select className="kf-curve-lock" aria-label="曲线速度固定模式" value={lock}
+              onChange={e => setCurveLock(a.id, e.target.value as CurveLock)}>
+              {Object.entries(LOCKS).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+            </select>
+          </label>
+        )}
         {ownerMeasure && (
           <div className="kf-inline-field" title="修改该小节起生效的拍号（保持与曲谱小节 1:1 对齐）">
             <span>拍号</span>
@@ -153,8 +173,11 @@ export function KeyframePopoverBar() {
         )}
       </div>
       <div className="kf-section kf-transition">
-        <span className="kf-label-muted">{side === 'left' ? '前段' : '后段'} {uniform ? '匀速' : labels.join(' → ')}</span>
-        {!uniform && <span className="kf-badge" title={legacy ? '沿用原工程的按拍计时' : CURVE_HINT}>
+        <span className="kf-label-muted kf-segment-tempos">
+          <span>{side === 'left' ? '前段' : '后段'} {uniform ? '匀速' : labels[0]}</span>
+          {!uniform && <span>→ {labels[1]}</span>}
+        </span>
+        {!uniform && <span className="kf-badge" title={legacy ? '沿用原工程的按拍计时' : hint}>
           {legacy ? '旧版按拍' : '锁时长'} {duration.toFixed(3)}s
         </span>}
         {!uniform && <div className="kf-mode-pills">
@@ -165,14 +188,18 @@ export function KeyframePopoverBar() {
             <button type="button" disabled={!canConvert}
               title={canConvert ? '改为按秒编辑，保留时长与两端速度，段内拍点可能改变。可撤销。' : '此段无法在保持时长与两端速度的条件下转换，仍沿用旧版曲线。'}
               onClick={() => updateKeyframeTransition(a.id, 'customBezier')}>转为按秒编辑</button>
-          ) : SHAPES.filter(key => key === 'customBezier' || matchesDuration(cp, key)).map(key =>
-            <button type="button" key={key} aria-pressed={mode === key} className={mode === key ? 'is-active' : ''}
-              title={CURVE_HINT} onClick={() => updateKeyframeTransition(a.id, key)}>{PRESETS[key]}</button>
-          )}
+          ) : SHAPES.map(key => {
+            const enabled = available(key);
+            if (!enabled && lock === 'both') return null;
+            return <button type="button" key={key} aria-pressed={mode === key} disabled={!enabled}
+              className={mode === key ? 'is-active' : ''} title={enabled ? hint : unavailable}
+              onClick={() => updateKeyframeTransition(a.id, key)}>{PRESETS[key]}</button>;
+          })}
         </div>}
       </div>
       {!uniform && !legacy && <CurveEditor key={a.id} id={a.id} cp={cp}
-        descending={b.leftBpm! < a.rightBpm!} preset={preset} custom={!!memory?.custom} />}
+        descending={b.leftBpm! < a.rightBpm!} preset={preset} custom={!!memory?.custom}
+        hint={hint} resetLimit={available(preset) ? null : unavailable} />}
       <div className="kf-section kf-actions-right">
         <button type="button" className="btn-secondary kf-audition-btn" onClick={() => startSegmentAudition(a.id)}
           title="带一小节助跑试听本段"><Headphones size={13} /> 试听</button>
@@ -186,11 +213,11 @@ export function KeyframePopoverBar() {
   );
 }
 
-function CurveEditor({ id, cp, preset, custom, descending }: {
-  id: string; cp: BezierControlPoints; preset: BezierPresetName; custom: boolean; descending: boolean
+function CurveEditor({ id, cp, preset, custom, descending, hint, resetLimit }: {
+  id: string; cp: BezierControlPoints; preset: BezierPresetName; custom: boolean; descending: boolean;
+  hint: string; resetLimit: string | null
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const canReset = matchesDuration(cp, preset);
   const drag = useRef<{ point: number; original: BezierControlPoints; x: number; y: number; size: number } | null>(null);
   const { beginInteractiveEdit, commitInteractiveEdit, cancelInteractiveEdit, updateKeyframeTransition } = useProjectStore.getState();
   // 切分交叉手柄时，缩小坐标框为伸出的控制点留出空间。
@@ -235,7 +262,7 @@ function CurveEditor({ id, cp, preset, custom, descending }: {
     return () => window.removeEventListener('keydown', reset);
   }, []);
 
-  return <div className="kf-section kf-bezier-group" title={CURVE_HINT}>
+  return <div className="kf-section kf-bezier-group" title={'横轴为时间，纵轴为 BPM。' + hint}>
     <svg
       ref={svgRef}
       width={76}
@@ -282,8 +309,8 @@ function CurveEditor({ id, cp, preset, custom, descending }: {
       />
     </svg>
 
-    <button className="icon-btn-sm" disabled={!custom || !canReset}
-      title={canReset ? '恢复预设 · ' + PRESETS[preset] : '恢复原预设会改变本段时长，请用撤销恢复上次编辑。'}
+    <button className="icon-btn-sm" disabled={!custom || !!resetLimit}
+      title={resetLimit ?? '恢复预设 · ' + PRESETS[preset]}
       onClick={() => updateKeyframeTransition(id, preset)}><RotateCcw size={13} /></button>
   </div>;
 }

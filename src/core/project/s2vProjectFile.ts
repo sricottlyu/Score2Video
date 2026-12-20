@@ -157,6 +157,7 @@ function readKeyframes(
         const fallback = needsPresetFallback(curve.preset) && curve.usePreset === true;
         frame.curveToNext = readCurve(curve.preset, fallback ? null : curve.custom);
         if (curve.legacyBeat === true) frame.curveToNext.legacyBeat = true;
+        else if (curve.fixed === 'left' || curve.fixed === 'right') frame.curveToNext.fixed = curve.fixed;
       }
     }
     return frame;

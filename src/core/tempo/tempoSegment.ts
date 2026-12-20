@@ -12,6 +12,8 @@ export function clampBpm(bpm: number): number {
 }
 
 export type SpeedSide = 'left' | 'right';
+// 这里按时间从左往右描述整段，与关键帧自身的入速、出速分开。
+export type CurveLock = 'both' | SpeedSide;
 export type SpeedEdit = 'point' | 'span';
 export interface Alignment {
   left: SpeedEdit;
@@ -22,6 +24,8 @@ export interface Alignment {
 export interface CurveMemory {
   preset: BezierPresetName;
   custom?: BezierControlPoints;
+  // 缺省固定两端。仅在调曲线形状时使用，不限制直接改速与对轨。
+  fixed?: SpeedSide;
   // 仅旧工程正在使用的按拍曲线保留该标记。新建和重新选择的曲线均按秒。
   legacyBeat?: true;
 }

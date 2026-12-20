@@ -9,7 +9,7 @@ export interface BezierControlPoints {
 
 export type BezierPresetName = 'linear' | 'easeBoth' | 'easeMiddle' | 'easeIn' | 'easeOut';
 
-// 前三种预设的平均进度都是 1/2。保留缓入、缓出供已有的非对称区间使用。
+// 前三种预设的平均进度都是 1/2。缓入、缓出还可通过单侧调速保持时长。
 export const BEZIER_PRESETS: Record<BezierPresetName, BezierControlPoints> = {
   // 对角线上等分，保持严格线性，同时让手柄和端点可分别命中。
   linear: { x1: 1 / 3, y1: 1 / 3, x2: 2 / 3, y2: 2 / 3 },

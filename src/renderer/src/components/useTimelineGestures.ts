@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject,
 import { roundToMs, snapTimelineTime, timelineXToTime, timeToTimelineX,
   type SnapCandidateKind, type TimelineBarlineTick } from '@core/timeline/magneticSnap';
 import { hitTempo, type Handle } from './tempoLane';
+import { timelineHandleTarget } from '@core/tempo/curveEditing';
 import { RULER_HEIGHT, type CachedTimelineLayout, type AudioDropPreviewState } from './timelineCanvas';
 import type { Alignment, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
 import { useProjectStore } from '@renderer/store/projectStore';
@@ -190,6 +191,7 @@ export function useTimelineGestures(
       if (hit?.kind === 'handle') {
         safeCapturePointer(e.currentTarget, e.pointerId);
         beginInteractiveEdit();
+        setDragBpmRange(layout.axis);
         dragRef.current = { kind: 'bezierHandle', handle: hit.handle, startX: e.clientX, startY: e.clientY };
         return;
       }
@@ -281,11 +283,10 @@ export function useTimelineGestures(
     }
 
     if (drag.kind === 'bezierHandle') {
-      const { point, cp, width, height, id } = drag.handle;
+      const { point, cp, width, height, id, fixed } = drag.handle;
       const dx = (e.clientX - drag.startX) / width;
       const dy = Math.abs(height) > 1 ? (e.clientY - drag.startY) / height : 0;
-      updateKeyframeTransition(id, 'customBezier', point === 1 ?
-        { ...cp, x1: cp.x1 + dx, y1: cp.y1 + dy } : { ...cp, x2: cp.x2 + dx, y2: cp.y2 + dy }, false);
+      updateKeyframeTransition(id, 'customBezier', timelineHandleTarget(cp, point, dx, dy, fixed), false);
       return;
     }
 

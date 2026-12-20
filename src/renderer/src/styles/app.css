@@ -544,6 +544,13 @@ body,
   width: 48px;
 }
 
+.kf-inline-field .kf-curve-lock {
+  width: auto;
+  color: #bae6fd;
+  border-color: rgba(56, 189, 248, 0.45);
+  cursor: pointer;
+}
+
 .kf-label-muted {
   font-size: 11px;
   color: var(--text-secondary);
@@ -766,7 +773,7 @@ body,
 }
 
 .locate-playhead:hover,
-.kf-transition .kf-mode-pills button:not(.is-active):hover {
+.kf-transition .kf-mode-pills button:not(.is-active):enabled:hover {
   color: #fff;
   background: #334155;
 }
@@ -1144,8 +1151,24 @@ button:disabled {
 /* 渐变编辑时用同一块高度容纳两行输入，避免操作按钮单独占一行。 */
 .ramp-bar {
   display: grid;
-  grid-template-columns: minmax(max-content, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 5px 12px;
+}
+
+.ramp-bar .kf-mode-pills,
+.ramp-bar .kf-actions-right,
+.kf-transition .kf-badge {
+  white-space: nowrap;
+}
+
+.kf-segment-tempos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}
+
+.kf-segment-tempos span {
+  white-space: nowrap;
 }
 
 .ramp-bar .kf-transition {
@@ -1173,7 +1196,11 @@ button:disabled {
   .kf-mode-pills button { padding-inline: 5px; }
 }
 
-@media (max-width: 1220px) {
+@media (max-width: 1300px) {
+  /* 选中侧紧邻 BPM 输入框，窄窗口只保留一份读数，给高精度速度和拍号留空间。 */
+  .ramp-bar .is-active .kf-side-value { display: none; }
+  .ramp-bar .kf-section .kf-inline-field input:not(.kf-tiny-num) { width: 84px; }
+
   .ramp-bar .kf-actions-right {
     display: grid;
     grid-template-columns: auto auto;
@@ -1183,7 +1210,9 @@ button:disabled {
     grid-column: 2;
     grid-row: 1;
   }
+}
 
+@media (max-width: 1220px) {
   .kf-section .kf-inline-field input:not(.kf-tiny-num) { width: 60px; }
   .kf-section .kf-inline-field input.kf-tiny-num { width: 32px; }
   .kf-mode-pills button { padding-inline: 4px; }

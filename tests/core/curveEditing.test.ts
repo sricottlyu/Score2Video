@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BEZIER_PRESETS, clampBezierControlPoints, sampleBezierAxis, splitBezier, type BezierControlPoints
 } from '@core/tempo/cubicBezier';
-import { curveMean, moveCurveHandle } from '@core/tempo/curveEditing';
+import { curveMean, moveCurveHandle, timelineHandleTarget } from '@core/tempo/curveEditing';
 
 // 按小梯形独立核对面积，避免只验证求解器自己的公式。
 function area(cp: BezierControlPoints) {
@@ -58,6 +58,24 @@ describe('固定两端速度和时长的手柄联动', () => {
     for (let i = 0; i < 1000; i++) {
       cp = moveCurveHandle(cp, i % 2 ? 1 : 2, 0.5 + Math.cos(i), 0.5 + Math.sin(i * 1.7));
       expect(curveMean(cp)).toBeCloseTo(mean, 10);
+    }
+  });
+});
+
+describe('单侧模式的时间轴拖动', () => {
+  it.each(['left', 'right'] as const)('固定 %s，另一端变速时手柄在速度轴上跟随指针', fixed => {
+    const cp = BEZIER_PRESETS.linear;
+    const weight = (c: BezierControlPoints) => fixed === 'left' ? curveMean(c) : 1 - curveMean(c);
+    const anchor = fixed === 'left' ? 0 : 1;
+    for (const point of [1, 2] as const) {
+      const x = point === 1 ? 'x1' : 'x2', y = point === 1 ? 'y1' : 'y2';
+      for (const dy of [-0.07, 0, 0.08]) {
+        const target = timelineHandleTarget(cp, point, 0.06, dy, fixed);
+        expect(target[x]).toBeCloseTo(cp[x] + 0.06, 10);
+        const height = weight(cp) / weight(target);
+        expect(anchor + (target[y] - anchor) * height).toBeCloseTo(cp[y] + dy, 10);
+      }
+      expect(timelineHandleTarget(cp, point, 0, 0, fixed)).toBe(cp);
     }
   });
 });

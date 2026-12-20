@@ -1,5 +1,8 @@
 // 在开发窗口对小图和大时间轴分别发送同一段的拖动手势，核对实际显示与播放使用的控制点。
 module.exports = async function checkTempoCurve(page) {
+  const window = require('electron').BrowserWindow.fromWebContents(page);
+  const size = window.getSize();
+  window.setSize(...window.getMinimumSize());
   await page.executeJavaScript(`(async () => {
     const { useProjectStore } = await import('/src/store/projectStore.ts');
     const { tempoAxis, drawTempoLane, hitTempo } = await import('/src/components/tempoLane.ts');
@@ -73,8 +76,89 @@ module.exports = async function checkTempoCurve(page) {
     pointer(canvas, 'pointerup', x + 14, y + 5);
     get().undo();
     check(current() === cp, '撤销时间轴拖动未还原');
+    get().undo();
+    await paint();
+
+    const lock = find('.kf-curve-lock');
+    const select = async mode => {
+      const old = get().snapshot.keyframes;
+      lock.value = mode;
+      lock.dispatchEvent(new Event('change', { bubbles: true }));
+      await paint();
+      const [a, b] = get().snapshot.keyframes;
+      check(a.rightBpm === old[0].rightBpm && b.leftBpm === old[1].leftBpm &&
+        a.curveToNext?.custom === old[0].curveToNext?.custom, '切换模式改变了曲线或速度');
+      check((a.curveToNext.fixed ?? 'both') === mode, '固定模式未生效');
+      checkTime();
+    };
+    const shape = label => [...document.querySelectorAll('.kf-transition button')].find(el => el.innerText === label);
+    check(lock.value === 'both' && !shape('缓入'), '新段没有默认固定两端');
+    await select('left');
+    shape('缓入').click();
+    await paint();
+    checkTime();
+    const left = get().snapshot.keyframes;
+    check(left[0].rightBpm === a.rightBpm && left[1].leftBpm > a.rightBpm + 65, '固定左侧速度时缓入未补偿右端');
+    get().setSelectedKeyframeId(b.id, 'left');
+    await paint();
+    const bar = find('.ramp-bar');
+    check(bar.scrollWidth <= bar.clientWidth + 1, '最小窗口的单侧模式编辑栏溢出 ' + bar.scrollWidth + '/' + bar.clientWidth);
+    check(lock.value === 'left', '从终点选中同段时固定模式改变');
+    await select('right');
+    const fixedEnd = left[1].leftBpm;
+    shape('缓出').click();
+    await paint();
+    checkTime();
+    check(get().snapshot.keyframes[1].leftBpm === fixedEnd && get().snapshot.initialBpm < a.rightBpm, '固定右侧速度未补偿左端');
+    const fixedShape = get().snapshot;
+    pointer(p1, 'pointerdown', 10, 60);
+    pointer(svg, 'pointermove', 18, 55);
+    pointer(svg, 'pointerup', 18, 55);
+    await paint();
+    checkTime();
+    check(current().x2 === 0.58 && current().y2 === 1 && get().snapshot.initialBpm !== fixedShape.initialBpm &&
+      get().snapshot.keyframes[1].leftBpm === fixedEnd, '单侧模式小图仍在联动手柄');
+    find('.kf-bezier-group button').click();
+    await paint();
+    checkTime();
+    check(Math.abs(get().snapshot.initialBpm - fixedShape.initialBpm) < 1e-8 && shape('缓出').ariaPressed === 'true',
+      '恢复预设未同步另一端速度');
+    await select('both');
+    check(!shape('线性') && shape('缓出'), '切回固定两端时未按本段时长筛选预设');
+
+    await select('left');
+    shape('线性').click();
+    await paint();
+    const baseline = get();
+    const frames = baseline.snapshot.keyframes;
+    const rect = canvas.getBoundingClientRect();
+    const axis = tempoAxis(frames, RULER_HEIGHT, rect.height - RULER_HEIGHT);
+    const start = frames[0].rightBpm, stop = frames[1].leftBpm;
+    const mx = rect.left + (end / 3 - baseline.timelineViewStartSec) * baseline.timelinePxPerSec;
+    const my = rect.top + axis.yAt(start + (stop - start) / 3);
+    pointer(canvas, 'pointerdown', mx, my);
+    pointer(canvas, 'pointermove', mx + 7, my - 4);
+    await paint();
+    checkTime();
+    const movedEnd = get().snapshot.keyframes[1].leftBpm;
+    check(current().x2 === 2/3 && current().y2 === 2/3 && movedEnd !== stop, '单侧模式时间轴仍在联动手柄');
+    check(Math.abs(rect.top + axis.yAt(start + (movedEnd - start) * current().y1) - my + 4) < 0.1,
+      '单侧模式时间轴手柄没有跟随鼠标');
+    pointer(canvas, 'pointerup', mx + 7, my - 4);
+    get().undo();
+    check(get().snapshot === baseline.snapshot, '单侧手柄和速度未一起撤销');
+    get().editSpeed(b.id, 'left', 'point', 499);
+    await paint();
+    check(shape('缓入').disabled && !shape('缓出').disabled, '超出 BPM 范围的预设应禁用');
+    get().editSpeed(a.id, 'right', 'point', 136.12345671);
+    get().editSpeed(b.id, 'left', 'point', 136.12345676);
+    await paint();
+    check(bar.scrollWidth <= bar.clientWidth + 1 && find('.kf-audition-btn').offsetHeight < 40 &&
+      find('.kf-transition').getBoundingClientRect().right < svg.getBoundingClientRect().left,
+      '长小数速度挤占了试听或曲线编辑区');
     await get().loadDemoScore();
     await paint();
   })()`, true);
-  console.log('变速预设、两处手柄联动、轨道缩放命中、锁定时长与撤销重做通过');
+  window.setSize(...size);
+  console.log('三种固定模式、两处手柄、单侧调速、超限预设、锁定时长、最小窗口及撤销重做通过');
 };

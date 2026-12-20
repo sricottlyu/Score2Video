@@ -38,7 +38,7 @@
    - 自动提取曲谱内嵌的初始 `BPM`、拍号及中途变速/变拍信息（识别失败则留空由用户填写）。
    - 时间轴支持横向平滑缩放、显示每一拍刻度与每小节分隔线，提供可手动开关的拍点/小节线磁力吸附。
    - 支持像插入关键帧一样在中途修改 `BPM` 与拍号，时间轴刻度即时重算刷新。
-   - 连续变速（渐快/渐慢）提供独立的速度曲线编辑轨：内置 3 种预设过渡（线性、先慢后快、先快后慢），支持通过**三次贝塞尔曲线控制手柄**手动微调曲线形态，配备一键恢复预设、带 1 小节助跑的变速段局部试听，以及全局撤回/重做（`Ctrl+Z` / `Ctrl+Y`）。
+   - 渐快和渐慢使用独立的速度曲线轨。用户可固定两端或单侧速度，通过**三次贝塞尔曲线控制手柄**或可用预设调整形状。支持恢复预设、带一小节助跑的局部试听、撤销和重做（`Ctrl+Z` / `Ctrl+Y`）。
 6. **双模式工具栏与实录音频毫秒级对轨**：
    - 支持导入外部音频（`WAV`、`MP3`、`FLAC`、`OGG`、`AAC`/`M4A`），在时间轴上渲染清晰的音频波形图，支持 `1ms` 精度的音频起始位置拖拽（包括拖入 `0` 秒前的负时间区域）与右键数值输入。
    - 提供手动开关**“保留 0 秒前音频”**（默认关闭）以及外部音频首尾两根裁剪线（**起始裁剪线**与**结束裁剪线**），被裁剪或屏蔽的音频片段在时间轴波形上置灰显示并在导出时丢弃。
@@ -132,7 +132,9 @@ flowchart LR
 2. **速度关键帧与分段计时**
    - 位置 $s_i$ 以四分音符拍为单位。每帧的左速度 $L_i$ 和右速度 $R_i$ 独立。第一帧只有右速度，末帧只有左速度。同一帧左右速度不同时，速度在该拍点突变。
    - 一段从 $R_i$ 连接到 $L_{i+1}$。两端相等时按匀速处理，保留该段的曲线设置。两端不同时恢复所选预设或自定义曲线，首次默认线性。小图和时间轴的横轴都表示经过的时间，纵轴都表示速度。渐慢时两图均向右下方倾斜。
-   - 变速段的曲线编辑锁定两端速度和时刻。保持单位曲线下的面积，拖动时把另一手柄投影到等面积直线的可行部分。碰到单调性或手柄边界时限制主动手柄。两处共用同一组控制点。新段提供「线性」「两端缓」「中间缓」，已有非对称曲线只提供等时预设。改速度、转匀速和对轨仍按各自操作重算时长。
+   - 调整变速曲线时保持本段起止时刻和相邻段不变。两处视图共用同一组控制点。切换固定模式只修改本段设置，沿用原计时，支持撤销和重做。每段随工程保存，切分后两段独立继承。新段和未记录模式的旧段默认固定两端。手动改速、转匀速和对轨仍按各自规则重算时长。
+   - **固定两端速度**时，保持单位曲线下的面积，把另一手柄投影到等面积直线的可行部分。碰到单调性或手柄边界时限制主动手柄。线性段提供「线性」「两端缓」「中间缓」，非对称曲线只提供等时预设。
+   - **固定左侧速度**保留本段起速，**固定右侧速度**保留末速。两个手柄可独立调整，另提供「缓入」「缓出」。设单位曲线面积为 $w$，平均速度为 $(1-w)R_i+wL_{i+1}$。改变面积后，根据原平均速度反算未固定端的速度。仅修改本段内侧速度，首速变化同步更新预备拍。到达 10–500 BPM 的边界时限制手柄，超界预设和恢复按钮置灰。时间轴按实际速度换算手柄位置，小图按新端点缩放。
    - 设 $T$ 为段长（秒），$u$ 为段内时间进度，$E$ 为三次贝塞尔缓动函数。由速度积分得到经过的拍数，整段拍数决定时长。
      $$u = \frac{t-t_i}{T}, \qquad B(u) = R_i + (L_{i+1} - R_i) E(u)$$
      $$T = \frac{60(s_{i+1} - s_i)}{\int_0^1 B(v)\,\mathrm{d}v}, \qquad s(t) = s_i + \frac{T}{60}\int_0^u B(v)\,\mathrm{d}v$$
@@ -238,7 +240,7 @@ Existing workflows suffer from major pain points:
    - Automatically detect initial `BPM`, time signatures, and mid-song tempo/signature changes from the score file (leaving fields blank for manual user input if detection fails).
    - Provide a horizontally zoomable timeline displaying beat ticks and measure lines, with a manual toggle for magnetic snapping to beats and barlines.
    - Allow inserting mid-song keyframes to change `BPM` and time signatures, updating timeline beat/measure grids instantaneously.
-   - Provide a dedicated Tempo Curve lane for gradual tempo changes (`accel.` / `rit.`): offer 3 built-in curve presets (Linear, Ease-In, Ease-Out), manual curve shaping via **Cubic Bézier control handles**, one-click reset to preset, localized segment auditioning (with an automatic 1-measure lead-in), and full Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
+   - A dedicated tempo lane supports accelerando and ritardando. Lock both tempos or either endpoint and shape the ramp with **cubic Bézier handles** or compatible presets. Support preset reset, local audition with a one-measure lead-in, undo and redo (`Ctrl+Z` / `Ctrl+Y`).
 6. **Dual Tool Modes & Millisecond Live-Audio Alignment**:
    - Support importing external audio (`WAV`, `MP3`, `FLAC`, `OGG`, `AAC`/`M4A`) with clear audio waveform rendering on the timeline and `1ms`-precision audio start offset adjustment (including dragging into negative time before `0s` or right-click numeric entry).
    - Provide an explicit **"Keep Pre-0s Audio"** toggle (default: off) together with draggable/editable **Start Trim** and **End Trim** lines on the external audio clip, visually graying out and discarding trimmed/masked segments on export.
@@ -332,7 +334,9 @@ flowchart LR
 2. **Tempo keyframes and segment timing**
    - Positions $s_i$ are measured in quarter-note beats. Each keyframe has independent incoming and outgoing tempos $L_i$ and $R_i$. The first keyframe has only an outgoing tempo, the last only an incoming tempo. Different values on one keyframe create an instantaneous change.
    - A segment connects $R_i$ to $L_{i+1}$. Equal values give constant tempo and retain the segment’s curve settings. Different values restore the selected preset or custom curve, defaulting to linear. Both the curve editor and timeline plot tempo against elapsed time. Slowing down produces a downward slope in both views.
-   - Shaping a ramp preserves both endpoint tempos and times. Keep the area under the normalized curve constant by projecting the opposite handle onto the feasible portion of the equal-area line. Limit the active handle at monotonicity or handle bounds. Both views share the control points. New ramps offer Linear, Gentle Ends and Gentle Middle. Existing asymmetric curves offer only presets with the same duration. Tempo changes, flattening and alignment retain their own timing rules.
+   - Shaping a ramp preserves both endpoint times and neighboring segments. Both views share control points. Changing the lock mode affects only that segment's settings, reuses its timing and supports undo and redo. Projects store the mode for each segment. Split segments inherit independent copies. New segments and older segments without a mode default to locking both tempos. Direct tempo edits, flattening and alignment retain their own timing rules.
+   - **Lock both tempos** preserves the area under the normalized curve by projecting the opposite handle onto the feasible part of the equal-area line. Limit the active handle at monotonicity or handle bounds. Linear ramps offer Linear, Gentle Ends and Gentle Middle. Asymmetric ramps offer only presets with the same duration.
+   - **Lock left tempo** keeps the starting tempo and **Lock right tempo** keeps the ending tempo. The handles move independently and Ease In and Ease Out are also offered. For normalized area $w$, the average tempo is $(1-w)R_i+wL_{i+1}$. Solve for the unlocked endpoint using the original average after changing the area. Only the tempo inside the ramp changes. Changes to the opening tempo also update the count-in. Limit drags at 10–500 BPM and disable presets and resets outside that range. The timeline uses actual tempo coordinates while the editor scales to the new endpoints.
    - Let $T$ be the duration in seconds, $u$ the elapsed fraction of that duration and $E$ a cubic Bézier easing function. Integrating tempo gives the beats played. The total beat count determines the duration.
      $$u = \frac{t-t_i}{T}, \qquad B(u) = R_i + (L_{i+1} - R_i) E(u)$$
      $$T = \frac{60(s_{i+1} - s_i)}{\int_0^1 B(v)\,\mathrm{d}v}, \qquad s(t) = s_i + \frac{T}{60}\int_0^u B(v)\,\mathrm{d}v$$

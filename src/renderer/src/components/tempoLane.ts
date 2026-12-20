@@ -43,6 +43,7 @@ export interface Handle extends Point {
   id: string;
   point: 1 | 2;
   cp: BezierControlPoints;
+  fixed?: SpeedSide;
   width: number;
   height: number;
 }
@@ -123,7 +124,7 @@ export function drawTempoLane(
       const y = y0 + cp[point === 1 ? 'y1' : 'y2'] * (y1 - y0);
       // 与节点重合的手柄通过属性栏编辑，避免遮挡三角形。
       if (Math.hypot(x - x0, y - y0) < 15 || Math.hypot(x - x1, y - y1) < 15) continue;
-      handles.push({ x, y, point, id: a.id, cp, width: x1 - x0, height: y1 - y0 });
+      handles.push({ x, y, point, id: a.id, cp, fixed: a.curveToNext?.fixed, width: x1 - x0, height: y1 - y0 });
       ctx.beginPath();
       ctx.setLineDash([3, 3]);
       ctx.moveTo(point === 1 ? x0 : x1, point === 1 ? y0 : y1);

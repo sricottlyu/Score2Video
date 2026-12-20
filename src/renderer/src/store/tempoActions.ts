@@ -6,7 +6,7 @@ import type { ProjectEdits, PlayheadAnchor } from './projectEdits';
 import type { ProjectAccess, ProjectStoreState } from './projectStore';
 
 type TempoActions = Pick<ProjectStoreState, 'setInitialBpm' | 'setOpeningTimeSignature' | 'insertKeyframe' |
-  'editSpeed' | 'makeSegmentUniform' | 'deleteKeyframe' | 'updateKeyframeTransition' |
+  'editSpeed' | 'makeSegmentUniform' | 'deleteKeyframe' | 'setCurveLock' | 'updateKeyframeTransition' |
   'setMeasureTimeSignature' | 'alignBarline'>;
 
 export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits): TempoActions {
@@ -65,6 +65,10 @@ export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits):
 
     deleteKeyframe: id => {
       changeTempo(true, engine => engine.deleteTempoKeyframe(id) && emptySelection);
+    },
+
+    setCurveLock: (id, lock) => {
+      changeTempo(true, engine => engine.setCurveLock(id, lock) && {}, { anchor: 'time' });
     },
 
     updateKeyframeTransition: (id, mode, cp, commit = true) => {

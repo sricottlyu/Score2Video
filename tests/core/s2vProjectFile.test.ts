@@ -119,6 +119,17 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
     const split = serializeS2vProject({ ...doc, snapshot: { ...doc.snapshot, keyframes } });
     expect(parseS2vProject(split).snapshot.keyframes).toEqual(keyframes);
 
+    engine.setCurveLock('a', 'left');
+    engine.setCurveLock(keyframes[1].id, 'right');
+    const edited = engine.getKeyframes();
+    const saved = serializeS2vProject({ ...doc, snapshot: { ...doc.snapshot, keyframes: edited } });
+    const reloaded = parseS2vProject(saved).snapshot;
+    expect(reloaded.keyframes).toEqual(edited);
+    expect(reloaded.keyframes.slice(0, 2).map(k => k.curveToNext?.fixed)).toEqual(['left', 'right']);
+    const invalid = JSON.parse(saved);
+    invalid.snapshot.keyframes[0].curveToNext.fixed = 'other';
+    expect(parseS2vProject(JSON.stringify(invalid)).snapshot.keyframes[0].curveToNext?.fixed).toBeUndefined();
+
     const legacy = parseS2vProject(JSON.stringify({ ...doc, version: 1, snapshot: {
       ...doc.snapshot, anchors: [{ measureIndex: 1, targetTimeSec: 1.739 }],
       keyframes: [

@@ -5,7 +5,7 @@ import type { EditableProjectSnapshot, ThemePreset, VisualAppearanceState } from
 import type { LoadedScoreBundle, StaffDisplayMode } from '@core/score/scoreLoader';
 import { DEFAULT_ANCHOR_RATIO, clampAnchorRatio } from '@core/spatial/playheadChoreography';
 import type { TempoMap } from '@core/tempo/tempoMap';
-import type { Alignment, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
+import type { Alignment, CurveLock, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
 import type { BezierControlPoints, BezierPresetName } from '@core/tempo/cubicBezier';
 import { DEFAULT_PX_PER_SEC, clampTimelineZoom } from '@core/timeline/magneticSnap';
 import { createProjectEdits, deriveTiming } from './projectEdits';
@@ -150,6 +150,7 @@ export interface ProjectStoreState extends TempoSelection {
   insertKeyframe: (beat: number) => void;
   editSpeed: (id: string, side: SpeedSide, edit: SpeedEdit, bpm: number, commit?: boolean) => void;
   makeSegmentUniform: (id: string, side: SpeedSide) => void;
+  setCurveLock: (id: string, lock: CurveLock) => void;
   deleteKeyframe: (keyframeId: string) => void;
   updateKeyframeTransition: (
     keyframeId: string, mode: BezierPresetName | 'customBezier', cp?: BezierControlPoints, commit?: boolean

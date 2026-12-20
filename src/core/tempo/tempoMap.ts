@@ -1,12 +1,12 @@
-import { constrainCurve, matchesDuration } from './curveEditing';
+import { planRampEdit } from './rampEdit';
 import { floorIndex } from '../floorIndex';
 import { measureIndexAt, mapWrittenOffset, pulseCount, pulseLength, type MeasureTimingInfo } from './measureTiming';
 import {
   splitBezier, type BezierControlPoints, type BezierPresetName
 } from './cubicBezier';
 import {
-  TempoSegment, clampBpm, curvePoints, durationEditor, isUniform, legacyTimeCurve,
-  type Alignment, type SpeedEdit, type SpeedSide, type TempoKeyframe
+  TempoSegment, clampBpm, durationEditor, isUniform,
+  type Alignment, type CurveLock, type SpeedEdit, type SpeedSide, type TempoKeyframe
 } from './tempoSegment';
 
 export { clampBpm, type TempoKeyframe } from './tempoSegment';
@@ -98,6 +98,7 @@ export class TempoMap {
   public getKeyframes() { return this.keyframes.map(k => ({ ...k })); }
   public getTotalBeats() { return this.totalBeats; }
   public getScoreEndTimeSec() { return this.totalTime; }
+  public sharesTimingWith(other: TempoMap) { return this.segments === other.segments; }
 
   public getBarStartBeat(index: number): number {
     return index <= 0 ? 0 : this.measures[index]?.startBeat ?? this.totalBeats;
@@ -276,24 +277,26 @@ export class TempoMapEngine extends TempoMap {
     return true;
   }
 
+  // 切换约束不改曲线、拍点或速度。保留原计时段，试听无需重排。
+  public setCurveLock(id: string, lock: CurveLock): boolean {
+    const s = this.segmentForSide(id, 'right');
+    if (!s || isUniform(s.a, s.b) || s.a.curveToNext?.legacyBeat) return false;
+    const curve = { preset: 'linear' as const, ...s.a.curveToNext };
+    if ((curve.fixed ?? 'both') === lock) return false;
+    if (lock === 'both') delete curve.fixed;
+    else curve.fixed = lock;
+    s.a.curveToNext = curve;
+    return true;
+  }
+
   public setCurve(id: string, mode: BezierPresetName | 'customBezier', cp?: BezierControlPoints): boolean {
     const s = this.segmentForSide(id, 'right');
-    if (!s || isUniform(s.a, s.b)) return false;
-    const previous = s.a.curveToNext;
-    const original = curvePoints(s.a);
-    if (previous?.legacyBeat) {
-      if (mode !== 'customBezier' || cp) return false;
-      const custom = legacyTimeCurve(s.a, s.b);
-      if (!custom) return false;
-      s.a.curveToNext = { preset: previous.preset, custom };
-    } else if (mode === 'customBezier') {
-      const custom = cp ? constrainCurve(original, cp) : original;
-      if (!custom) return false;
-      if (!cp || custom !== original) s.a.curveToNext = { preset: previous?.preset ?? 'linear', custom };
-    } else {
-      if (!matchesDuration(original, mode)) return false;
-      s.a.curveToNext = { preset: mode };
-    }
+    if (!s) return false;
+    const edit = planRampEdit(s.a, s.b, mode, cp);
+    if (!edit) return false;
+    s.a.rightBpm = edit.start;
+    s.b.leftBpm = edit.end;
+    s.a.curveToNext = edit.curve;
     this.rebuild();
     return true;
   }

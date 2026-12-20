@@ -74,6 +74,45 @@ describe('时间轴跟随编辑目标', () => {
     expect(get().scoreEndTimeSec).toBe(original);
   });
 
+  it('切换固定侧复用计时，单侧调整首速同步预备拍，拖动和切换均可单步撤销', () => {
+    const [a, b] = get().snapshot.keyframes;
+    get().editSpeed(b.id, 'left', 'point', 175);
+    get().setSelectedKeyframeId(b.id, 'left');
+    const before = get();
+    get().setCurveLock(a.id, 'right');
+    const locked = get();
+    expect(locked.tempoEngine.sharesTimingWith(before.tempoEngine)).toBe(true);
+    expect(before.snapshot.keyframes[0].curveToNext?.fixed).toBeUndefined();
+    expect(locked.snapshot.keyframes[0].curveToNext?.fixed).toBe('right');
+    get().undo();
+    expect(get().snapshot).toBe(before.snapshot);
+    get().redo();
+    expect(get().snapshot).toBe(locked.snapshot);
+    get().seekToTimeSec(-1);
+    const initialBeat = cursorBeat();
+    const cp = { x1: 1 / 3, y1: 0.6, x2: 2 / 3, y2: 2 / 3 };
+    get().beginInteractiveEdit();
+    get().updateKeyframeTransition(a.id, 'customBezier', cp, false);
+    expect(get().snapshot.initialBpm).not.toBe(120);
+    expect(get().snapshot.initialBpm).toBe(get().tempoEngine.bpmAtBeat(0));
+    expect(get().snapshot.keyframes[1].leftBpm).toBe(175);
+    expect(get().scoreEndTimeSec).toBeCloseTo(before.scoreEndTimeSec, 9);
+    expect(cursorBeat()).toBeCloseTo(initialBeat, 9);
+    get().cancelInteractiveEdit();
+    expect(get().snapshot).toBe(locked.snapshot);
+    get().beginInteractiveEdit();
+    for (const y1 of [0.35, 0.4, 0.6]) {
+      get().updateKeyframeTransition(a.id, 'customBezier', { ...cp, y1 }, false);
+    }
+    get().commitInteractiveEdit();
+    const edited = get().snapshot;
+    expect(edited.keyframes[0].curveToNext?.custom).toEqual(cp);
+    get().undo();
+    expect(get().snapshot).toBe(locked.snapshot);
+    get().redo();
+    expect(get().snapshot).toBe(edited);
+  });
+
   it('预备拍跟开头速度一起换算，播放中的时钟保持连续', () => {
     get().seekToTimeSec(-1.5);
     get().setInitialBpm(240);

@@ -137,6 +137,100 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
     }
   });
 
+  it.each([
+    ['left', 100, 160], ['right', 100, 160], ['left', 160, 100], ['right', 160, 100]
+  ] as const)('固定 %s，%i → %i 的两个手柄可独立编辑，邻段和时刻不动', (fixed, start, end) => {
+    const engine = new TempoMapEngine({ measures: createStandardMeasures(4), keyframes: [
+      { id: 'a', beat: 4, leftBpm: 98, rightBpm: start },
+      { id: 'b', beat: 12, leftBpm: end, rightBpm: 172 }
+    ] });
+    const times = [2, 4, 12, 13, 16].map(beat => [beat, engine.beatToTimeSec(beat)]);
+    const inside = engine.beatToTimeSec(8);
+    expect(engine.setCurveLock('a', fixed)).toBe(true);
+    expect(engine.beatToTimeSec(8)).toBe(inside);
+    const first = { ...BEZIER_PRESETS.linear, x1: 0.5, y1: 0.1 };
+    const second = { ...first, x2: 0.7, y2: 0.9 };
+    for (const cp of [first, second]) {
+      expect(engine.setCurve('a', 'customBezier', cp)).toBe(true);
+      const [, a, b] = engine.getKeyframes();
+      expect(a.curveToNext).toEqual({ preset: 'linear', fixed, custom: cp });
+      expect([a.leftBpm, b.rightBpm]).toEqual([98, 172]);
+      expect(fixed === 'left' ? a.rightBpm : b.leftBpm).toBe(fixed === 'left' ? start : end);
+      expect(fixed === 'left' ? b.leftBpm : a.rightBpm).not.toBeCloseTo(fixed === 'left' ? end : start, 5);
+      expect(engine.beatToTimeSec(8)).not.toBeCloseTo(inside, 5);
+      for (const [beat, time] of times) expect(engine.beatToTimeSec(beat)).toBeCloseTo(time, 10);
+    }
+    for (const preset of ['easeIn', 'easeOut', 'linear'] as const) {
+      expect(engine.setCurve('a', preset)).toBe(true);
+      expect(engine.getKeyframes()[1].curveToNext).toEqual({ preset, fixed });
+      expect(engine.beatToTimeSec(12)).toBeCloseTo(times[2][1], 10);
+    }
+    expect(engine.getKeyframes()[1].rightBpm).toBeCloseTo(start, 10);
+    expect(engine.getKeyframes()[2].leftBpm).toBeCloseTo(end, 10);
+    expect(engine.setCurveLock('a', 'both')).toBe(true);
+    expect(engine.setCurve('a', 'easeIn')).toBe(false);
+    expect(engine.getKeyframes()[1].curveToNext).toEqual({ preset: 'linear' });
+  });
+
+  it.each([
+    ['left', 100, 470, 500], ['left', 220, 30, 10],
+    ['right', 470, 100, 500], ['right', 30, 220, 10]
+  ] as const)('固定 %s，%i → %i 时限制拖动至 %i BPM，拒绝不可达预设', (fixed, start, end, limit) => {
+    const { engine, id } = standard();
+    engine.editSpeed('start', 'right', 'point', start);
+    engine.editSpeed(id, 'left', 'point', end);
+    engine.setCurveLock('start', fixed);
+    const before = engine.getKeyframes();
+    const time = engine.beatToTimeSec(8);
+    expect(engine.setCurve('start', fixed === 'left' ? 'easeIn' : 'easeOut')).toBe(false);
+    expect(engine.getKeyframes()).toEqual(before);
+    const cp = { ...BEZIER_PRESETS.linear, x1: fixed === 'left' ? 1 : 0, y1: fixed === 'left' ? 0 : 1 };
+    expect(engine.setCurve('start', 'customBezier', cp)).toBe(true);
+    const [a, b] = engine.getKeyframes();
+    expect(fixed === 'left' ? b.leftBpm : a.rightBpm).toBeCloseTo(limit, 9);
+    expect(a.curveToNext!.custom!.x2).toBe(cp.x2);
+    expect(engine.beatToTimeSec(8)).toBeCloseTo(time, 10);
+    expect(engine.beatToTimeSec(engine.timeSecToBeat(time * 0.61))).toBeCloseTo(time * 0.61, 9);
+  });
+
+  it('切分继承锁定侧，之后分别编辑，转为匀速再拉开不丢设置', () => {
+    const { engine, id } = standard();
+    expect(engine.setCurveLock('start', 'left')).toBe(false);
+    engine.editSpeed(id, 'left', 'point', 180);
+    engine.setCurveLock('start', 'right');
+    engine.setCurve('start', 'easeIn');
+    const time = engine.getScoreEndTimeSec();
+    const split = engine.insertKeyframe(3);
+    expect(engine.getKeyframes().slice(0, 2).map(f => f.curveToNext?.fixed)).toEqual(['right', 'right']);
+    engine.setCurveLock(split, 'left');
+    expect(engine.getScoreEndTimeSec()).toBeCloseTo(time, 10);
+    engine.makeSegmentUniform(split, 'right');
+    engine.editSpeed(id, 'left', 'point', 200);
+    expect(engine.getKeyframes().map(f => f.curveToNext?.fixed)).toEqual(['right', 'left', undefined, undefined]);
+  });
+
+  it.each(['left', 'right'] as const)('固定 %s 反复调整切分后的外伸手柄，起止时刻和曲尾不漂移', fixed => {
+    const engine = existingRamp({ x1: 0.25, y1: 1, x2: 0.75, y2: 0 }, 260);
+    const id = engine.insertKeyframe(1.5);
+    const times = [1.5, 8, 16].map(beat => engine.beatToTimeSec(beat));
+    const [, a, b] = engine.getKeyframes();
+    expect(a.curveToNext!.custom!.y2).toBeLessThan(0);
+    engine.setCurveLock(id, fixed);
+    for (let i = 0; i < 1000; i++) {
+      const cp = engine.getKeyframes()[1].curveToNext!.custom!;
+      const x = 0.5 + Math.sin(0.41 * i), y = 0.5 + Math.cos(0.79 * i);
+      const next = i % 2 ? { ...cp, x2: x, y2: y } : { ...cp, x1: x, y1: y };
+      expect(engine.setCurve(id, 'customBezier', next)).toBe(true);
+      const [, left, right] = engine.getKeyframes();
+      const result = left.curveToNext!.custom!;
+      expect(result).toEqual(clampBezierControlPoints(result, cp));
+      expect(fixed === 'left' ? left.rightBpm : right.leftBpm).toBe(fixed === 'left' ? a.rightBpm : b.leftBpm);
+      expect(engine.beatToTimeSec(8)).toBeCloseTo(times[1], 9);
+    }
+    expect(engine.beatToTimeSec(1.5)).toBe(times[0]);
+    expect(engine.getScoreEndTimeSec()).toBeCloseTo(times[2], 9);
+  });
+
   function existingRamp(custom: typeof BEZIER_PRESETS.linear, end: number) {
     return new TempoMapEngine({
       measures: createStandardMeasures(4),

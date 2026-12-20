@@ -9,18 +9,63 @@ export function curveMean(cp: BezierControlPoints) {
   return 0.5 + 0.15 * areaOffset(cp);
 }
 
+export function freeEndWeight(cp: BezierControlPoints, fixed: 'left' | 'right') {
+  return fixed === 'left' ? curveMean(cp) : 1 - curveMean(cp);
+}
+
+// 小图的纵轴随端点一起缩放，时间轴的纵轴则是实际 BPM。单侧固定时，
+// 手柄距固定端的高度 = 归一化距离 × 原权重 / 新权重。新权重对 y 是一次函数。
+export function timelineHandleTarget(
+  cp: BezierControlPoints, point: 1 | 2, dx: number, dy: number, fixed?: 'left' | 'right'
+): BezierControlPoints {
+  if (!dx && !dy) return cp;
+  const x = point === 1 ? 'x1' : 'x2', y = point === 1 ? 'y1' : 'y2';
+  if (!fixed) return { ...cp, [x]: cp[x] + dx, [y]: cp[y] + dy };
+  const moved = freeHandle(cp, point, cp[x] + dx, cp[y]);
+  const anchor = fixed === 'left' ? 0 : 1;
+  const distance = cp[y] + dy - anchor;
+  const weightAt = (value: number) => freeEndWeight({ ...moved, [y]: value }, fixed);
+  const slope = weightAt(1) - weightAt(0);
+  const denominator = freeEndWeight(cp, fixed) - distance * slope;
+  const target = denominator > 0 ? anchor + distance * weightAt(anchor) / denominator : Math.sign(distance) * 2;
+  return freeHandle(cp, point, moved[x], target);
+}
+
 export function matchesDuration(cp: BezierControlPoints, preset: BezierPresetName) {
   return Math.abs(curveMean(cp) - curveMean(BEZIER_PRESETS[preset])) < 1e-12;
 }
 
-// 两个编辑视图都提交从按下时起算的目标控制点。单柄交互由另一端补偿，
-// 一次替换两柄只接受已经等面积的曲线。
-export function constrainCurve(original: BezierControlPoints, requested: BezierControlPoints) {
+// 两个编辑视图都提交从按下时起算的控制点。固定两端时联动另一柄，
+// 固定一端时另一柄不动，允许的面积由可调端的速度范围决定。
+export function constrainCurve(
+  original: BezierControlPoints, requested: BezierControlPoints, range?: { min: number; max: number }
+) {
   const { x1, y1, x2, y2 } = requested;
-  if (x2 === original.x2 && y2 === original.y2) return moveCurveHandle(original, 1, x1, y1);
-  if (x1 === original.x1 && y1 === original.y1) return moveCurveHandle(original, 2, x2, y2);
-  const cp = clampBezierControlPoints(requested, original);
-  return Math.abs(curveMean(cp) - curveMean(original)) < 1e-12 ? cp : null;
+  const first = x2 === original.x2 && y2 === original.y2;
+  const second = x1 === original.x1 && y1 === original.y1;
+  if (first && second) return original;
+  if (!first && !second) {
+    const cp = clampBezierControlPoints(requested, original);
+    const mean = curveMean(cp);
+    const allowed = range ? mean >= range.min - 1e-12 && mean <= range.max + 1e-12 :
+      Math.abs(mean - curveMean(original)) < 1e-12;
+    return allowed ? cp : null;
+  }
+  if (!range) return first ? moveCurveHandle(original, 1, x1, y1) : moveCurveHandle(original, 2, x2, y2);
+
+  const point = first ? 1 : 2;
+  const target = freeHandle(original, point, first ? x1 : x2, first ? y1 : y2);
+  const mean = curveMean(target);
+  if (mean >= range.min && mean <= range.max) return target;
+  // 只有一个手柄在动时，面积沿拖动方向线性变化。精确停在速度边界，不能只截断 BPM。
+  const before = curveMean(original);
+  if (mean === before) return original;
+  const t = ((mean < range.min ? range.min : range.max) - before) / (mean - before);
+  if (t <= 0) return original;
+  const x = first ? 'x1' : 'x2', y = first ? 'y1' : 'y2';
+  return {
+    ...original, [x]: original[x] + t * (target[x] - original[x]), [y]: original[y] + t * (target[y] - original[y])
+  };
 }
 
 // 从按拍曲线显式转为按秒曲线时，向可用的极限形状收拢，保留原平均速度。
@@ -52,6 +97,18 @@ function oppositeBounds(first: number, second: number) {
   if (first <= 1 && second >= 0) return [0, 1];
   const d = Math.sqrt(Math.max(0, first * (4 - 3 * first)));
   return [Math.max(Math.min(0, second), (first - d) / 2), first <= 1 ? 1 : (first + d) / 2];
+}
+
+// 对切分后可能外伸的手柄，仅限制主动手柄，保持另一柄的归一化位置。
+function freeHandle(cp: BezierControlPoints, point: 1 | 2, x: number, y: number) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return cp;
+  function limit(value: number, first: number, second: number) {
+    const [lo, hi] = point === 1 ? oppositeBounds(1 - second, 1 - first) : oppositeBounds(first, second);
+    return point === 1 ? Math.max(1 - hi, Math.min(1 - lo, value)) : Math.max(lo, Math.min(hi, value));
+  }
+  const px = limit(x, cp.x1, cp.x2), py = limit(y, cp.y1, cp.y2);
+  if (point === 1 ? px === cp.x1 && py === cp.y1 : px === cp.x2 && py === cp.y2) return cp;
+  return point === 1 ? { ...cp, x1: px, y1: py } : { ...cp, x2: px, y2: py };
 }
 
 export function moveCurveHandle(
