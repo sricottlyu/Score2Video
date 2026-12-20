@@ -64,6 +64,9 @@ async function handle(command: WorkerCommand) {
 let done = Promise.resolve();
 self.onmessage = ({ data }: MessageEvent<WorkerCommand>) => {
   done = done.then(() => handle(data)).catch(error => {
-    postMessage({ id: playing?.id ?? 0, loaded: [...loaded], errors: [String(error)] } satisfies WorkerReply);
+    // 初始化失败时还没有本轮 playing，回报旧编号会让新请求永久等待。
+    const id = data.type === 'play' ? data.id : playing?.id ?? 0;
+    playing = undefined;
+    postMessage({ id, loaded: [...loaded], errors: [String(error)] } satisfies WorkerReply);
   });
 };

@@ -1,7 +1,7 @@
 // 生产入口真实读写、启动声音引擎。仅替换系统对话框，全部文件放进本轮独立测试目录。
 const { app, dialog } = require('electron');
 const assert = require('node:assert/strict');
-const { mkdtempSync, readFileSync } = require('node:fs');
+const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const profile = mkdtempSync(path.join(__dirname, '../out/desktop-'));
 process.env.PORTABLE_EXECUTABLE_DIR = profile;
@@ -10,8 +10,30 @@ app.setPath('userData', profile);
 let saves = 0;
 let confirms = 0;
 const target = id => path.join(profile, '演奏 ' + id + '.s2v');
+// 生成两秒单声道参考音，不依赖用户录音或系统编解码工具。
+function recording() {
+  const file = path.join(profile, '录音.wav');
+  const rate = 48000;
+  const data = Buffer.alloc(44 + rate * 2 * 2);
+  data.write('RIFF');
+  data.writeUInt32LE(data.length - 8, 4);
+  data.write('WAVEfmt ', 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(rate, 24);
+  data.writeUInt32LE(rate * 2, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write('data', 36);
+  data.writeUInt32LE(data.length - 44, 40);
+  for (let i = 0; i < rate * 2; i++) data.writeInt16LE(3000 * Math.sin(2 * Math.PI * 440 * i / rate), 44 + 2 * i);
+  writeFileSync(file, data);
+  return file;
+}
+let selected = target(1);
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: target(++saves) });
-dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [target(1)] });
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] });
 dialog.showMessageBox = async () => ({ response: ++confirms === 1 ? 2 : 1 });
 
 function fail(error) {
@@ -22,6 +44,8 @@ setTimeout(() => fail('超时'), 55000);
 app.once('browser-window-created', (_, win) => {
   const page = win.webContents;
   page.setAudioMuted(true);
+  // 测试窗口被其他窗口遮挡时也需要逐帧读取时间码。
+  page.setBackgroundThrottling(false);
   page.on('console-message', event => {
     if (event.level === 'error') console.error(event.message);
   });
@@ -31,7 +55,9 @@ app.once('browser-window-created', (_, win) => {
     const wait = code => run(`(async () => {
       const until = Date.now() + 10000;
       while (!(${code})) {
-        if (Date.now() > until) throw new Error('等待超时 ' + ${JSON.stringify(code)} + ' ' + document.body.innerText.slice(-600));
+        if (Date.now() > until) throw new Error('等待超时 ' + ${JSON.stringify(code)} + ' ' +
+          [document.visibilityState, window.meters?.[0]?.context.state, window.meters?.[0]?.context.currentTime] +
+          ' ' + document.body.innerText.slice(-600));
         await new Promise(r => setTimeout(r, 30));
       }
     })()`);
@@ -84,11 +110,12 @@ app.once('browser-window-created', (_, win) => {
           }
           return connect.call(this, destination, ...args);
         };
-        window.audible = () => meters.some(m => {
+        window.activeOutputs = () => meters.filter(m => {
           const data = new Float32Array(m.fftSize);
           m.getFloatTimeDomainData(data);
           return data.some(x => Math.abs(x) > 0.0001);
-        });
+        }).length;
+        window.audible = () => activeOutputs() > 0;
         void 0;
       }`);
       await click('.timeline-play-btn');
@@ -97,6 +124,33 @@ app.once('browser-window-created', (_, win) => {
       await click('.timeline-play-btn');
       await wait('!window.audible()');
       console.log('真实音频输出通过，预备拍和正谱均发声，暂停后静音');
+      selected = recording();
+      await click('.inspector-header nav button:first-child');
+      await wait('document.body.innerText.includes("导入外部音频")');
+      await run('[...document.querySelectorAll("button")].find(el => el.innerText.includes("导入外部音频")).click()');
+      const synth = 'button[title="内置乐器合成"]';
+      const metronome = 'button[title^="曲中节拍声"]';
+      await wait(`document.querySelector('${synth}').ariaPressed === 'false' && document.querySelector('.audio-card-head')`);
+      await click(synth);
+      await click(metronome);
+      await key('s');
+      await wait('!document.title.startsWith("*")');
+      const saved = JSON.parse(readFileSync(target(1), 'utf8')).snapshot;
+      assert.equal(saved.sound.songMode, 'both');
+      assert.equal(saved.sound.enabled, true);
+      assert.equal(saved.externalAudio.fingerprint.length, 64);
+      selected = target(1);
+      await key('n');
+      await wait('document.querySelector(".empty-stage-actions")');
+      await key('o');
+      await wait('document.querySelector(".audio-card-head") && document.querySelector(".alphatab-host svg")');
+      await click('.timeline-play-btn');
+      await wait('window.activeOutputs() === 2');
+      await click('.timeline-play-btn');
+      await wait('!window.audible()');
+      console.log('录音首次导入、快捷开关、保存重开、录音与合成双路输出和曲中节拍设置通过');
+      await click('.inspector-header nav button:nth-child(3)');
+      await wait('document.querySelector(".mix-solo")');
       await click('.mix-solo');
       await wait('document.title.startsWith("*")');
       win.close();

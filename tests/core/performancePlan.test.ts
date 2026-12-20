@@ -64,6 +64,17 @@ describe('展开谱到演奏事件', () => {
     expect(events.filter(e => e.type === 'off').map(e => e.time)).toEqual([0.75, 3, 4.5]);
   });
 
+  it('没有明确音色或已解除绑定的轨道保留独奏设置，但不能压掉其他乐器', () => {
+    const sound = defaultSound();
+    sound.tracks[0] = { ...trackMix(sound, 0), solo: true };
+    const unknown = score.tracks.map(t => t.index === 0 ? { ...t, program: null } : t);
+    expect(voiceRoutes(unknown, sound).map(v => v.gain)).toEqual([1, 1]);
+    sound.tracks[0].binding = { mode: 'none' };
+    expect(voiceRoutes(score.tracks, sound).map(v => v.gain)).toEqual([1, 1]);
+    sound.tracks[0].binding = { mode: 'auto' };
+    expect(voiceRoutes(score.tracks, sound).map(v => v.gain)).toEqual([1, 0, 0]);
+  });
+
   it('自动只取明确声明，手动允许跨库，静音及多轨独奏不影响绑定', () => {
     const tracks = score.tracks.map(t => t.index === 0 ? { ...t, program: null } : t);
     const sound = defaultSound();

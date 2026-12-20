@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FileMusic, Palette, RotateCcw, RotateCw, Volume2, X } from 'lucide-react';
+import { trackMix } from '@core/audio/mixSettings';
 import { startBankCatalog } from '@renderer/banks/catalog';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { AppearancePanel } from './AppearancePanel';
@@ -24,6 +25,11 @@ export function InspectorPanel() {
   const error = useProjectStore(s => s.loadError);
   const clear = useProjectStore(s => s.clearNotice);
   const projectId = useProjectStore(s => s.projectId);
+  const score = useProjectStore(s => s.scoreBundle);
+  const sound = useProjectStore(s => s.snapshot.sound);
+  const unassigned = score?.tracks.filter(t =>
+    t.program === null && trackMix(sound, t.index).binding.mode === 'auto'
+  ).length ?? 0;
 
   // 播放也需要音源目录，无需用户先打开「声音」。
   useEffect(startBankCatalog, []);
@@ -49,6 +55,11 @@ export function InspectorPanel() {
         <button className="alert-close-btn" aria-label="关闭通知" onClick={clear}><X size={12} /></button>
       </div>}
       {error && <div role="alert" className="alert-banner alert-error">{error}</div>}
+      {selected === 0 && sound.enabled && unassigned > 0 && (
+        <button type="button" className="alert-banner alert-warn" onClick={() => select(2)}>
+          {unassigned} 条轨道未指定音色，暂不发声。前往「声音」手动选择
+        </button>
+      )}
       <div key={selected} className="inspector-content"><Panel /></div>
     </aside>
   );

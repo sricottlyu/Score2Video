@@ -26,7 +26,7 @@ export class SynthStream {
   private node?: AudioWorkletNode;
   private version = 0;
   private loaded = new Set<string>();
-  private pending?: (reply?: WorkerReply) => void;
+  private pending?: (reply?: WorkerReply | Error) => void;
   private mix?: Mix;
 
   constructor(private readonly ctx: AudioContext, private readonly warn: (message: string) => void) {}
@@ -53,8 +53,12 @@ export class SynthStream {
       this.pending?.(data);
     };
     this.worker.onerror = this.node.onprocessorerror = () => {
-      this.warn('合成设备运行失败，请重新播放。');
+      const pending = this.pending;
+      this.pending = undefined;
+      const message = '合成设备运行失败，请重新播放。';
       this.close();
+      if (pending) pending(new Error(message));
+      else this.warn(message);
     };
     this.output({ type: 'link', port: link.port1 });
     this.send({ type: 'link', port: link.port2, rate: this.ctx.sampleRate });
@@ -84,9 +88,10 @@ export class SynthStream {
     this.connect();
     plan.routes = plan.routes.filter(r => !missing.has(r.font.id));
     for (const key of this.loaded) if (!refs.has(key) || missing.has(key)) this.loaded.delete(key);
-    const ready = new Promise<WorkerReply | undefined>(resolve => { this.pending = resolve; });
+    const ready = new Promise<WorkerReply | Error | undefined>(resolve => { this.pending = resolve; });
     this.send({ type: 'play', id, plan, start, files });
     const reply = await ready;
+    if (reply instanceof Error) throw reply;
     if (!reply || id !== this.version) return;
     this.pending = undefined;
     if (this.mix) this.send({ type: 'mix', mix: this.mix });

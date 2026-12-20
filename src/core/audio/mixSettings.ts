@@ -4,6 +4,12 @@ import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 // 工程只引用音源；音色目录、采样、解码状态属于运行时。
 export interface BankRef { id: string; name: string; path?: string }
 export interface Preset { bank: number; program: number; name: string }
+
+// SoundFont 的低字节保存 MIDI 高位库号和鼓组标记，高字节保存低位库号。
+export function soundFontBank(msb: number, lsb: number, drums = false) {
+  return msb + (drums ? 128 : 0) + lsb * 256;
+}
+
 export interface BankInfo extends BankRef {
   presets: Preset[];
   size: number;

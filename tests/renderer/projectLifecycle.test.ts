@@ -2,6 +2,8 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { useProjectStore } from '@renderer/store/projectStore';
 import type { RecoveryCopy, SaveProjectRequest } from '@shared/ipcTypes';
 import { decodeScore } from '@core/project/embeddedScore';
+import { voiceRoutes } from '@core/audio/performancePlan';
+import { trackMix } from '@core/audio/mixSettings';
 import { DEMO_ROCK_SCORE_TEX } from '@renderer/sample/demoRockScore';
 
 const get = useProjectStore.getState;
@@ -59,6 +61,24 @@ it('只比较提交的编辑；拖动时手动保存基线，撤销清除星号�
   expect(get().isDirty).toBe(false);
   get().setCountInBars(30);
   expect(get().snapshot.countInBars).toBe(16);
+});
+
+it('隐藏仍发声、静音仍显示，音量归零和撤销独立于显示选择', async () => {
+  const routes = () => voiceRoutes(get().scoreBundle!.tracks, get().snapshot.sound);
+  get().toggleTrackVisibility(0);
+  expect(get().snapshot.visibleTrackIndices).not.toContain(0);
+  expect(routes()[0].gain).toBe(1);
+  get().updateSound({ tracks: { 1: { ...trackMix(get().snapshot.sound, 1), mute: true } } });
+  expect(routes()[1].gain).toBe(0);
+  expect(get().snapshot.visibleTrackIndices).toContain(1);
+  get().updateSound({ gainDb: -6 });
+  get().updateSound({ gainDb: 0 });
+  get().undo();
+  expect(get().snapshot.sound.gainDb).toBe(-6);
+  await get().saveProjectToDisk();
+  await get().openProjectFromDisk();
+  expect(routes().map(route => route.gain)).toEqual([1, 0, 1]);
+  expect(get().snapshot.visibleTrackIndices).not.toContain(0);
 });
 
 it('另存为取消或失败时路径与修改不变，成功才改用新位置', async () => {

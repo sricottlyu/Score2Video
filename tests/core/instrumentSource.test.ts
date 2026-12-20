@@ -2,6 +2,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { strToU8, zipSync, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { loadAndPrepareAlphaTex, loadAndPrepareScore } from '@core/score/scoreLoader';
+import { readInstruments } from '@core/score/instrumentSource';
 import { DEMO_ROCK_SCORE_TEX } from '../../src/renderer/src/sample/demoRockScore';
 
 const xml = (partName: string, program?: string) => strToU8(`<?xml version="1.0" encoding="UTF-8"?>
@@ -15,6 +16,12 @@ ${program === undefined ? '<!-- <midi-program>7</midi-program> -->' : '<midi-pro
 <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>`);
 
 describe('只采用原谱明确给出的乐器', () => {
+  it('旋律轨的 MIDI 高位库号 1 对应音源库 1，不会误判为鼓组 128', () => {
+    const { tracks } = loadAndPrepareAlphaTex(DEMO_ROCK_SCORE_TEX).unrolledScore;
+    tracks[0].playbackInfo.bank = 1 << 7;
+    tracks[1].playbackInfo.bank = (2 << 7) | 3;
+    expect(readInstruments(DEMO_ROCK_SCORE_TEX, tracks).map(t => t.bank)).toEqual([1, 770, 128]);
+  });
   it.each([['', undefined, null], ['Bass', undefined, null], ['Bass', '1', 0], ['Bass','34',33],
     ['Lead', '0', null], ['Lead','129',null], ['Lead','10x',null]] as const)('%s 编号 %s', (name, p, result) => {
     const [track] = loadAndPrepareScore(xml(name,p)).tracks;

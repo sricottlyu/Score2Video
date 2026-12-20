@@ -1,5 +1,6 @@
 import type { model } from '@coderline/alphatab';
 import { SaxesParser } from 'saxes';
+import { soundFontBank } from '../audio/mixSettings';
 import { readScoreText } from './scoreContainer';
 
 type Declaration = number | 'declared' | undefined;
@@ -81,9 +82,9 @@ export function readInstruments(source: Uint8Array | string, tracks: model.Track
       return { program: null, bank: 0, reason: track.name ? '原谱只有轨名，未指定音色' : '原谱缺少乐器信息' };
     }
     if (!Number.isInteger(program) || program < 0 || program > 127 ||
-        (!drum && program !== info.program) || !Number.isInteger(info.bank) || info.bank < 0) {
+        (!drum && program !== info.program) || !Number.isInteger(info.bank) || info.bank < 0 || info.bank > 16383) {
       return { program: null, bank: 0, reason: '原谱音色编号无效或无法识别' };
     }
-    return { program, bank: drum ? 128 : info.bank };
+    return { program, bank: drum ? 128 : soundFontBank(info.bank >> 7, info.bank & 127) };
   });
 }

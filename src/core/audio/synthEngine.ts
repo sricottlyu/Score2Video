@@ -1,5 +1,6 @@
 import { SoundBankLoader, SpessaSynthProcessor, type BasicPreset, type MIDIController } from 'spessasynth_core';
 import type { Click, PerformanceEvent, VoiceRoute } from './performancePlan';
+import { soundFontBank } from './mixSettings';
 
 export interface SynthPlan {
   events: PerformanceEvent[];
@@ -29,7 +30,7 @@ class Bank {
   constructor(rate: number, bytes: ArrayBuffer) {
     const bank = SoundBankLoader.fromArrayBuffer(bytes);
     for (const p of bank.presets) {
-      const number = p.bankMSB + (p.isGMGSDrum ? 128 : 0) + p.bankLSB * 256;
+      const number = soundFontBank(p.bankMSB, p.bankLSB, p.isGMGSDrum);
       this.presets.set(number * 128 + p.program, p);
     }
     this.synth = new SpessaSynthProcessor(rate, {
@@ -71,8 +72,8 @@ function dispatch(part: Part, event: PerformanceEvent) {
       if (event.controller === 0 || event.controller === 32) {
         if (!part.route.manual && part.route.bank !== 128) {
           part.bank = event.controller === 0
-            ? event.value * 128 + part.bank % 128
-            : part.bank - part.bank % 128 + event.value;
+            ? soundFontBank(event.value, part.bank >> 8)
+            : soundFontBank(part.bank & 127, event.value);
           selectPreset(part);
         }
       } else {

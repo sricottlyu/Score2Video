@@ -31,11 +31,10 @@ export interface Click {
 
 export function voiceRoutes(tracks: ScoreTrackMetadata[], sound: SoundSettings): VoiceRoute[] {
   if (!sound.enabled) return [];
-  const solo = tracks.some(track => trackMix(sound, track.index).solo);
   const routes: VoiceRoute[] = [];
   for (const { index, program, bank } of tracks) {
     const mix = trackMix(sound, index);
-    const gain = mix.mute || (solo && !mix.solo) ? 0 : dbToLinearGain(mix.gainDb);
+    const gain = mix.mute ? 0 : dbToLinearGain(mix.gainDb);
     const binding = mix.binding;
     if (binding.mode === 'manual') {
       routes.push({ track: index, font: binding.font, bank: binding.preset.bank,
@@ -43,6 +42,10 @@ export function voiceRoutes(tracks: ScoreTrackMetadata[], sound: SoundSettings):
     } else if (binding.mode === 'auto' && program !== null) {
       routes.push({ track: index, font: sound.font, bank, program, manual: false, gain });
     }
+  }
+  // 解除音色绑定后仍保留用户的独奏偏好，只有已绑定的轨道参与独奏判断。
+  if (routes.some(route => trackMix(sound, route.track).solo)) {
+    for (const route of routes) if (!trackMix(sound, route.track).solo) route.gain = 0;
   }
   return routes;
 }
