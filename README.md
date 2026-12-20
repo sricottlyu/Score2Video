@@ -17,12 +17,12 @@
 
 ## 导入与速度编辑
 
-1. 在空白谱面中央点击 **导入曲谱文件**。也可以用下方的内置示例练习。
+1. 在空白谱面中央点击 **导入曲谱或工程文件**。选择 Guitar Pro 或 MusicXML 曲谱开始新工程，选择 `.s2v` 继续原工程。也可以用下方的内置示例练习。
 2. 按 `V` 进入指针模式。选中关键帧的左侧或右侧三角形，上下拖动或输入速度。**点操作**只改选中的一侧，**段操作**同时改变相邻匀速段的两端。点击曲线可选中该段起点的右侧。匀速段默认使用段操作，变速段默认使用点操作。
 3. 例如，要从 120 渐快到 160，随后立刻回到 120，在原本 120 的段落中间加一帧，用点操作把左侧改成 160。要让后段保持 160，再选右侧，用段操作改成 160。
 4. 按 `W` 进入对轨模式。单击小节线插入或选中关键帧，左右拖动对齐波形，右键可输入精确到毫秒的秒数。左右两侧分别按曲线选择默认操作，下一帧的时刻保持不变。若希望后段保持原速并随之平移，请在右侧选**不变**。第一小节线固定在零秒，要移动录音请拖动音频块。
 5. 拖动时按 `Esc` 取消。用 `Ctrl+Z` 撤销，`Ctrl+Y` 重做。暂停时，`V` 指针模式下调速或改曲线会保留拍点。`W` 对轨模式下保留绝对时间，可以先在波形上找到鼓点，再把小节线拖到游标。撤销和重做沿用原操作的规则。上下拖动调速时，关键帧的横向位置保持不动。手动选项在同一目标上保留。指针模式换帧或换侧、对轨模式换小节线后恢复自动选择。
-6. 曲线小图和时间轴都按经过的时间显示速度。选择线性从 120 渐快到 160 时，经过一半时间恰好是 140 BPM。缓入、缓出和自定义曲线也按时间计算。
+6. 先定好变速段的起点和终点，再用小图或时间轴调整形状。两处共用同一条速度曲线。**锁时长**表示切换预设或拖手柄时，两端时刻和速度都不动。另一个手柄自动补偿，到达可调边界时停止。新段可选「线性」「两端缓」「中间缓」，旧的非对称曲线只显示等时预设。点「试听」检查段内节奏。直接改速度、改成匀速或对轨仍能改变时长。
 7. 要把变速段改成匀速，选中想保留的那一侧，点击 **匀速**。例如从 120 渐快到 160 的一段，选终点左侧就全段保持 160，选起点右侧就全段保持 120。按一次 `Ctrl+Z` 可以恢复原速度和曲线。
 8. 左右浏览时间轴后，点击底部滚动条旁的 **回到游标** 可以找回播放位置，缩放保持不变。游标离开视野时按钮会亮起。在谱面上点击定位也会自动将离屏游标带回视野。
 
@@ -30,7 +30,7 @@
 
 - 导入曲谱或示例即创建工程。用 `Ctrl+N` 新建、`Ctrl+O` 打开、`Ctrl+S` 保存、`Ctrl+Shift+S` 另存为。也可直接拖入 `.s2v`。标题中的星号表示有未保存的修改。
 - 第 4 版 `.s2v` 内嵌原谱，保存画面、轨道、速度、录音对齐和混音。录音和自定义音源只存路径与内容指纹。换电脑时请一并带上这些文件，缺失时可单独定位或选目录搜索。
-- 打开第 1 至 3 版会沿用原有计时和声音设置。旧版按拍计时的曲线重新选型后改按秒计算，可能改变后续对轨。首次覆盖旧工程时另留一份带旧版本号的文件。以后每次覆盖会把上次存档留在同目录的 `.s2v.bak` 中，需要时可复制并改名为新的 `.s2v`。
+- 打开第 1 至 3 版会沿用原有计时和声音设置。旧版按拍计时的曲线可选择「转为按秒编辑」，保留两端时间和速度，段内拍点可能变化。无法等时转换时按钮置灰，原曲线仍可播放。首次覆盖旧工程时另留一份带旧版本号的文件。以后每次覆盖会把上次存档留在同目录的 `.s2v.bak` 中，需要时可复制并改名为新的 `.s2v`。
 - 在「工程」设置自动恢复间隔。默认每分钟为有变化的工程写一份恢复副本，每个工程最多五份，未命名工程也适用。异常退出后可选择版本、打开原件或稍后处理。恢复副本不会覆盖正式文件，恢复后首次保存会询问路径。
 
 ## 声音与音源库
@@ -99,12 +99,12 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 
 ## Importing a Score and Editing Tempo
 
-1. Click **Import Score File** in the center of the empty score area. The built-in example below it is available for practice.
+1. Click **Import Score or Project File** in the center of the empty score area. Choose a Guitar Pro or MusicXML score to start a project or a `.s2v` file to resume one. The built-in example below it is available for practice.
 2. Press `V` for the pointer. Select a keyframe’s left or right triangle, then drag vertically or type a tempo. **Point** changes the selected side. **Span** changes both ends of the adjacent constant-tempo segment. Clicking a curve selects the right side of its starting keyframe. Constant segments default to Span and ramps default to Point.
 3. To accelerate from 120 to 160 and immediately return to 120, add a keyframe halfway through a passage at 120. Use Point to change its left side to 160. To continue at 160 instead, select its right side and use Span to set it to 160.
 4. Press `W` for alignment. Click a barline to insert or select a keyframe, drag horizontally to match the waveform, or right-click to enter seconds with millisecond precision. Each side defaults to the operation for its own curve, keeping the next keyframe’s time fixed. Choose **Keep** on the right to shift the following music without changing its tempo. The first barline stays at zero. Drag the audio clip to move the recording.
 5. Press `Esc` to cancel a drag. Undo with `Ctrl+Z` and redo with `Ctrl+Y`. When paused, tempo and curve edits in Pointer mode (`V`) keep the same beat. Alignment mode (`W`) keeps the same time. Find a drum hit on the waveform, then drag a barline to the playhead. Undo and redo follow the original edit’s rule. A tempo drag keeps the keyframe at the same horizontal position. Manual choices stay with the current target. Switching keyframes or sides in Pointer mode or switching barlines in Alignment mode restores automatic selection.
-6. The curve editor and timeline both use elapsed time. A linear ramp from 120 to 160 reaches 140 BPM halfway through its duration. Ease-in, ease-out and custom curves use the same time scale.
+6. Set the start and end of the ramp, then shape the same tempo curve in the editor or timeline. **Duration locked** means presets and handle drags preserve both endpoint times and tempos. The other handle compensates automatically until the limit is reached. New ramps offer Linear, Gentle Ends and Gentle Middle. Existing asymmetric curves show only compatible presets. Audition the segment to check its internal timing. Direct tempo edits, flattening a ramp and barline alignment can still change duration.
 7. To flatten a ramp, select the side whose tempo you want to keep and click **Constant**. For a ramp from 120 to 160, select the left side of the end keyframe for a steady 160 or the right side of the start keyframe for a steady 120. Press `Ctrl+Z` once to restore the original tempo and curve.
 8. After panning, click **Return to Playhead** beside the timeline scrollbar to find the playhead at the current zoom. The button lights up when the playhead is off screen. Clicking the score to seek also brings an off-screen playhead back into view.
 
@@ -112,7 +112,7 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 
 - Importing a score or example creates a project. Use `Ctrl+N` for New, `Ctrl+O` for Open, `Ctrl+S` for Save and `Ctrl+Shift+S` for Save As. You can also drop a `.s2v` file. An asterisk in the title indicates unsaved edits.
 - Version 4 embeds the score and saves appearance, tracks, tempo, alignment and mix. Recordings and custom banks are referenced by path and content fingerprint. Take these files with you when moving computers. Relink a file or search a folder if an asset is missing.
-- Versions 1–3 keep their timing and audio behavior. Changing a legacy beat-based curve to another shape switches it to elapsed time and may shift later alignment. The first overwrite of an older project keeps a versioned copy. Subsequent saves keep the previous revision in a sibling `.s2v.bak` file. Copy it to a new `.s2v` filename to open it.
+- Versions 1–3 keep their timing and audio behavior. Converting a legacy beat-based curve to elapsed time preserves both endpoint times and tempos. Interior beats may move. If the duration cannot be preserved, conversion is disabled and the original curve still plays. The first overwrite of an older project keeps a versioned copy. Subsequent saves keep the previous revision in a sibling `.s2v.bak` file. Copy it to a new `.s2v` filename to open it.
 - Set the recovery interval in Project. By default, changes are backed up once a minute, with up to five copies per project, including unnamed projects. After an interruption, pick a revision, open the original or defer. Recovery keeps the original intact and asks for a destination on the next save.
 
 ## Sound and banks

@@ -3,7 +3,7 @@ import { readSound } from './readSound';
 import type { StaffDisplayMode } from '@core/score/scoreLoader';
 import type { ScrollMappingMode } from '@core/spatial/spatialMap';
 import { clampAnchorRatio } from '@core/spatial/playheadChoreography';
-import { clampBezierControlPoints } from '@core/tempo/cubicBezier';
+import { BEZIER_PRESETS, clampBezierControlPoints, type BezierPresetName } from '@core/tempo/cubicBezier';
 import { isUniform } from '@core/tempo/tempoSegment';
 import {
   clampBpm,
@@ -109,6 +109,10 @@ function roundMs(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
+function needsPresetFallback(mode: unknown): mode is 'easeBoth' | 'easeMiddle' {
+  return mode === 'easeBoth' || mode === 'easeMiddle';
+}
+
 function readKeyframes(
   snapshot: Record<string, unknown>, measures: MeasureTimingInfo[], initial: number, version: number
 ): TempoKeyframe[] {
@@ -117,7 +121,8 @@ function readKeyframes(
     .sort((a, b) => asFiniteNumber(a.beat, 0) - asFiniteNumber(b.beat, 0));
 
   function readCurve(mode: unknown, controls: unknown) {
-    const preset: 'linear' | 'easeIn' | 'easeOut' = mode === 'easeIn' || mode === 'easeOut' ? mode : 'linear';
+    const preset: BezierPresetName = mode === 'easeIn' || mode === 'easeOut' || needsPresetFallback(mode)
+      ? mode : 'linear';
     const cp = controls ? assertRecord(controls, '贝塞尔控制点') : null;
     if (!cp) return { preset } as const;
     const points = {
@@ -149,7 +154,8 @@ function readKeyframes(
       if (typeof k.rightBpm === 'number') frame.rightBpm = k.rightBpm;
       if (k.curveToNext) {
         const curve = assertRecord(k.curveToNext, '曲线记忆');
-        frame.curveToNext = readCurve(curve.preset, curve.custom);
+        const fallback = needsPresetFallback(curve.preset) && curve.usePreset === true;
+        frame.curveToNext = readCurve(curve.preset, fallback ? null : curve.custom);
         if (curve.legacyBeat === true) frame.curveToNext.legacyBeat = true;
       }
     }
@@ -182,7 +188,13 @@ function readKeyframes(
  */
 export function serializeS2vProject(doc: S2vProjectDocument): string {
   if (!doc.scoreSource.embedded) throw new Error('保存工程前需要内嵌原始曲谱。');
-  return JSON.stringify(doc, null, 2);
+  // 同为第 4 版的早期程序不认识新增预设名，附上实际控制点供其按自定义曲线回放。
+  const keyframes = doc.snapshot.keyframes.map(frame => {
+    const curve = frame.curveToNext;
+    if (!curve || curve.custom || !needsPresetFallback(curve.preset)) return frame;
+    return { ...frame, curveToNext: { ...curve, usePreset: true, custom: BEZIER_PRESETS[curve.preset] } };
+  });
+  return JSON.stringify({ ...doc, snapshot: { ...doc.snapshot, keyframes } }, null, 2);
 }
 
 /**

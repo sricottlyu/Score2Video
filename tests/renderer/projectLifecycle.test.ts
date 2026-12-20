@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { useProjectStore } from '@renderer/store/projectStore';
-import type { RecoveryCopy, SaveProjectRequest } from '@shared/ipcTypes';
+import { BEZIER_PRESETS } from '@core/tempo/cubicBezier';
+import type { LoadedProjectPayload, RecoveryCopy, SaveProjectRequest } from '@shared/ipcTypes';
 import { decodeScore } from '@core/project/embeddedScore';
 import { voiceRoutes } from '@core/audio/performancePlan';
 import { trackMix } from '@core/audio/mixSettings';
@@ -20,6 +21,7 @@ const desktop = {
   openProjectDialog: vi.fn(async (_file?: string) => ({ ...target(), contentJson: disk })),
   readFileBytes: vi.fn(async () => { throw new Error('文件缺失'); }),
   openScoreDialog: vi.fn(async () => null),
+  openScoreOrProjectDialog: vi.fn(async (): Promise<LoadedProjectPayload | null> => null),
   getPathForFile: () => '/test/保存.s2v',
   writeRecovery: vi.fn(async () => {}),
   readRecovery: vi.fn(async () => disk),
@@ -36,6 +38,67 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it('启动页选择工程沿用正式打开流程，取消和损坏均保留旧文档，成功时可原地保存', async () => {
+  get().setCountInBars(3);
+  await get().saveProjectToDisk();
+  const source = { ...target('原件.S2V'), contentJson: disk };
+  await get().newProject();
+  const blank = get().projectId;
+  await get().pickMedia('scoreOrProject');
+  expect(get().projectId).toBe(blank);
+  expect(get().loadError).toBeNull();
+  desktop.openScoreOrProjectDialog.mockResolvedValueOnce({ ...source, contentJson: 'not json' });
+  await get().pickMedia('scoreOrProject');
+  expect(get().projectId).toBe(blank);
+  expect(get().loadError).toBeTruthy();
+  desktop.openScoreOrProjectDialog.mockResolvedValueOnce(source);
+  await get().pickMedia('scoreOrProject');
+  expect(get().snapshot.countInBars).toBe(3);
+  expect(get().isDirty).toBe(false);
+  expect(get().savedProject).toEqual(target('原件.S2V'));
+  expect(desktop.openProjectDialog).not.toHaveBeenCalled();
+  expect(desktop.rememberProject).toHaveBeenCalledWith(source.filePath);
+  get().setCountInBars(2);
+  await get().saveProjectToDisk();
+  expect(desktop.saveProjectDialog.mock.calls.at(-1)?.[0].target).toEqual(target('原件.S2V'));
+});
+
+it('新预设和旧不对称曲线都能联动、取消、保存重开，保持终点和后续拍点', async () => {
+  get().insertKeyframe(4);
+  const [a, b] = get().snapshot.keyframes;
+  get().editSpeed(b.id, 'left', 'point', 90);
+  get().updateKeyframeTransition(a.id, 'easeBoth');
+  await get().saveProjectToDisk();
+  const document = JSON.parse(disk);
+  for (const preset of ['easeBoth', 'easeIn'] as const) {
+    if (preset === 'easeIn') {
+      document.snapshot.keyframes[0].curveToNext = { preset };
+      disk = JSON.stringify(document);
+    }
+    await get().openProjectFromDisk();
+    const before = get().snapshot;
+    const original = get().tempoEngine;
+    expect(before.keyframes[0].curveToNext).toEqual({ preset });
+    const cp = { ...BEZIER_PRESETS[preset], x2: 0.84, y2: 0.76 };
+    get().beginInteractiveEdit();
+    get().updateKeyframeTransition(a.id, 'customBezier', cp, false);
+    expect(get().tempoEngine.beatToTimeSec(4)).toBeCloseTo(original.beatToTimeSec(4), 10);
+    get().cancelInteractiveEdit();
+    expect(get().snapshot).toBe(before);
+    expect(get().isDirty).toBe(false);
+    get().updateKeyframeTransition(a.id, 'customBezier', cp);
+    const after = get().snapshot;
+    expect(after.keyframes[0].curveToNext?.custom?.x1).not.toBe(cp.x1);
+    expect(get().tempoEngine.beatToTimeSec(2)).not.toBeCloseTo(original.beatToTimeSec(2), 5);
+    await get().saveProjectToDisk();
+    await get().openProjectFromDisk();
+    expect(get().snapshot.keyframes).toEqual(after.keyframes);
+    for (const beat of [4, 5, original.getTotalBeats()]) {
+      expect(get().tempoEngine.beatToTimeSec(beat)).toBeCloseTo(original.beatToTimeSec(beat), 10);
+    }
+  }
 });
 
 it('只比较提交的编辑；拖动时手动保存基线，撤销清除星号，浏览不影响工程', async () => {

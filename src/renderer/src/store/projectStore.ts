@@ -118,7 +118,7 @@ export interface ProjectStoreState extends TempoSelection {
   canRedo: boolean;
 
   clearNotice: () => void;
-  pickMedia: (kind: 'score' | 'audio') => Promise<void>;
+  pickMedia: (kind: 'score' | 'scoreOrProject' | 'audio') => Promise<void>;
   importDroppedFile: (file: File, offset?: number) => Promise<void>;
   loadScoreBytes: (bytes: Uint8Array, fileName: string, filePath?: string | null) => Promise<boolean>;
   loadDemoScore: () => Promise<boolean>;

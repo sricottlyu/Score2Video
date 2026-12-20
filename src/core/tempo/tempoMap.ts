@@ -1,10 +1,11 @@
+import { constrainCurve, matchesDuration } from './curveEditing';
 import { floorIndex } from '../floorIndex';
 import { measureIndexAt, mapWrittenOffset, pulseCount, pulseLength, type MeasureTimingInfo } from './measureTiming';
 import {
-  clampBezierControlPoints, splitBezier, type BezierControlPoints, type BezierPresetName
+  splitBezier, type BezierControlPoints, type BezierPresetName
 } from './cubicBezier';
 import {
-  TempoSegment, clampBpm, curvePoints, durationEditor, isUniform,
+  TempoSegment, clampBpm, curvePoints, durationEditor, isUniform, legacyTimeCurve,
   type Alignment, type SpeedEdit, type SpeedSide, type TempoKeyframe
 } from './tempoSegment';
 
@@ -278,9 +279,21 @@ export class TempoMapEngine extends TempoMap {
   public setCurve(id: string, mode: BezierPresetName | 'customBezier', cp?: BezierControlPoints): boolean {
     const s = this.segmentForSide(id, 'right');
     if (!s || isUniform(s.a, s.b)) return false;
-    s.a.curveToNext = mode === 'customBezier'
-      ? { preset: s.a.curveToNext?.preset ?? 'linear', custom: clampBezierControlPoints(cp ?? curvePoints(s.a), curvePoints(s.a)) }
-      : { preset: mode };
+    const previous = s.a.curveToNext;
+    const original = curvePoints(s.a);
+    if (previous?.legacyBeat) {
+      if (mode !== 'customBezier' || cp) return false;
+      const custom = legacyTimeCurve(s.a, s.b);
+      if (!custom) return false;
+      s.a.curveToNext = { preset: previous.preset, custom };
+    } else if (mode === 'customBezier') {
+      const custom = cp ? constrainCurve(original, cp) : original;
+      if (!custom) return false;
+      if (!cp || custom !== original) s.a.curveToNext = { preset: previous?.preset ?? 'linear', custom };
+    } else {
+      if (!matchesDuration(original, mode)) return false;
+      s.a.curveToNext = { preset: mode };
+    }
     this.rebuild();
     return true;
   }

@@ -132,7 +132,8 @@ flowchart LR
 2. **速度关键帧与分段计时**
    - 位置 $s_i$ 以四分音符拍为单位。每帧的左速度 $L_i$ 和右速度 $R_i$ 独立。第一帧只有右速度，末帧只有左速度。同一帧左右速度不同时，速度在该拍点突变。
    - 一段从 $R_i$ 连接到 $L_{i+1}$。两端相等时按匀速处理，保留该段的曲线设置。两端不同时恢复所选预设或自定义曲线，首次默认线性。小图和时间轴的横轴都表示经过的时间，纵轴都表示速度。渐慢时两图均向右下方倾斜。
-   - 设 $T$ 为段长（秒），$u$ 为段内时间进度，$E$ 为线性、缓入、缓出或自定义三次贝塞尔缓动函数。由速度积分得到经过的拍数，整段拍数决定时长。
+   - 变速段的曲线编辑锁定两端速度和时刻。保持单位曲线下的面积，拖动时把另一手柄投影到等面积直线的可行部分。碰到单调性或手柄边界时限制主动手柄。两处共用同一组控制点。新段提供「线性」「两端缓」「中间缓」，已有非对称曲线只提供等时预设。改速度、转匀速和对轨仍按各自操作重算时长。
+   - 设 $T$ 为段长（秒），$u$ 为段内时间进度，$E$ 为三次贝塞尔缓动函数。由速度积分得到经过的拍数，整段拍数决定时长。
      $$u = \frac{t-t_i}{T}, \qquad B(u) = R_i + (L_{i+1} - R_i) E(u)$$
      $$T = \frac{60(s_{i+1} - s_i)}{\int_0^1 B(v)\,\mathrm{d}v}, \qquad s(t) = s_i + \frac{T}{60}\int_0^u B(v)\,\mathrm{d}v$$
    - 线性段的平均速度为 $(R_i + L_{i+1})/2$。匀速和线性段直接用公式换算。其余曲线按贝塞尔参数积分，通过牛顿迭代与二分法反查拍点对应的时间。插入关键帧时在对应参数处分割原曲线。删除中间帧后仅保留两外端速度，重新生成匀速段或线性段。
@@ -193,7 +194,7 @@ flowchart LR
 ## 6. 留给构建者的工程决策空间
 
 在满足上述全部产品行为与约束的前提下，以下实现细节交由开发构建阶段自主择优拍板（部分默认工程约定已在上文标注）：
-1. **工程文件持久化（`.s2v`）** 第二阶段使用第 3 版格式保存曲谱与音频引用、轨道设置、左右速度、逐段曲线记忆、音频偏移和画面设置。读入第 1 版时按原来实际播放的速度重建左右端点，并在旧对轨位置补齐关键帧。第 1、2 版中已有的变速段保留按拍计时，另存后仍保留。重新选择曲线时，仅该段转为按秒计时，后续对轨位置可能随之改变。需要兼容旧软件时应保留旧文件。
+1. **工程文件持久化（`.s2v`）** 第二阶段使用第 3 版格式保存曲谱与音频引用、轨道设置、左右速度、逐段曲线记忆、音频偏移和画面设置。读入第 1 版时按原来实际播放的速度重建左右端点，并在旧对轨位置补齐关键帧。第 1、2 版中已有的变速段保留按拍计时，另存后仍保留。显式选择「转为按秒编辑」时，仅该段改变计时方式，段内拍点可能变化，保留两端速度、时刻和后续对轨。无法等时转换的旧段继续按拍计时。需要兼容旧软件时应保留旧文件。
 2. **前端状态管理与本地工具链选型**：构建工具（如 `electron-vite`）、状态容器（如 `Zustand` + `Immer` 实现撤回栈）、桌面界面组件样式方案与具体面板停靠比例。
 3. **默认内置开源音源包选型**：在满足体积适中（建议压缩后几十 MB 量级）、摇滚三大件加键盘听感均衡且开源协议完全允许随软件分发的前提下，挑选具体的通用 `.sf2` / `.sf3` 音源文件并内置默认节拍器清脆敲击采样。
 4. **离线渲染瓦片尺寸与并发缓冲队列大小**：根据内存占用与吞吐效率平衡调优 `alphaSkia` 分片宽度及 `FFmpeg` 管道背压控制。
@@ -331,7 +332,8 @@ flowchart LR
 2. **Tempo keyframes and segment timing**
    - Positions $s_i$ are measured in quarter-note beats. Each keyframe has independent incoming and outgoing tempos $L_i$ and $R_i$. The first keyframe has only an outgoing tempo, the last only an incoming tempo. Different values on one keyframe create an instantaneous change.
    - A segment connects $R_i$ to $L_{i+1}$. Equal values give constant tempo and retain the segment’s curve settings. Different values restore the selected preset or custom curve, defaulting to linear. Both the curve editor and timeline plot tempo against elapsed time. Slowing down produces a downward slope in both views.
-   - Let $T$ be the duration in seconds, $u$ the elapsed fraction of that duration and $E$ a linear, ease-in, ease-out or custom cubic Bézier easing function. Integrating tempo gives the beats played. The total beat count determines the duration.
+   - Shaping a ramp preserves both endpoint tempos and times. Keep the area under the normalized curve constant by projecting the opposite handle onto the feasible portion of the equal-area line. Limit the active handle at monotonicity or handle bounds. Both views share the control points. New ramps offer Linear, Gentle Ends and Gentle Middle. Existing asymmetric curves offer only presets with the same duration. Tempo changes, flattening and alignment retain their own timing rules.
+   - Let $T$ be the duration in seconds, $u$ the elapsed fraction of that duration and $E$ a cubic Bézier easing function. Integrating tempo gives the beats played. The total beat count determines the duration.
      $$u = \frac{t-t_i}{T}, \qquad B(u) = R_i + (L_{i+1} - R_i) E(u)$$
      $$T = \frac{60(s_{i+1} - s_i)}{\int_0^1 B(v)\,\mathrm{d}v}, \qquad s(t) = s_i + \frac{T}{60}\int_0^u B(v)\,\mathrm{d}v$$
    - The average tempo of a linear ramp is $(R_i + L_{i+1})/2$. Constant and linear segments use closed-form expressions. Other curves use integration in the Bézier parameter and a combination of Newton’s method and bisection to find the time of a beat. Inserting a keyframe subdivides the curve at the corresponding parameter. Deleting an interior keyframe joins the outer endpoints with a fresh constant or linear segment.
@@ -392,7 +394,7 @@ flowchart LR
 ## 6. Left to the Builder
 
 Within the specifications and constraints above, the following engineering choices are delegated to implementation (with recommended defaults noted):
-1. **Project persistence (`.s2v`)** in phase 2 uses version 3 to store score and audio references, track settings, left and right tempos, per-segment curve settings, audio offsets and visual settings. When reading version 1, the editor reconstructs both endpoints from the original playback tempos and adds missing keyframes at former alignment positions. Existing ramps from versions 1 and 2 retain beat-based timing across saves. Choosing a curve converts only that segment to elapsed time, which may shift later alignment points. Keep the original file for use with older builds.
+1. **Project persistence (`.s2v`)** in phase 2 uses version 3 to store score and audio references, track settings, left and right tempos, per-segment curve settings, audio offsets and visual settings. When reading version 1, the editor reconstructs both endpoints from the original playback tempos and adds missing keyframes at former alignment positions. Existing ramps from versions 1 and 2 retain beat-based timing across saves. Explicit conversion to elapsed time may change beat positions within that segment but preserves endpoint tempos, times and later alignments. Segments that cannot be converted at the same duration retain beat-based timing. Keep the original file for use with older builds.
 2. **Build Tooling & UI State Containers**: Selection of bundler (`electron-vite`), immutable state store (`Zustand` + `Immer` for Undo/Redo), and panel docking/splitter layout ratios.
 3. **Default Bundled Open-Source SoundFont Selection**: Selecting the specific redistributable General MIDI rock-capable `.sf2` / `.sf3` bank (balancing file size of tens of MBs with clean drum, bass, keyboard, and guitar playback) and crisp metronome click samples.
 4. **Tile Width & Pipe Backpressure Tuning**: Optimizing `alphaSkia` horizontal chunk width and `FFmpeg` frame buffer queue depth for memory efficiency and throughput.

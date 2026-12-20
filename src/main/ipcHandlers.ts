@@ -23,16 +23,23 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     return result.canceled ? null : result.filePaths[0];
   }
 
-  ipcMain.handle(channels.OPEN_SCORE_DIALOG, async () => {
+  ipcMain.handle(channels.OPEN_SCORE_DIALOG, async (_, includeProject = false) => {
+    // 侧栏导谱与旧工程重连只接受原谱。空工作台还可以直接打开工程。
+    const filters = includeProject
+      ? [{ name: '曲谱或工程文件', extensions: [...SCORE_EXTENSIONS, 's2v'] }, ...PROJECT_FILTER]
+      : [{ name: '支持的曲谱文件 (Guitar Pro / MusicXML)', extensions: SCORE_EXTENSIONS }];
     const file = await select({
-      title: '选择曲谱文件',
+      title: includeProject ? '选择曲谱或工程文件' : '选择曲谱文件',
       filters: [
-        { name: '支持的曲谱文件 (Guitar Pro / MusicXML)', extensions: SCORE_EXTENSIONS },
+        ...filters,
         { name: 'Guitar Pro 曲谱', extensions: ['gp', 'gpx', 'gp5', 'gp4', 'gp3'] },
         { name: 'MusicXML 乐谱', extensions: ['musicxml', 'xml', 'mxl'] }
       ]
     });
-    return file ? readBinaryFile(file, SCORE_EXTENSIONS) : null;
+    if (!file) return null;
+    return includeProject && path.extname(file).toLowerCase() === '.s2v'
+      ? storage.open(file)
+      : readBinaryFile(file, SCORE_EXTENSIONS);
   });
   ipcMain.handle(channels.READ_FILE_BYTES, (_, file: string) => readBinaryFile(file, SCORE_EXTENSIONS));
   ipcMain.handle(channels.OPEN_AUDIO_DIALOG, async () => {

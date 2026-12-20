@@ -1,6 +1,6 @@
 import type { StoreApi } from 'zustand';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
-import type { RecoveryCopy } from '@shared/ipcTypes';
+import type { LoadedProjectPayload, RecoveryCopy } from '@shared/ipcTypes';
 import { demoMedia, emptyProject, restoreProject, startProject, type LoadedProject } from './projectArchive';
 import type { ProjectEdits } from './projectEdits';
 import { AUDIO_EXTENSIONS, createAudioImports, desktop, droppedMedia, selectMedia, type Media } from './projectMedia';
@@ -71,14 +71,21 @@ export function createProjectFiles(
     }
   }
 
-  function openProjectFromDisk(filePath?: string) {
+  function openDocument(select: () => Promise<Media | LoadedProjectPayload | null>) {
     return change(async current => {
-      const api = desktop();
-      if (!api) throw new Error('当前环境未挂载桌面文件 API，无法打开 .s2v 工程。');
-      const result = await api.openProjectDialog(filePath);
+      const result = await select();
       if (!result || !current()) return null;
+      if ('bytes' in result) return fromScore(result);
       const { contentJson, ...target } = result;
       return restoreProject(contentJson, target, null, current);
+    });
+  }
+
+  function openProjectFromDisk(filePath?: string) {
+    return openDocument(() => {
+      const api = desktop();
+      if (!api) throw new Error('当前环境未挂载桌面文件 API，无法打开 .s2v 工程。');
+      return api.openProjectDialog(filePath);
     });
   }
 
@@ -90,12 +97,10 @@ export function createProjectFiles(
     }, copy.projectId);
   }
 
-  async function pickMedia(kind: 'score' | 'audio') {
+  async function pickMedia(kind: 'score' | 'scoreOrProject' | 'audio') {
     if (kind === 'audio') return importAudio(() => selectMedia(kind));
-    await change(async current => {
-      const media = await selectMedia(kind);
-      return media && current() ? fromScore(media) : null;
-    });
+    const api = desktop();
+    await openDocument(() => kind === 'scoreOrProject' && api ? api.openScoreOrProjectDialog() : selectMedia('score'));
   }
 
   async function importDroppedFile(file: File, offset?: number) {

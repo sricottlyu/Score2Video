@@ -71,6 +71,7 @@ export interface Score2VideoDesktopApi {
   banks: import('./banks').BankApi;
   // 打开系统文件选择器并读取选中的曲谱字节流（用户取消时返回 null）
   openScoreDialog: () => Promise<ScoreFilePayload | null>;
+  openScoreOrProjectDialog: () => Promise<ScoreFilePayload | LoadedProjectPayload | null>;
   // 按路径读取曲谱文件字节流
   readFileBytes: (filePath: string) => Promise<ScoreFilePayload>;
   // 打开外部音频文件选择器并读取音频字节流

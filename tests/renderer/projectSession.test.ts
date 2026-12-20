@@ -277,19 +277,19 @@ describe('连续编辑', () => {
   it('预设曲线的手柄拖回原位时保留预设和重做，主动选择自定义仍然有效', () => {
     const id = get().snapshot.keyframes[0].id;
     get().editSpeed(id, 'right', 'point', 112);
-    get().updateKeyframeTransition(id, 'easeIn');
+    get().updateKeyframeTransition(id, 'easeBoth');
     get().makeSegmentUniform(id, 'right');
     get().undo();
     const original = get().snapshot;
     get().beginInteractiveEdit();
-    for (const x1 of [0.2, BEZIER_PRESETS.easeIn.x1]) {
-      get().updateKeyframeTransition(id, 'customBezier', { ...BEZIER_PRESETS.easeIn, x1 }, false);
+    for (const x1 of [0.2, BEZIER_PRESETS.easeBoth.x1]) {
+      get().updateKeyframeTransition(id, 'customBezier', { ...BEZIER_PRESETS.easeBoth, x1 }, false);
     }
     get().commitInteractiveEdit();
     expect(get().snapshot).toBe(original);
     expect(get().canRedo).toBe(true);
     get().updateKeyframeTransition(id, 'customBezier');
-    expect(get().snapshot.keyframes[0].curveToNext?.custom).toEqual(BEZIER_PRESETS.easeIn);
+    expect(get().snapshot.keyframes[0].curveToNext?.custom).toEqual(BEZIER_PRESETS.easeBoth);
   });
 
   it('音量回到原值、撤销中的取消和过期预览都不改写历史', async () => {

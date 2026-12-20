@@ -584,10 +584,10 @@ export function HorizontalScoreViewport() {
       {/* 尚未加载曲谱时的引导空状态 */}
       {!scoreBundle && (
         <div className="empty-stage-card">
-          <h2>导入曲谱，开始编辑</h2>
-          <p>支持 Guitar Pro 和 MusicXML，也可以把文件拖到这里。</p>
+          <h2>导入曲谱或打开工程</h2>
+          <p>支持 Guitar Pro、MusicXML 和 .s2v 工程，也可以把文件拖到这里。</p>
           <div className="empty-stage-actions">
-            <ImportScoreButton />
+            <ImportScoreButton includeProject />
             <button type="button" className="btn-secondary" onClick={loadDemoScore}>
               加载内置示例
             </button>

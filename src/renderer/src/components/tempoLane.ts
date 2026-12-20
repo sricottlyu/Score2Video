@@ -47,11 +47,11 @@ export interface Handle extends Point {
   height: number;
 }
 
-interface Line { from: Point; to: Point; id: string }
+interface CurvePath { id: string; start: number; end: number; path: Path2D }
 export interface TempoLane {
   markers: Marker[];
   handles: Handle[];
-  lines: Line[];
+  curveAt: (x: number, y: number) => string | undefined;
 }
 export type TempoHit =
   | { kind: 'marker'; marker: Marker; overlap: boolean }
@@ -67,16 +67,12 @@ export function drawTempoLane(
   const { width, pxPerSec, viewStartSec, bottom, yAt } = view;
   const markers: Marker[] = [];
   const handles: Handle[] = [];
-  const lines: Line[] = [];
+  const curves: CurvePath[] = [];
   const xAt = (beat: number) => (engine.beatToTimeSec(beat) - viewStartSec) * pxPerSec;
   const selectedIndex = frames.findIndex(f => f.id === selected);
   const active = side === 'left' ? selectedIndex - 1 : selectedIndex;
 
   ctx.save();
-  function line(from: Point, to: Point, id: string) {
-    ctx.lineTo(to.x, to.y);
-    lines.push({ from, to, id });
-  }
   for (let i = 0; i < frames.length - 1; i++) {
     const a = frames[i];
     const b = frames[i + 1];
@@ -90,33 +86,36 @@ export function drawTempoLane(
     markers.push({ x: x0 + 5, y: y0, id: a.id, side: 'right', bpm: a.rightBpm!, label: startLabel, uniform });
     markers.push({ x: x1 - 5, y: y1, id: b.id, side: 'left', bpm: b.leftBpm!, label: endLabel, uniform });
 
-    const sample = (x: number) => yAt(engine.bpmAtTimeSec(viewStartSec + x / pxPerSec));
     const cp = curvePoints(a);
     const legacy = a.curveToNext?.legacyBeat;
-    let prev = { x: Math.max(0, x0), y: x0 < 0 ? sample(0) : y0 };
-    const start = prev.x;
-    const end = Math.min(width, x1);
-    ctx.beginPath();
-    ctx.moveTo(start, prev.y);
-    // 秒轴上的线性段只需一条线，绘图与命中共用相同端点。
-    if (!uniform && (legacy || !isDiagonal(cp))) {
-      for (let x = start + 2; x < end; x += 2) {
-        const point = { x, y: sample(x) };
-        line(prev, point, a.id);
-        prev = point;
+    const path = new Path2D();
+    path.moveTo(x0, y0);
+    if (!uniform && legacy) {
+      // 旧文件按拍插值，在秒轴上不能直接画原贝塞尔，只对可见部分采样。
+      for (let x = Math.max(0, x0 + 2); x < x1 && x <= width; x += 2) {
+        path.lineTo(x, yAt(engine.bpmAtTimeSec(viewStartSec + x / pxPerSec)));
       }
+      path.lineTo(x1, y1);
+    } else if (uniform || isDiagonal(cp)) {
+      path.lineTo(x1, y1);
+    } else {
+      // 与小图同一组控制点，只对两个轴做缩放和平移。由画布裁切离屏部分。
+      path.bezierCurveTo(
+        x0 + cp.x1 * (x1 - x0), y0 + cp.y1 * (y1 - y0),
+        x0 + cp.x2 * (x1 - x0), y0 + cp.y2 * (y1 - y0), x1, y1
+      );
     }
-    const last = { x: end, y: x1 > width ? sample(end) : y1 };
-    line(prev, last, a.id);
-    if (b.rightBpm !== undefined && x1 <= width) line(last, { x: x1, y: yAt(b.rightBpm) }, a.id);
+    if (b.rightBpm !== undefined) path.lineTo(x1, yAt(b.rightBpm));
+    curves.push({ id: a.id, start: x0, end: x1, path });
     ctx.strokeStyle = active === i ? '#38bdf8' : '#4589ef';
     ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.lineTo(end, bottom);
-    ctx.lineTo(start, bottom);
-    ctx.closePath();
+    ctx.stroke(path);
+    const area = new Path2D(path);
+    area.lineTo(x1, bottom);
+    area.lineTo(x0, bottom);
+    area.closePath();
     ctx.fillStyle = active === i ? 'rgba(56,189,248,0.14)' : 'rgba(59,130,246,0.09)';
-    ctx.fill();
+    ctx.fill(area);
 
     if (uniform || legacy || i !== active || x1 - x0 < 56) continue;
     for (const point of [1, 2] as const) {
@@ -162,7 +161,25 @@ export function drawTempoLane(
     ctx.fillText(text, label, y - 5);
   }
   ctx.restore();
-  return { markers, handles, lines };
+  return { markers, handles, curveAt: (x, y) => curveAt(ctx, curves, x, y) };
+}
+
+// 指针是 CSS 像素，命中时去掉画布的设备缩放。按容差从小到大找最近的可见路径。
+function curveAt(ctx: CanvasRenderingContext2D, curves: CurvePath[], x: number, y: number) {
+  const nearby = curves.filter(c => x >= c.start - 8 && x <= c.end + 8);
+  if (!nearby.length) return;
+  ctx.save();
+  ctx.resetTransform();
+  ctx.lineCap = 'round';
+  try {
+    for (const width of [4, 10, 16]) {
+      ctx.lineWidth = width;
+      const hit = nearby.find(c => ctx.isPointInStroke(c.path, x, y));
+      if (hit) return hit.id;
+    }
+  } finally {
+    ctx.restore();
+  }
 }
 
 export function hitTempo(lane: TempoLane, x: number, y: number): TempoHit | null {
@@ -174,18 +191,6 @@ export function hitTempo(lane: TempoLane, x: number, y: number): TempoHit | null
     const same = hits.filter(p => p.id === hits[0].id);
     return { kind: 'marker', marker: same.find(p => p.side === 'right') ?? hits[0], overlap: same.length > 1 };
   }
-  let best = 8;
-  let hit: TempoHit | null = null;
-  for (const { from, to, id } of lane.lines) {
-    if (x < from.x - 8 || x > to.x + 8) continue;
-    const dx = to.x - from.x;
-    const dy = to.y - from.y;
-    const u = Math.max(0, Math.min(1, ((x - from.x) * dx + (y - from.y) * dy) / (dx * dx + dy * dy || 1)));
-    const d = Math.hypot(x - from.x - u * dx, y - from.y - u * dy);
-    if (d <= best) {
-      hit = { kind: 'curve', id };
-      best = d;
-    }
-  }
-  return hit;
+  const id = lane.curveAt(x, y);
+  return id ? { kind: 'curve', id } : null;
 }

@@ -6,6 +6,7 @@ import { bankApi } from './bankApi';
 const desktopApi: Score2VideoDesktopApi = {
   banks: bankApi,
   openScoreDialog: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_SCORE_DIALOG),
+  openScoreOrProjectDialog: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_SCORE_DIALOG, true),
   readFileBytes: (filePath: string) => ipcRenderer.invoke(IPC_CHANNELS.READ_FILE_BYTES, filePath),
   openAudioDialog: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_AUDIO_DIALOG),
   readAudioBytes: (filePath: string) => ipcRenderer.invoke(IPC_CHANNELS.READ_AUDIO_BYTES, filePath),

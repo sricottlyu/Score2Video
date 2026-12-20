@@ -1,3 +1,4 @@
+import { curveMean, fitLegacyCurve } from './curveEditing';
 import { floorIndex } from '../floorIndex';
 import {
   BEZIER_PRESETS, bezierParameter, evaluateCubicBezierEasing, sampleBezierAxis, sampleBezierDerivative,
@@ -102,6 +103,13 @@ function legacyMean(cp: BezierControlPoints, start: number, end: number, table?:
   return sum;
 }
 
+export function legacyTimeCurve(a: TempoKeyframe, b: TempoKeyframe) {
+  const start = a.rightBpm!, end = b.leftBpm!;
+  const cp = curvePoints(a);
+  const meanBpm = 1 / legacyMean(cp, start, end);
+  return fitLegacyCurve(cp, (meanBpm - start) / (end - start));
+}
+
 export class TempoSegment {
   private readonly table: number[] = [];
   private readonly mean: number;
@@ -124,7 +132,8 @@ export class TempoSegment {
       this.mean = legacyMean(this.cp, this.start, this.end, this.table);
       this.seconds = 60 * this.beats * this.mean;
     } else {
-      this.mean = this.linear ? (this.start + this.end) / 2 : integrate(this.cp, this.start, this.end, false, 0, 1);
+      const weight = curveMean(this.cp);
+      this.mean = this.start * (1 - weight) + this.end * weight;
       this.seconds = 60 * this.beats / this.mean;
     }
   }
@@ -210,7 +219,7 @@ export function durationEditor(segment: TempoSegment, side: SpeedSide, edit: Spe
   const changeStart = span || side === 'right';
   const changeEnd = span || side === 'left';
   // 秒轴平均速度是两端速度的加权和，权重只由曲线形状决定。
-  const weight = isDiagonal(cp) ? 0.5 : integrate(cp, 0, 1, false, 0, 1);
+  const weight = curveMean(cp);
   const coefficient = span ? 1 : changeStart ? 1 - weight : weight;
   const fixed = span ? 0 : changeStart ? end * weight : start * (1 - weight);
   const at = (value: number) => segment.legacy

@@ -113,14 +113,61 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
     }
   );
 
-  it('缓动与自定义曲线的横轴都使用秒数，切换到同形自定义曲线不改变时间', () => {
+  it.each([50, 185])('锁定区间时长与两端 BPM，拉动一个手柄只改变段内拍点（终点 %i）', end => {
+    const { engine, id } = standard();
+    engine.editSpeed(id, 'left', 'point', end);
+    const middle = engine.beatToTimeSec(4);
+    const time = engine.beatToTimeSec(8);
+    const tail = engine.beatToTimeSec(13);
+    const cp = { ...BEZIER_PRESETS.linear, x1: 0.55, y1: 0.08 };
+    expect(engine.setCurve('start', 'customBezier', cp)).toBe(true);
+    expect(engine.beatToTimeSec(8)).toBeCloseTo(time, 10);
+    expect(engine.beatToTimeSec(13)).toBeCloseTo(tail, 10);
+    expect(engine.beatToTimeSec(4)).not.toBeCloseTo(middle, 4);
+    const [a, b] = engine.getKeyframes();
+    expect([a.rightBpm, b.leftBpm]).toEqual([120, end]);
+    const adjusted = a.curveToNext!.custom!;
+    expect(adjusted.x1).toBeCloseTo(cp.x1, 10);
+    expect(adjusted.y1).toBeCloseTo(cp.y1, 10);
+    expect(adjusted.x2).not.toEqual(cp.x2);
+    for (const fraction of [0.01, 0.15, 0.45, 0.72, 0.99]) {
+      const expected = 120 + (end - 120) * evaluateCubicBezierEasing(fraction, adjusted);
+      expect(engine.bpmAtTimeSec(fraction * time)).toBeCloseTo(expected, 8);
+      expect(engine.beatToTimeSec(engine.timeSecToBeat(fraction * time))).toBeCloseTo(fraction * time, 9);
+    }
+  });
+
+  function existingRamp(custom: typeof BEZIER_PRESETS.linear, end: number) {
+    return new TempoMapEngine({
+      measures: createStandardMeasures(4),
+      keyframes: [
+        { id: 'start', beat: 0, rightBpm: 120, curveToNext: { preset: 'linear', custom } },
+        { id: 'middle', beat: 8, leftBpm: end, rightBpm: 120 }
+      ]
+    });
+  }
+
+  it('新预设改变段内速度但保留总时长，拒绝用不等时的预设或控制点替换', () => {
     const { engine, id } = standard();
     engine.editSpeed(id, 'left', 'point', 300);
+    const end = engine.beatToTimeSec(8);
+    for (const mode of ['easeBoth', 'easeMiddle', 'linear'] as const) {
+      expect(engine.setCurve('start', mode)).toBe(true);
+      expect(engine.beatToTimeSec(8)).toBeCloseTo(end, 10);
+      const bpm = engine.bpmAtTimeSec(end / 4);
+      expect(bpm).toBeCloseTo(120 + 180 * evaluateCubicBezierEasing(0.25, BEZIER_PRESETS[mode]), 9);
+    }
+    expect(engine.setCurve('start', 'easeIn')).toBe(false);
+    expect(engine.setCurve('start', 'customBezier', BEZIER_PRESETS.easeOut)).toBe(false);
+    expect(engine.beatToTimeSec(8)).toBe(end);
+  });
+
+  it('已有非对称曲线保持原时刻，改成同形自定义不改变时间，对轨仍可显式改时长', () => {
+    const engine = existingRamp({ x1: 1 / 3, y1: 0, x2: 2 / 3, y2: 0 }, 300);
     const total = engine.beatToTimeSec(8);
     engine.setCurve('start', 'customBezier');
     expect(engine.beatToTimeSec(8)).toBeCloseTo(total, 10);
     // x(t) = t，y(t) = t³，平均值 1/4。
-    engine.setCurve('start', 'customBezier', { x1: 1 / 3, y1: 0, x2: 2 / 3, y2: 0 });
     const seconds = 480 / (120 + 180 / 4);
     expect(engine.beatToTimeSec(8)).toBeCloseTo(seconds, 10);
     expect(engine.bpmAtBeat(engine.timeSecToBeat(seconds / 2))).toBeCloseTo(142.5, 9);
@@ -129,10 +176,8 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
   });
 
   it('秒轴和小图在同一时间进度读到相同的自定义渐慢，突变处按右侧速度播放', () => {
-    const { engine, id } = standard();
-    engine.editSpeed(id, 'left', 'point', 30);
     const cp = { x1: 0.25, y1: 0.85, x2: 0.5, y2: 1 };
-    engine.setCurve('start', 'customBezier', cp);
+    const engine = existingRamp(cp, 30);
     const duration = engine.beatToTimeSec(8);
     for (const u of [0, 0.05, 0.25, 0.5, 0.75, 0.99]) {
       const expected = 120 - 90 * evaluateCubicBezierEasing(u, cp);
@@ -229,10 +274,7 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
     { x1: 0.98, y1: 0.15, x2: 0.02, y2: 0.9 },
     { x1: 0.25, y1: 1, x2: 0.75, y2: 0 }
   ])('原地加点精确分割自定义曲线，反查和复插均不改变演奏 %o', cp => {
-    const { engine, id } = standard();
-    engine.editSpeed(id, 'left', 'point', 230);
-    const [a] = engine.getKeyframes();
-    engine.setCurve(a.id, 'customBezier', cp);
+    const engine = existingRamp(cp, 230);
     const samples = Array.from({length: 101}, (_, i) => {
       const beat = i * 0.08;
       return { beat, bpm: engine.bpmAtBeat(beat), time: engine.beatToTimeSec(beat) };
@@ -249,13 +291,13 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
   it('曲线记忆只属于本段，删除后清除记忆并按外端速度合并', () => {
     const { engine, id } = standard();
     engine.editSpeed(id, 'right', 'point', 180);
-    engine.setCurve(id, 'easeOut');
+    expect(engine.setCurve(id, 'easeBoth')).toBe(true);
     engine.editSpeed(id, 'right', 'point', 120);
     expect(engine.bpmAtBeat(12)).toBe(120);
     engine.editSpeed(id, 'right', 'point', 80);
     expect(engine.bpmAtBeat(12)).toBeGreaterThan(100);
     engine.editSpeed('start', 'right', 'point', 100);
-    engine.setCurve('start', 'easeIn');
+    expect(engine.setCurve('start', 'easeMiddle')).toBe(true);
     expect(engine.deleteTempoKeyframe(id)).toBe(true);
     expect(engine.getKeyframes()[0].curveToNext).toBeUndefined();
     expect(engine.bpmAtBeat(engine.timeSecToBeat(480 / 110))).toBeCloseTo(110, 8);
@@ -278,7 +320,7 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
   it('连续 40 步往返拖动不漂移，渐变段回退为点操作，试听保留助跑', () => {
     const { engine, id } = standard();
     engine.editSpeed(id, 'left', 'point', 150);
-    engine.setCurve('start','easeIn');
+    expect(engine.setCurve('start','easeBoth')).toBe(true);
     const t = engine.beatToTimeSec(8);
     const end = engine.getScoreEndTimeSec();
     for (let i = 0; i < 40; i++) {
@@ -303,11 +345,15 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
     const atHalfTime = () => engine.bpmAtBeat(engine.timeSecToBeat(engine.beatToTimeSec(12) / 2));
     const mid = atHalfTime();
     expect(mid).toBeCloseTo((720 / 3.756 + 138) / 2, 6);
-    engine.setCurve('first', 'easeIn');
-    expect(atHalfTime()).toBeGreaterThan(mid);
-    engine.setCurve('first', 'customBezier', { x1: 0.1, y1: 0.9, x2: 0.8, y2: 1 });
-    expect(atHalfTime()).toBeLessThan(mid);
-    expect(engine.getKeyframes()[0].curveToNext?.preset).toBe('easeIn');
+    const duration = engine.beatToTimeSec(12);
+    const atQuarterTime = () => engine.bpmAtTimeSec(duration / 4);
+    const quarter = atQuarterTime();
+    expect(engine.setCurve('first', 'easeBoth')).toBe(true);
+    expect(atQuarterTime()).toBeGreaterThan(quarter);
+    expect(engine.setCurve('first', 'customBezier', { ...BEZIER_PRESETS.easeBoth, x1: 0.1, y1: 0.9 })).toBe(true);
+    expect(atQuarterTime()).toBeLessThan(quarter);
+    expect(engine.beatToTimeSec(12)).toBeCloseTo(duration, 10);
+    expect(engine.getKeyframes()[0].curveToNext?.preset).toBe('easeBoth');
     expect(engine.bpmAtBeat(12)).toBe(138);
   });
 
@@ -326,8 +372,8 @@ describe('TempoMapEngine 速度映射与局部对轨', () => {
     const { engine, id } = standard();
     engine.editSpeed(id, 'left', 'point', 165);
     engine.editSpeed(id, 'right', 'point', 90);
-    engine.setCurve('start', 'easeOut');
-    engine.setCurve(id, 'easeIn');
+    expect(engine.setCurve('start', 'easeMiddle')).toBe(true);
+    expect(engine.setCurve(id, 'easeBoth')).toBe(true);
     engine.deleteTempoKeyframe(id);
     expect(engine.getKeyframes()[0].curveToNext).toBeUndefined();
     expect(engine.bpmAtBeat(8)).toBe(120);

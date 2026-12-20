@@ -100,6 +100,18 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
     expect(restored.snapshot.keyframes).toEqual(doc.snapshot.keyframes);
 
     const engine = new TempoMapEngine(doc.snapshot);
+    for (const preset of ['easeBoth', 'easeMiddle'] as const) {
+      expect(engine.setCurve('a', preset)).toBe(true);
+      const frames = engine.getKeyframes();
+      const text = serializeS2vProject({ ...doc, snapshot: { ...doc.snapshot, keyframes: frames } });
+      expect(parseS2vProject(text).snapshot.keyframes).toEqual(frames);
+      // 旧版不知道新预设名，仍可用随附控制点还原相同节奏。
+      const old = JSON.parse(text).snapshot.keyframes[0].curveToNext;
+      expect(old.custom).toBeDefined();
+      old.preset = 'linear';
+      const previous = new TempoMapEngine({ ...doc.snapshot, keyframes: [{ ...frames[0], curveToNext: old }, ...frames.slice(1)] });
+      expect(previous.beatToTimeSec(1)).toBeCloseTo(engine.beatToTimeSec(1), 10);
+    }
     engine.setCurve('a', 'customBezier', { x1: 0.25, y1: 1, x2: 0.75, y2: 0 });
     engine.insertKeyframe(1.5);
     const keyframes = engine.getKeyframes();
@@ -125,7 +137,7 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
     expect(dbToLinearGain(0)).toBeCloseTo(1, 6);
   });
 
-  it.each([1, 2])('读取第 %d 版的隐式渐变、分割和再存档保留原时刻，手动选线性才切换到秒轴', version => {
+  it.each([1, 2])('读取第 %d 版的隐式渐变、分割和再存档保留原时刻，手动转换到秒轴时也锁定时长', version => {
     const doc = parseS2vProject(JSON.stringify({
       format: S2V_PROJECT_FORMAT, version,
       scoreSource: { kind: 'demo' },
@@ -145,8 +157,11 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
     doc.scoreSource.embedded = 'YWJj';
     const reopened = new TempoMapEngine(parseS2vProject(serializeS2vProject(doc)).snapshot);
     expect(reopened.beatToTimeSec(8)).toBeCloseTo(8 * Math.log(2), 9);
-    reopened.setCurve('a', 'linear');
-    expect(reopened.beatToTimeSec(4)).toBeCloseTo(240 / 75, 9);
+    expect(reopened.setCurve('a', 'linear')).toBe(false);
+    expect(reopened.setCurve('a', 'customBezier')).toBe(true);
+    expect(reopened.getKeyframes()[0].curveToNext?.legacyBeat).toBeUndefined();
+    expect(reopened.beatToTimeSec(4)).toBeCloseTo(engine.beatToTimeSec(4), 9);
+    expect(reopened.beatToTimeSec(8)).toBeCloseTo(engine.beatToTimeSec(8), 9);
     expect(reopened.beatToTimeSec(8) - reopened.beatToTimeSec(4)).toBeCloseTo(8 * Math.log(120 / 90), 9);
   });
 

@@ -33,7 +33,11 @@ function recording() {
 }
 let selected = target(1);
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: target(++saves) });
-dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] });
+let lastPicker;
+dialog.showOpenDialog = async (_, options) => {
+  lastPicker = options;
+  return { canceled: false, filePaths: [selected] };
+};
 dialog.showMessageBox = async () => ({ response: ++confirms === 1 ? 2 : 1 });
 
 function fail(error) {
@@ -152,8 +156,12 @@ app.once('browser-window-created', (_, win) => {
       selected = target(1);
       await key('n');
       await wait('document.querySelector(".empty-stage-actions")');
-      await key('o');
+      assert.equal(await run('document.querySelector(".empty-stage-actions .import-score").innerText.trim()'), '导入曲谱或工程文件');
+      await click('.empty-stage-actions .import-score');
       await wait('document.querySelector(".audio-card-head") && document.querySelector(".alphatab-host svg")');
+      assert(['s2v', 'gp', 'gp5', 'musicxml', 'mxl'].every(ext => lastPicker.filters[0].extensions.includes(ext)));
+      assert(await run('document.title.startsWith("演奏 1.s2v")'));
+      console.log('首页混合选择器打开含录音的工程，曲谱与工程均在默认筛选中');
       await click('.timeline-play-btn');
       await wait('window.activeOutputs() === 2');
       await require('./desktop/calibration.cjs')({ run, click, wait }, true);

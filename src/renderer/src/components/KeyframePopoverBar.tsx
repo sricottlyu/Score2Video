@@ -3,11 +3,16 @@ import { segmentBpmLabels } from './tempoLane';
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { Headphones, RotateCcw, Trash2, X } from 'lucide-react';
 import type { BezierControlPoints, BezierPresetName } from '@core/tempo/cubicBezier';
-import { curvePoints, isUniform, type SpeedEdit, type SpeedSide } from '@core/tempo/tempoSegment';
+import { matchesDuration } from '@core/tempo/curveEditing';
+import { curvePoints, isUniform, legacyTimeCurve, type SpeedEdit, type SpeedSide } from '@core/tempo/tempoSegment';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { alignmentAt, speedEditFor } from '@renderer/store/tempoSelection';
 
-const PRESETS = { linear: '线性', easeIn: '缓入', easeOut: '缓出', customBezier: '自定义曲线' };
+const PRESETS = {
+  linear: '线性', easeBoth: '两端缓', easeMiddle: '中间缓', easeIn: '缓入', easeOut: '缓出', customBezier: '自定义曲线'
+};
+const SHAPES = Object.keys(PRESETS) as (keyof typeof PRESETS)[];
+const CURVE_HINT = '横轴为时间，纵轴为 BPM。拖动一个手柄，另一个自动补偿，保持两端速度和本段时长。';
 const EDITS = { point: '点操作', span: '段操作', keep: '不变' };
 
 function EditButtons({ value, uniform, allowKeep, onChange }: {
@@ -81,6 +86,9 @@ export function KeyframePopoverBar() {
   const preset = memory?.preset ?? 'linear';
   const mode = memory?.custom ? 'customBezier' : preset;
   const legacy = !uniform && memory?.legacyBeat;
+  const cp = curvePoints(a);
+  const duration = engine.beatToTimeSec(b.beat) - engine.beatToTimeSec(a.beat);
+  const canConvert = legacy && !!legacyTimeCurve(a, b);
   const ownerMeasure = selectedKf.beat < engine.getTotalBeats() - 1e-8
     ? engine.measureAt(engine.measureIndexAt(selectedKf.beat)) : undefined;
   const timeLabel = ownerMeasure ? 'M' + ownerMeasure.originalBarNumber +
@@ -146,21 +154,24 @@ export function KeyframePopoverBar() {
       </div>
       <div className="kf-section kf-transition">
         <span className="kf-label-muted">{side === 'left' ? '前段' : '后段'} {uniform ? '匀速' : labels.join(' → ')}</span>
-        {legacy && <span className="kf-badge" title="沿用原工程的节奏。重新选变速曲线会改为按秒计算，可能改变后续对轨位置。">
-          旧版按拍 · {PRESETS[mode]}
+        {!uniform && <span className="kf-badge" title={legacy ? '沿用原工程的按拍计时' : CURVE_HINT}>
+          {legacy ? '旧版按拍' : '锁时长'} {duration.toFixed(3)}s
         </span>}
         {!uniform && <div className="kf-mode-pills">
           <button type="button"
-            title={`将${side === 'left' ? '上一帧的右速度' : '下一帧的左速度'}改为本侧的 ${selectedLabel} BPM，保留曲线记忆。可用 Ctrl+Z 撤销。`}
+            title={`将${side === 'left' ? '上一帧的右速度' : '下一帧的左速度'}改为本侧的 ${selectedLabel} BPM，保留曲线记忆。改为匀速会改变时长，可用 Ctrl+Z 撤销。`}
             onClick={() => makeSegmentUniform(selectedKf.id, side)}>匀速</button>
-          {(Object.keys(PRESETS) as (keyof typeof PRESETS)[]).map(key =>
-            <button type="button" key={key} className={!legacy && mode === key ? 'is-active' : ''}
-              title={legacy ? '切换到按秒变速，会重新计算时长。可用 Ctrl+Z 撤销。' : '横轴为时间，纵轴为 BPM'}
-              onClick={() => updateKeyframeTransition(a.id, key)}>{PRESETS[key]}</button>
+          {legacy ? (
+            <button type="button" disabled={!canConvert}
+              title={canConvert ? '改为按秒编辑，保留时长与两端速度，段内拍点可能改变。可撤销。' : '此段无法在保持时长与两端速度的条件下转换，仍沿用旧版曲线。'}
+              onClick={() => updateKeyframeTransition(a.id, 'customBezier')}>转为按秒编辑</button>
+          ) : SHAPES.filter(key => key === 'customBezier' || matchesDuration(cp, key)).map(key =>
+            <button type="button" key={key} aria-pressed={mode === key} className={mode === key ? 'is-active' : ''}
+              title={CURVE_HINT} onClick={() => updateKeyframeTransition(a.id, key)}>{PRESETS[key]}</button>
           )}
         </div>}
       </div>
-      {!uniform && !legacy && <CurveEditor key={a.id} id={a.id} cp={curvePoints(a)}
+      {!uniform && !legacy && <CurveEditor key={a.id} id={a.id} cp={cp}
         descending={b.leftBpm! < a.rightBpm!} preset={preset} custom={!!memory?.custom} />}
       <div className="kf-section kf-actions-right">
         <button type="button" className="btn-secondary kf-audition-btn" onClick={() => startSegmentAudition(a.id)}
@@ -179,6 +190,7 @@ function CurveEditor({ id, cp, preset, custom, descending }: {
   id: string; cp: BezierControlPoints; preset: BezierPresetName; custom: boolean; descending: boolean
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const canReset = matchesDuration(cp, preset);
   const drag = useRef<{ point: number; original: BezierControlPoints; x: number; y: number; size: number } | null>(null);
   const { beginInteractiveEdit, commitInteractiveEdit, cancelInteractiveEdit, updateKeyframeTransition } = useProjectStore.getState();
   // 切分交叉手柄时，缩小坐标框为伸出的控制点留出空间。
@@ -223,7 +235,7 @@ function CurveEditor({ id, cp, preset, custom, descending }: {
     return () => window.removeEventListener('keydown', reset);
   }, []);
 
-  return <div className="kf-section kf-bezier-group">
+  return <div className="kf-section kf-bezier-group" title={CURVE_HINT}>
     <svg
       ref={svgRef}
       width={76}
@@ -270,7 +282,8 @@ function CurveEditor({ id, cp, preset, custom, descending }: {
       />
     </svg>
 
-    <button className="icon-btn-sm" disabled={!custom} title={'恢复预设 · ' + PRESETS[preset]}
+    <button className="icon-btn-sm" disabled={!custom || !canReset}
+      title={canReset ? '恢复预设 · ' + PRESETS[preset] : '恢复原预设会改变本段时长，请用撤销恢复上次编辑。'}
       onClick={() => updateKeyframeTransition(id, preset)}><RotateCcw size={13} /></button>
   </div>;
 }

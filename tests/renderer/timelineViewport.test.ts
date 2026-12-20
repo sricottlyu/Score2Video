@@ -52,7 +52,7 @@ describe('时间轴跟随编辑目标', () => {
     expect(get().currentTimeSec).toBeCloseTo(original / 3, 9);
     get().editSpeed(id, 'left', 'point', 55);
     expect(cursorBeat()).toBeCloseTo(original, 8);
-    get().updateKeyframeTransition(get().snapshot.keyframes[0].id, 'easeIn');
+    get().updateKeyframeTransition(get().snapshot.keyframes[0].id, 'easeBoth');
     expect(cursorBeat()).toBeCloseTo(original, 8);
     get().seekToTimeSec(15);
     const moved = cursorBeat();
@@ -225,10 +225,10 @@ describe('时间轴跟随编辑目标', () => {
     const id = get().selectedKeyframeId!;
     const i = side === 'left' ? 0 : 1;
     const start = get().snapshot.keyframes[i].id;
-    const custom = { x1: 0.27, y1: 0.68, x2: 0.5, y2: 0.8 };
+    const custom = { x1: 0.27, y1: 0.68, x2: 0.73, y2: 0.32 };
     get().setSelectedKeyframeId(id, side);
     get().editSpeed(id, side, 'point', 168.12345);
-    get().updateKeyframeTransition(start, 'easeOut');
+    get().updateKeyframeTransition(start, 'easeMiddle');
     get().updateKeyframeTransition(start, 'customBezier', custom);
     get().seekToTimeSec(get().tempoEngine.beatToTimeSec(beat + 1.5));
     const before = structuredClone(get().snapshot);
@@ -246,7 +246,7 @@ describe('时间轴跟随编辑目标', () => {
     get().redo();
     expect(get().snapshot).toEqual(expected);
     get().editSpeed(id, side, 'point', 90);
-    expect(get().snapshot.keyframes[i].curveToNext).toEqual({ preset: 'easeOut', custom });
+    expect(get().snapshot.keyframes[i].curveToNext).toEqual({ preset: 'easeMiddle', custom });
     expect(get().selectedSide).toBe(side);
   });
 
@@ -287,7 +287,7 @@ describe('时间轴跟随编辑目标', () => {
     expect(get().timelineViewStartSec).toBe(356.25);
     get().editSpeed(id, 'left', 'point', 80);
     expect(frameX()).toBeCloseTo(600);
-    get().updateKeyframeTransition(get().snapshot.keyframes[0].id, 'easeIn');
+    get().updateKeyframeTransition(get().snapshot.keyframes[0].id, 'easeBoth');
     expect(frameX()).toBeCloseTo(600);
   });
 
