@@ -21,7 +21,7 @@
 2. 按 `V` 进入指针模式。选中关键帧的左侧或右侧三角形，上下拖动或输入速度。**点操作**只改选中的一侧，**段操作**同时改变相邻匀速段的两端。点击曲线可选中该段起点的右侧。匀速段默认使用段操作，变速段默认使用点操作。
 3. 例如，要从 120 渐快到 160，随后立刻回到 120，在原本 120 的段落中间加一帧，用点操作把左侧改成 160。要让后段保持 160，再选右侧，用段操作改成 160。
 4. 按 `W` 进入对轨模式。单击小节线插入或选中关键帧，左右拖动对齐波形，右键可输入精确到毫秒的秒数。左右两侧分别按曲线选择默认操作，下一帧的时刻保持不变。若希望后段保持原速并随之平移，请在右侧选**不变**。第一小节线固定在零秒，要移动录音请拖动音频块。
-5. 拖动时按 `Esc` 取消。用 `Ctrl+Z` 撤销，`Ctrl+Y` 重做。暂停时调速、改曲线或对轨，游标留在曲谱的同一拍，秒数随之更新。上下拖动调速时，关键帧的横向位置保持不动。手动选项在同一目标上保留。指针模式换帧或换侧、对轨模式换小节线后恢复自动选择。
+5. 拖动时按 `Esc` 取消。用 `Ctrl+Z` 撤销，`Ctrl+Y` 重做。暂停时，`V` 指针模式下调速或改曲线会保留拍点。`W` 对轨模式下保留绝对时间，可以先在波形上找到鼓点，再把小节线拖到游标。撤销和重做沿用原操作的规则。上下拖动调速时，关键帧的横向位置保持不动。手动选项在同一目标上保留。指针模式换帧或换侧、对轨模式换小节线后恢复自动选择。
 6. 曲线小图和时间轴都按经过的时间显示速度。选择线性从 120 渐快到 160 时，经过一半时间恰好是 140 BPM。缓入、缓出和自定义曲线也按时间计算。
 7. 要把变速段改成匀速，选中想保留的那一侧，点击 **匀速**。例如从 120 渐快到 160 的一段，选终点左侧就全段保持 160，选起点右侧就全段保持 120。按一次 `Ctrl+Z` 可以恢复原速度和曲线。
 8. 左右浏览时间轴后，点击底部滚动条旁的 **回到游标** 可以找回播放位置，缩放保持不变。游标离开视野时按钮会亮起。在谱面上点击定位也会自动将离屏游标带回视野。
@@ -39,6 +39,7 @@
 2. 在「管理音源库」查看数量、名称、路径和状态，搜索并试听。用「打开库目录」复制 `.sf2` 或 `.sf3`，切回窗口后自动刷新，也可批量添加。默认目录为 `%LOCALAPPDATA%\Score2Video\SoundFonts`，便携模式使用程序旁的 `SoundFonts`。支持子目录和更换位置。「临时添加」仅在本工程中引用，之后可复制入库。
 3. 隐藏谱表不影响声音。用 `M` 静音、`S` 独奏，可同时独奏多轨。双击音量滑块回到 0 dB。首次导入录音会关闭合成，保留分轨设置。要一起听，在时间轴重新开启合成。
 4. 预备拍默认一整小节，曲中默认只显示拍灯。两者可独立设置画面、声音和音量。预备可按小节或拍数设置，复合拍可按三拍一组提示。时间轴的节拍声开关保留拍灯设置。
+5. 预览自动跟随设备输出。蓝牙耳机仍有延迟时，在「声音」把曲中节拍器设为「画面与声音」，对照拍灯调节「预览同步微调」。声音晚就调大，早就调小。可输入毫秒数，或用按钮每次调 10 毫秒。换设备后点「归零」恢复自动同步。微调只保存在本机，不改录音偏移、工程或导出时间。暂停后耳机可能仍会播完已收到的一小段声音。
 
 参见[第三阶段设计](docs/superpowers/specs/2026-12-19-phase3.md)和[验收记录](docs/superpowers/plans/2026-12-19-phase3-acceptance.md)。
 
@@ -101,7 +102,7 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 2. Press `V` for the pointer. Select a keyframe’s left or right triangle, then drag vertically or type a tempo. **Point** changes the selected side. **Span** changes both ends of the adjacent constant-tempo segment. Clicking a curve selects the right side of its starting keyframe. Constant segments default to Span and ramps default to Point.
 3. To accelerate from 120 to 160 and immediately return to 120, add a keyframe halfway through a passage at 120. Use Point to change its left side to 160. To continue at 160 instead, select its right side and use Span to set it to 160.
 4. Press `W` for alignment. Click a barline to insert or select a keyframe, drag horizontally to match the waveform, or right-click to enter seconds with millisecond precision. Each side defaults to the operation for its own curve, keeping the next keyframe’s time fixed. Choose **Keep** on the right to shift the following music without changing its tempo. The first barline stays at zero. Drag the audio clip to move the recording.
-5. Press `Esc` to cancel a drag. Undo with `Ctrl+Z` and redo with `Ctrl+Y`. While paused, tempo edits, curve changes and barline alignment keep the playhead on the same beat and update the elapsed time. A tempo drag keeps the keyframe at the same horizontal position. Manual choices stay with the current target. Switching keyframes or sides in Pointer mode or switching barlines in Alignment mode restores automatic selection.
+5. Press `Esc` to cancel a drag. Undo with `Ctrl+Z` and redo with `Ctrl+Y`. When paused, tempo and curve edits in Pointer mode (`V`) keep the same beat. Alignment mode (`W`) keeps the same time. Find a drum hit on the waveform, then drag a barline to the playhead. Undo and redo follow the original edit’s rule. A tempo drag keeps the keyframe at the same horizontal position. Manual choices stay with the current target. Switching keyframes or sides in Pointer mode or switching barlines in Alignment mode restores automatic selection.
 6. The curve editor and timeline both use elapsed time. A linear ramp from 120 to 160 reaches 140 BPM halfway through its duration. Ease-in, ease-out and custom curves use the same time scale.
 7. To flatten a ramp, select the side whose tempo you want to keep and click **Constant**. For a ramp from 120 to 160, select the left side of the end keyframe for a steady 160 or the right side of the start keyframe for a steady 120. Press `Ctrl+Z` once to restore the original tempo and curve.
 8. After panning, click **Return to Playhead** beside the timeline scrollbar to find the playhead at the current zoom. The button lights up when the playhead is off screen. Clicking the score to seek also brings an off-screen playhead back into view.
@@ -119,6 +120,7 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 2. The bank manager shows counts, names, locations and status. Search and preview presets. Open the library directory to copy in `.sf2` or `.sf3` files. Returning to the app refreshes the list. Bulk import is also available. The default is `%LOCALAPPDATA%\Score2Video\SoundFonts`, or `SoundFonts` beside the portable executable. Subdirectories and custom locations are supported. Temporary banks are referenced only by the current project and can be copied into the library later.
 3. Hidden staves remain audible. Use `M` to mute and `S` to solo one or more tracks. Double-click a gain slider to reset to 0 dB. The first recording import turns synthesis off and keeps the mix. Re-enable synthesis in the timeline to hear both.
 4. The count-in defaults to a full bar and the song defaults to visual beats. Set visuals, clicks and levels independently. Choose bars or beats for the count-in and optional groups of three for compound meters. The timeline click switch preserves the visual setting.
+5. Preview follows device output automatically. If Bluetooth playback still lags, open Sound, enable both visual and audible song beats and compare the light with the click. Increase the preview sync adjustment if sound is late or decrease it if sound is early. Enter milliseconds or use the 10 ms buttons. Reset to zero when switching devices. This local setting leaves recording offsets, projects and export timing unchanged. Headphones may finish playing a short buffer after you pause.
 
 See the [phase 3 design](docs/superpowers/specs/2026-12-19-phase3.md#english) and [acceptance record](docs/superpowers/plans/2026-12-19-phase3-acceptance.md#english).
 

@@ -2,7 +2,7 @@ import { clampBpm, type TempoMapEngine } from '@core/tempo/tempoMap';
 import { curvePoints, isUniform } from '@core/tempo/tempoSegment';
 import { roundToMs } from '@core/timeline/magneticSnap';
 import { emptySelection, selectTempoSide } from './tempoSelection';
-import type { ProjectEdits, EditKind } from './projectEdits';
+import type { ProjectEdits, PlayheadAnchor } from './projectEdits';
 import type { ProjectAccess, ProjectStoreState } from './projectStore';
 
 type TempoActions = Pick<ProjectStoreState, 'setInitialBpm' | 'setOpeningTimeSignature' | 'insertKeyframe' |
@@ -14,7 +14,7 @@ export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits):
   function changeTempo(
     commit: boolean,
     change: (engine: TempoMapEngine) => Partial<ProjectStoreState> | false,
-    { fixedFrameId, editKind = 'tempo' }: { fixedFrameId?: string | null; editKind?: EditKind } = {}
+    { fixedFrameId, anchor }: { fixedFrameId?: string | null; anchor?: PlayheadAnchor } = {}
   ) {
     const state = get();
     const base = edits.baseFor(commit);
@@ -24,7 +24,10 @@ export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits):
     if (!patch) return;
     const keyframes = engine.getKeyframes();
     const next = { ...base.snapshot, keyframes, initialBpm: keyframes[0]?.rightBpm ?? null };
-    edits.apply(next, { commit, editKind, engine, fixedFrameId, patch });
+    edits.apply(next, {
+      commit, engine, fixedFrameId, patch,
+      anchor: anchor ?? (state.activeTool === 'barline' ? 'time' : 'beat')
+    });
   }
 
   return {
@@ -111,7 +114,7 @@ export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits):
           ...selectTempoSide(base, result.id, 'left'),
           statusNotice: result.limited ? '已达到当前速度范围的边界。' : null
         };
-      }, { editKind: 'alignment' });
+      }, { anchor: 'time' });
     },
   };
 }

@@ -69,6 +69,15 @@ app.once('browser-window-created', (_, win) => {
     try {
       assert(page.getURL().startsWith('file:'));
       await wait('document.querySelector(".empty-stage-actions .btn-secondary")');
+      if (!recovery) {
+        // 独立配置中预置一个负值，重载后应自动读入，不能随打开或保存工程改变。
+        await run("localStorage.setItem('score2video.previewSyncMs', '-35')");
+        await new Promise(resolve => {
+          page.once('did-finish-load', resolve);
+          page.reload();
+        });
+        await wait('document.querySelector(".empty-stage-actions .btn-secondary")');
+      }
       await click('.empty-stage-actions .btn-secondary');
       await wait('document.querySelector(".alphatab-host svg") && document.title.startsWith("*")');
       if (recovery) {
@@ -82,6 +91,21 @@ app.once('browser-window-created', (_, win) => {
       assert(original.scoreSource.embedded.length > 100);
       await click('.inspector-header nav button:nth-child(3)');
       await wait('document.querySelectorAll(".mixer-channel").length === 3 && document.querySelector(".bank-picker").innerText.includes("自动")');
+      assert.equal(await run('document.querySelector(".preview-sync input")?.value'), '-35');
+      await run(`{
+        const el = document.querySelector('.preview-sync input');
+        el.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '247');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      }`);
+      await wait('document.querySelector(".preview-sync input").value === "247"');
+      await click('.preview-sync button:last-child');
+      await wait('localStorage.getItem("score2video.previewSyncMs") === "257"');
+      await click('.preview-reset');
+      await wait('document.querySelector(".preview-sync input").value === "0" && localStorage.getItem("score2video.previewSyncMs") === "0"');
+      assert(!await run('document.title.startsWith("*")'));
+      console.log('本机预览校准读入、精确输入、步进和归零均通过，未改变工程状态');
       await click('.mix-mute');
       await wait('document.title.startsWith("*")');
       await key('z');
@@ -102,27 +126,7 @@ app.once('browser-window-created', (_, win) => {
       await wait('document.querySelector(".mix-mute")?.ariaPressed === "true"');
       console.log('内嵌原谱、首次与原地保存、另存为、重开、星号、混音撤销均通过');
 
-      // 监听真实 Web Audio 输出端的波形。测试窗口静音，不修改系统设备音量。
-      await run(`{
-        window.meters = [];
-        const connect = AudioNode.prototype.connect;
-        AudioNode.prototype.connect = function (destination, ...args) {
-          if (destination === this.context.destination) {
-            const meter = this.context.createAnalyser();
-            meter.fftSize = 4096;
-            connect.call(this, meter);
-            window.meters.push(meter);
-          }
-          return connect.call(this, destination, ...args);
-        };
-        window.activeOutputs = () => meters.filter(m => {
-          const data = new Float32Array(m.fftSize);
-          m.getFloatTimeDomainData(data);
-          return data.some(x => Math.abs(x) > 0.0001);
-        }).length;
-        window.audible = () => activeOutputs() > 0;
-        void 0;
-      }`);
+      await require('./desktop/output.cjs')(page);
       await click('.timeline-play-btn');
       await wait('document.querySelector(".timeline-timecode strong").innerText.startsWith("-") && window.audible()');
       await wait('document.querySelector(".timeline-timecode strong").innerText.startsWith("00:00.") && window.audible()');

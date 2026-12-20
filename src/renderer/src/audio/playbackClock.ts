@@ -5,6 +5,8 @@ import {
   getAudioContext, scheduleAudio, stopExternalAudio, updatePlayingExternalAudioGain
 } from './externalAudioPlayer';
 import { canStream, SynthStream } from './synthStream';
+import { usePreviewSync } from './previewSync';
+import { outputPosition } from './outputPosition';
 
 function routesFor({ snapshot, scoreBundle }: ProjectStoreState) {
   const routes = voiceRoutes(scoreBundle?.tracks ?? [], snapshot.sound);
@@ -21,6 +23,8 @@ function sameVoices(a: VoiceRoute[], b: VoiceRoute[]) {
 export class PlaybackClock {
   private origin: number | null = null;
   private position = 0;
+  private displayed = 0;
+  private followOutput = false;
   private end: number | null = null;
   private stream?: SynthStream;
   private ctx?: AudioContext;
@@ -32,13 +36,25 @@ export class PlaybackClock {
     return this.ctx?.currentTime ?? performance.now() / 1000;
   }
 
+  // 排程依据引擎即将渲染的位置。界面、暂停和试听结束依据耳机正在输出的位置。
   read() {
+    if (this.origin === null) return this.position;
+    const output = this.ctx && this.followOutput
+      ? outputPosition(this.ctx, usePreviewSync.getState().trimMs)
+      : this.now();
+    this.displayed = Math.max(this.displayed, output - this.origin);
+    return this.displayed;
+  }
+
+  private renderPosition() {
     return this.origin === null ? this.position : Math.max(this.position, this.now() - this.origin);
   }
 
   start(time: number, end: number | null) {
     this.stop();
-    this.position = time;
+    this.position = this.displayed = time;
+    // 没有声音时直接走时钟。一旦有声，本次播放保持同一基准，避免关掉音轨时游标前跳。
+    this.followOutput = false;
     this.end = end;
     if (typeof AudioContext !== 'undefined') {
       this.ctx = getAudioContext();
@@ -66,17 +82,18 @@ export class PlaybackClock {
     const { snapshot, audioAsset, effectiveAudioWindow } = this.state();
     const audio = snapshot.externalAudio;
     if (!audio?.enabled || !audioAsset) return;
-    const currentTimeSec = this.read();
-    scheduleAudio(this.ctx, this.origin + currentTimeSec, {
+    const currentTimeSec = this.renderPosition();
+    const scheduled = scheduleAudio(this.ctx, this.origin + currentTimeSec, {
       audioBuffer: audioAsset.audioBuffer, offsetSec: audio.offsetSec, gainDb: audio.gainDb,
       effectiveWindow: effectiveAudioWindow, currentTimeSec, stopAtTimeSec: this.end
     });
+    if (scheduled) this.followOutput = true;
   }
 
   private schedule(routes: VoiceRoute[]) {
     const { scoreBundle, snapshot, tempoEngine, renderEndSec } = this.state();
     const revision = ++this.revision;
-    const start = this.read();
+    const start = this.renderPosition();
     const end = Math.min(this.end ?? Infinity, renderEndSec);
     const clicks = clickPlan(snapshot, tempoEngine);
     // 首次播放等合成就绪再同时启动录音与时钟。播放中改速沿用原点，录音保持原速。
@@ -94,6 +111,7 @@ export class PlaybackClock {
       begin();
       return;
     }
+    this.followOutput = true;
     const stream = this.stream ??= new SynthStream(this.ctx, this.warn);
     const play = async () => {
       const events = routes.length ? performanceEvents(scoreBundle, tempoEngine) : [];

@@ -7,6 +7,8 @@ const path = require('node:path');
 
 const profile = mkdtempSync(path.join(__dirname, '..', 'out', 'dev-start-'));
 app.setPath('userData', profile);
+// --entry 让 Electron 把 tests 视作应用目录。恢复正常开发启动时的根目录，加载随附音源。
+app.getAppPath = () => path.resolve(__dirname, '..');
 process.env.PORTABLE_EXECUTABLE_DIR = profile;
 // 此进程只加载内置示例。模拟用户放弃修改后关闭，实际触发工程保护。
 dialog.showMessageBox = async () => ({ response: 1 });
@@ -65,6 +67,7 @@ app.once('browser-window-created', (_, window) => {
   const page = window.webContents;
   // 界面检查依赖动画帧，测试窗口被遮挡时仍需刷新。
   page.setBackgroundThrottling(false);
+  page.setAudioMuted(true);
   page.on('console-message', event => {
     if (event.level === 'error') console.error(event.message);
   });
@@ -104,7 +107,32 @@ app.once('browser-window-created', (_, window) => {
         await visible('input[name="anchorRatio"]');
       })()`);
       await checkSlider(page);
-      console.log('开发启动测试通过', url.href, '主窗口、曲谱导入入口、预加载接口、示例谱面、时间轴、滑动预览和撤销重做');
+      // 合成器在后台线程首次载入。若开发服务器临时重建依赖，整页重载会丢失未保存的修改。
+      await require('./desktop/output.cjs')(page);
+      page.once('did-start-loading', () => finish('首次启用合成时工作站重新加载'));
+      await page.executeJavaScript(`(async () => {
+        const click = selector => document.querySelector(selector).click();
+        click('.inspector-header nav button:nth-child(3)');
+        await new Promise(requestAnimationFrame);
+        click('.click-section input[type="checkbox"]');
+        click('button[title="内置乐器合成"]');
+        await new Promise(requestAnimationFrame);
+        click('.timeline-play-btn');
+        await new Promise(requestAnimationFrame);
+        click('button[title="内置乐器合成"]');
+        const deadline = performance.now() + 8000;
+        while (!window.audible()) {
+          if (performance.now() > deadline) throw new Error('首次切换后未检测到合成输出');
+          await new Promise(requestAnimationFrame);
+        }
+        // 给开发服务留出发送重载通知的时间。
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        click('.timeline-play-btn');
+        if (!document.title.startsWith('*') || !document.querySelector('.alphatab-host svg')) {
+          throw new Error('未保存的工程没有保留');
+        }
+      })()`, true);
+      console.log('开发启动测试通过', url.href, '主窗口、曲谱导入入口、预加载接口、示例谱面、时间轴、滑动预览、撤销重做和首次合成切换');
       finish();
     } catch (error) {
       finish(error);

@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { usePreviewSync } from '@renderer/audio/previewSync';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { BEZIER_PRESETS } from '@core/tempo/cubicBezier';
 
 const get = useProjectStore.getState;
 const audio = (seconds: number) => get().importExternalAudioBytes(Uint8Array.of(seconds), 'same.wav');
 let clock = 0;
+let latency = 0;
+let timestamp: AudioTimestamp = {};
 let source: AudioBuffer | null = null;
 let scheduled: number[] = [];
 let release: () => void;
@@ -13,6 +16,8 @@ let release: () => void;
 class TestDevice {
   state = 'running';
   get currentTime() { return clock; }
+  get outputLatency() { return latency; }
+  getOutputTimestamp() { return timestamp; }
   async decodeAudioData(bytes: ArrayBuffer) {
     const duration = new Uint8Array(bytes)[0];
     if (duration === 8) await new Promise<void>(resolve => { release = resolve; });
@@ -35,11 +40,14 @@ class TestDevice {
 beforeEach(() => {
   vi.stubGlobal('AudioContext', TestDevice);
   clock = 10;
+  latency = 0;
+  timestamp = {};
   get().loadDemoScore();
   get().seekToTimeSec(0.25);
 });
 afterEach(() => {
   get().stopAndReset();
+  usePreviewSync.setState({ trimMs: 0 });
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -146,6 +154,92 @@ describe('工程资源与历史', () => {
 });
 
 describe('播放时钟', () => {
+  it('本机微调只影响听到的游标位置，播放中校准、暂停续播都不会挪动录音', async () => {
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', { setItem });
+    await audio(5);
+    const { snapshot, isDirty } = get();
+    const { setTrimMs } = usePreviewSync.getState();
+    latency = 0.04;
+    setTrimMs(201.1);
+    expect(setItem).toHaveBeenCalledWith('score2video.previewSyncMs', '201');
+    get().togglePlay();
+    expect(scheduled).toEqual([10, 0.25, 4.75]);
+    clock += 0.5;
+    get().tickPlayback();
+    expect(get().currentTimeSec).toBeCloseTo(0.509, 7);
+    setTrimMs(301);
+    get().tickPlayback();
+    expect(get().currentTimeSec).toBeCloseTo(0.509, 7);
+    clock += 0.25;
+    get().togglePlay();
+    expect(get().currentTimeSec).toBeCloseTo(0.659, 7);
+    get().togglePlay();
+    expect(scheduled[1]).toBeCloseTo(0.659, 7);
+    clock += 0.5;
+    setTrimMs(-1000);
+    get().tickPlayback();
+    expect(get().currentTimeSec).toBeCloseTo(1.159, 7);
+    expect(get().snapshot).toBe(snapshot);
+    expect(get().isDirty).toBe(isDirty);
+  });
+
+  it('没有排程声音的播放不等待蓝牙延迟，校准值限幅且存储不可用时仍可用', () => {
+    vi.stubGlobal('localStorage', { setItem() { throw Error('只读'); } });
+    usePreviewSync.getState().setTrimMs(2000);
+    expect(usePreviewSync.getState().trimMs).toBe(1000);
+    latency = 0.4;
+    get().togglePlay();
+    clock += 0.5;
+    get().tickPlayback();
+    expect(get().currentTimeSec).toBeCloseTo(0.75, 7);
+  });
+
+  it('画面和暂停取输出端时间戳，录音重排只按渲染时钟，定位后不倒退', async () => {
+    vi.spyOn(performance, 'now').mockImplementation(() => clock * 1000);
+    await audio(5);
+    latency = 0.12;
+    get().togglePlay();
+    clock = 10.5;
+    timestamp = { contextTime: 10.3, performanceTime: 10490 };
+    get().tickPlayback();
+    expect(get().currentTimeSec).toBeCloseTo(0.56, 7);
+    get().setExternalAudioOffsetSec(0.125);
+    expect(scheduled[0]).toBeCloseTo(10.5, 7);
+    expect(scheduled[1]).toBeCloseTo(0.625, 7);
+    clock = 10.55;
+    timestamp = { contextTime: 10.34, performanceTime: 10530 };
+    get().togglePlay();
+    expect(get().currentTimeSec).toBeCloseTo(0.61, 7);
+    expect(source).toBeNull();
+    get().togglePlay();
+    expect(scheduled[1]).toBeCloseTo(0.485, 7);
+    get().seekToTimeSec(2);
+    get().tickPlayback();
+    expect(get().currentTimeSec).toBe(2);
+  });
+
+  it('空或失效的输出时间戳回退设备延迟，抖动不使游标倒走，掉帧不累积误差', async () => {
+    vi.spyOn(performance, 'now').mockImplementation(() => clock * 1000);
+    await audio(5);
+    latency = 0.38;
+    timestamp = { contextTime: 0, performanceTime: 0 };
+    get().togglePlay();
+    clock = 10.2;
+    get().tickPlayback();
+    expect(get().currentTimeSec).toBe(0.25);
+    clock = 10.8;
+    get().tickPlayback();
+    expect(get().currentTimeSec).toBeCloseTo(0.67, 7);
+    timestamp = { contextTime: 10.415, performanceTime: 10801 };
+    clock = 10.801;
+    get().tickPlayback();
+    expect(get().currentTimeSec).toBeCloseTo(0.67, 7);
+    clock = 12.123;
+    get().tickPlayback();
+    expect(get().currentTimeSec).toBeCloseTo(1.993, 7);
+  });
+
   it('掉帧、变速、跳转与暂停均取设备上的实际经过时间', async () => {
     await audio(5);
     get().togglePlay();

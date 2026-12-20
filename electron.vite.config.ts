@@ -24,6 +24,8 @@ export default defineConfig({
   },
   renderer: {
     root: path.resolve(__dirname, 'src/renderer'),
+    // 合成器只在 Worker 中引用。启动时预构建，避免首次演奏时 Vite 重载整个编辑器。
+    optimizeDeps: { include: ['spessasynth_core'] },
     server: {
       // 让 Vite 与 Electron 使用同一本机地址，避免 Windows 上仅监听了不可达的 ::1。
       host: '127.0.0.1',

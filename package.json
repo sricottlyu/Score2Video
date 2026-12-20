@@ -13,7 +13,7 @@
     "test": "vitest run",
     "test:desktop": "pnpm run build && electron tests/workstation.cjs",
     "test:recovery": "pnpm run build && electron tests/workstation.cjs --recovery",
-    "test:dev": "pnpm run dev --entry tests/dev-start.cjs"
+    "test:dev": "pnpm run dev --config tests/dev.config.mjs --entry tests/dev-start.cjs"
   },
   "dependencies": {
     "@coderline/alphatab": "^1.9.0",

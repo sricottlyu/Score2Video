@@ -59,6 +59,16 @@
 .inspector-content small { color: var(--text-secondary); }
 .count-length { gap: 10px; }
 
+.preview-sync {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+.preview-sync input { min-width: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.preview-sync button { padding: 5px 10px; }
+
 .click-section, .mixer-channel {
   border-top: 1px solid #353b48;
   padding-top: 11px;

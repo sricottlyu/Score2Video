@@ -85,22 +85,46 @@ describe('时间轴跟随编辑目标', () => {
     expect(get().isPlaying).toBe(true);
   });
 
-  it('对轨时游标保持原拍，时间轴不平移，切换工具再撤销重做仍按原拍定位', () => {
-    get().seekToTimeSec(360);
+  it('先定位再用 W 把小节线拖到游标，秒数和横坐标不动，切回 V 撤销重做仍按秒定位', () => {
+    get().seekToTimeSec(359);
     get().setActiveTool('barline');
+    expect(cursorBeat()).toBeCloseTo(718);
     get().beginInteractiveEdit();
     get().alignBarline(180, 359, { left: 'span', right: 'keep' }, false);
+    expect(get().currentTimeSec).toBe(359);
     expect(cursorBeat()).toBeCloseTo(beat, 8);
     expect(xAt(get().currentTimeSec)).toBeCloseTo(440);
+    expect(frameX()).toBeCloseTo(440);
     get().commitInteractiveEdit();
-    expect(get().currentTimeSec).toBeCloseTo(359);
     get().setActiveTool('pointer');
+    get().seekToTimeSec(358.123);
     get().undo();
-    expect(get().currentTimeSec).toBe(360);
+    expect(get().currentTimeSec).toBe(358.123);
     expect(frameX()).toBeCloseTo(600);
     get().redo();
-    expect(get().currentTimeSec).toBeCloseTo(359);
+    expect(get().currentTimeSec).toBe(358.123);
     expect(frameX()).toBeCloseTo(440);
+  });
+
+  it('W 中取消恢复原图，修改起速和删点也保留秒数，V 中的调速撤销保留拍点', () => {
+    get().seekToTimeSec(359.125);
+    const original = get().tempoEngine;
+    get().setActiveTool('barline');
+    get().beginInteractiveEdit();
+    get().alignBarline(180, 358.5, { left: 'span', right: 'keep' }, false);
+    get().cancelInteractiveEdit();
+    expect(get().tempoEngine).toBe(original);
+    expect(get().currentTimeSec).toBe(359.125);
+    get().setInitialBpm(125);
+    expect(get().currentTimeSec).toBe(359.125);
+    get().deleteKeyframe(get().snapshot.keyframes[1].id);
+    expect(get().currentTimeSec).toBe(359.125);
+    get().setActiveTool('pointer');
+    get().setInitialBpm(130);
+    const at = cursorBeat();
+    get().setActiveTool('barline');
+    get().undo();
+    expect(cursorBeat()).toBeCloseTo(at, 8);
   });
 
   it('M186 拖回原像素时精确还原 138 BPM，不产生多余历史，仍可接着拖', () => {
@@ -112,7 +136,6 @@ describe('时间轴跟随编辑目标', () => {
     const options = { left: 'span', right: 'point' } as const;
     get().seekToTimeSec(start + 0.12);
     const before = get().snapshot;
-    const at = cursorBeat();
     get().beginInteractiveEdit();
     for (const dx of [43, 0, -15, 0]) {
       const target = start + dx / 315;
@@ -122,26 +145,25 @@ describe('时间轴跟随编辑目标', () => {
         expect(get().snapshot).toBe(before);
       }
       expect(get().tempoEngine.beatToTimeSec(740)).toBeCloseTo(target, 9);
-      expect(cursorBeat()).toBeCloseTo(at, 8);
+      expect(get().currentTimeSec).toBe(start + 0.12);
     }
     get().commitInteractiveEdit();
     get().undo();
     expect(get().snapshot.keyframes).toHaveLength(3);
   });
 
-  it('精确输入框确认原毫秒值不改变对轨，改动一毫秒时保留游标小数拍', () => {
+  it('精确输入框确认原毫秒值不改变对轨，改动一毫秒时保留游标绝对时间', () => {
     get().setInitialBpm(138);
     const old = get().snapshot;
     const time = get().tempoEngine.beatToTimeSec(beat);
     const ms = Number(time.toFixed(3));
     const options = { left: 'point', right: 'point' } as const;
     get().seekToTimeSec(time - 0.12);
-    const at = cursorBeat();
     get().alignBarline(180, ms, options);
     expect(get().snapshot).toBe(old);
     get().alignBarline(180, ms + 0.001, options);
     expect(get().tempoEngine.beatToTimeSec(beat)).toBeCloseTo(ms + 0.001, 9);
-    expect(cursorBeat()).toBeCloseTo(at, 8);
+    expect(get().currentTimeSec).toBe(time - 0.12);
   });
 
   it('拖动无关键帧的小节线回原位，不残留临时关键帧，也不破坏重做', () => {

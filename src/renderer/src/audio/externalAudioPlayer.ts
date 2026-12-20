@@ -11,7 +11,7 @@ let activeGainNode: GainNode | null = null;
 
 export function getAudioContext(): AudioContext {
   if (!sharedAudioCtx) {
-    sharedAudioCtx = new AudioContext();
+    sharedAudioCtx = new AudioContext({ latencyHint: 'interactive' });
   }
   return sharedAudioCtx;
 }
@@ -86,29 +86,29 @@ interface PlaybackPlan {
   stopAtTimeSec: number | null;
 }
 
-export function scheduleAudio(ctx: AudioContext, origin: number, params: PlaybackPlan): void {
+export function scheduleAudio(ctx: AudioContext, origin: number, params: PlaybackPlan): boolean {
   const { audioBuffer, currentTimeSec, offsetSec, gainDb, effectiveWindow, stopAtTimeSec } = params;
-  if (!audioBuffer || !effectiveWindow) return;
+  if (!audioBuffer || !effectiveWindow) return false;
 
   const effectiveEnd =
     stopAtTimeSec !== null
       ? Math.min(effectiveWindow.endSec, stopAtTimeSec)
       : effectiveWindow.endSec;
 
-  if (currentTimeSec >= effectiveEnd - 0.002) return;
+  if (currentTimeSec >= effectiveEnd - 0.002) return false;
 
   const timelinePlayStart = Math.max(currentTimeSec, effectiveWindow.startSec);
-  if (timelinePlayStart >= effectiveEnd - 0.002) return;
+  if (timelinePlayStart >= effectiveEnd - 0.002) return false;
 
   const delaySec = Math.max(0, timelinePlayStart - currentTimeSec);
   const bufferOffsetSec = Math.max(0, timelinePlayStart - offsetSec);
-  if (bufferOffsetSec >= audioBuffer.duration - 0.002) return;
+  if (bufferOffsetSec >= audioBuffer.duration - 0.002) return false;
 
   const playDurationSec = Math.min(
     audioBuffer.duration - bufferOffsetSec,
     effectiveEnd - timelinePlayStart
   );
-  if (playDurationSec <= 0.002) return;
+  if (playDurationSec <= 0.002) return false;
 
   const gainNode = ctx.createGain();
   gainNode.gain.value = dbToLinearGain(gainDb);
@@ -133,4 +133,5 @@ export function scheduleAudio(ctx: AudioContext, origin: number, params: Playbac
   source.start(origin + delaySec, bufferOffsetSec, playDurationSec);
   activeSourceNode = source;
   activeGainNode = gainNode;
+  return true;
 }

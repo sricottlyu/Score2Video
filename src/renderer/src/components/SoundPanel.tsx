@@ -1,6 +1,7 @@
-import { Drum, ListMusic, SlidersHorizontal } from 'lucide-react';
+import { Drum, Timer, ListMusic, SlidersHorizontal } from 'lucide-react';
 import { trackMix, type ClickMode, type TrackMix } from '@core/audio/mixSettings';
 import { BankControls, VoicePicker } from '@renderer/banks/BankControls';
+import { TRIM_LIMIT_MS, usePreviewSync } from '@renderer/audio/previewSync';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { GainSlider } from './GainSlider';
 
@@ -61,6 +62,39 @@ function BeatControls({ countIn }: { countIn: boolean }) {
   );
 }
 
+function PreviewSync() {
+  const { trimMs, setTrimMs } = usePreviewSync();
+  return (
+    <section className="panel-section">
+      <div className="panel-section-header">
+        <span className="section-title"><Timer size={15} /> 预览同步微调</span>
+        <button type="button" className="btn-chip preview-reset" onClick={() => setTrimMs(0)}>归零</button>
+      </div>
+      <div className="preview-sync">
+        <button type="button" className="btn-secondary" disabled={trimMs <= -TRIM_LIMIT_MS}
+          onClick={() => setTrimMs(trimMs - 10)}>−10</button>
+        <input type="number" className="compact-select" aria-label="预览同步微调（毫秒）"
+          key={trimMs} defaultValue={trimMs} min={-TRIM_LIMIT_MS} max={TRIM_LIMIT_MS} step={1}
+          onBlur={e => {
+            const input = e.currentTarget;
+            if (Number.isFinite(input.valueAsNumber)) setTrimMs(input.valueAsNumber);
+            input.value = String(usePreviewSync.getState().trimMs);
+          }}
+          onKeyDown={e => {
+            if (e.key === 'Escape') e.currentTarget.value = String(trimMs);
+            if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+          }} />
+        <span>毫秒</span>
+        <button type="button" className="btn-secondary" disabled={trimMs >= TRIM_LIMIT_MS}
+          onClick={() => setTrimMs(trimMs + 10)}>+10</button>
+      </div>
+      <div className="panel-hint-text">
+        自动同步后，声音比游标晚就调大，早就调小。仅影响本机预览，换设备时可归零。
+      </div>
+    </section>
+  );
+}
+
 function MixerTrack({ name, index }: { name: string; index: number }) {
   const track = useProjectStore(s => trackMix(s.snapshot.sound, index));
   const update = useProjectStore(s => s.updateSound);
@@ -106,6 +140,7 @@ export function SoundPanel() {
         <BankControls />
         {score && <GainSlider label="合成总音量" value={gain} change={(gainDb, commit) => update({ gainDb }, commit)} />}
       </section>
+      <PreviewSync />
       {score && <>
         <section className="panel-section">
           <span className="section-title"><Drum size={15} /> 节拍器</span>

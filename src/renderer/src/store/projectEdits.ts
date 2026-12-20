@@ -8,9 +8,9 @@ import { selectTempoSide, type TempoSelection } from './tempoSelection';
 import type { ProjectAccess, ProjectStoreState } from './projectStore';
 import type { LoadedProject } from './projectFiles';
 
-// 撤销和重做沿用原操作的定位规则。调速与对轨均保留拍点，只有调速需要跟随关键帧平移。
-export type EditKind = 'tempo' | 'alignment' | 'other';
-type ProjectRevision = Pick<LoadedProject, 'snapshot' | 'audioAsset'> & { editKind: EditKind };
+// 历史只记录定位依据。切换工具后，撤销和重做仍沿用原操作的规则。
+export type PlayheadAnchor = 'beat' | 'time';
+type ProjectRevision = Pick<LoadedProject, 'snapshot' | 'audioAsset'> & { anchor: PlayheadAnchor };
 
 // 交互式连续拖拽的起点基线，用于松手时合并为单条撤回快照
 type DragBaseline = TempoSelection & Pick<ProjectStoreState,
@@ -30,13 +30,13 @@ function keepFrameInPlace(
   return start + (after.beatToTimeSec(frame.beat) - oldTime);
 }
 
-// 暂停时按旧速度找回拍点，再按新速度求秒数。播放中和谱外录音保留原时钟。
+// 仅按拍定位的编辑需要换算秒数。对轨时保持录音的绝对时间，谱面按新速度图重绘。
 function playheadAfterEdit(
-  before: DragBaseline, after: Pick<ProjectStoreState, 'tempoEngine' | 'renderStartSec' | 'renderEndSec'>, editKind: EditKind, state: ProjectStoreState
+  before: DragBaseline, after: Pick<ProjectStoreState, 'tempoEngine' | 'renderStartSec' | 'renderEndSec'>, anchor: PlayheadAnchor, state: ProjectStoreState
 ): number {
   const { tempoEngine: old, snapshot, currentTimeSec: time } = before;
   let next = state.isPlaying ? state.currentTimeSec : time;
-  if (!state.isPlaying && editKind !== 'other' && time <= old.getScoreEndTimeSec()) {
+  if (!state.isPlaying && anchor === 'beat' && time <= old.getScoreEndTimeSec()) {
     const inScore = time >= 0 || (snapshot.countInEnabled &&
       time >= old.beatToTimeSec(-countInQuarters(snapshot)));
     if (inScore) next = after.tempoEngine.beatToTimeSec(old.timeSecToBeat(time));
@@ -77,7 +77,7 @@ export function deriveTiming(snapshot: EditableProjectSnapshot, previous?: Proje
 
 interface EditOptions {
   commit?: boolean;
-  editKind?: EditKind;
+  anchor?: PlayheadAnchor;
   engine?: TempoMap;
   fixedFrameId?: string | null;
   audioAsset?: ProjectRevision['audioAsset'];
@@ -89,33 +89,33 @@ export type ProjectEdits = ReturnType<typeof createProjectEdits>;
 export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableProjectSnapshot) {
   // 同一段录音的所有编辑共用解码结果。切谱、清空重做分支或历史出栈后可释放。
   const commandHistory = new CommandHistory<ProjectRevision>({
-    initialState: { snapshot: empty, audioAsset: null, editKind: 'other' }
+    initialState: { snapshot: empty, audioAsset: null, anchor: 'time' }
   });
-  let drag: { base: DragBaseline; editKind: EditKind } | null = null;
+  let drag: { base: DragBaseline; anchor: PlayheadAnchor } | null = null;
 
   const flags = () => ({ canUndo: commandHistory.canUndo(), canRedo: commandHistory.canRedo() });
   const baseFor = (commit: boolean) => commit ? get() : drag?.base;
 
   function restoreBase(before: DragBaseline) {
     const timing = deriveTiming(before.snapshot, get(), before.tempoEngine);
-    set({ ...before, ...timing, currentTimeSec: playheadAfterEdit(before, timing, 'other', get()) });
+    set({ ...before, ...timing, currentTimeSec: playheadAfterEdit(before, timing, 'time', get()) });
   }
 
   function finish(cancel = false) {
     if (!drag) return;
-    const { base, editKind } = drag;
+    const { base, anchor } = drag;
     drag = null;
     const { snapshot, audioAsset } = get();
     if (cancel || sameValue(base.snapshot, snapshot)) {
       if (snapshot !== base.snapshot) restoreBase(base);
       return;
     }
-    commandHistory.push({ snapshot, audioAsset, editKind });
+    commandHistory.push({ snapshot, audioAsset, anchor });
     set(flags());
   }
 
   function apply(snapshot: EditableProjectSnapshot, options: EditOptions = {}) {
-    const { commit = true, editKind = 'other', engine, fixedFrameId, patch } = options;
+    const { commit = true, anchor = 'time', engine, fixedFrameId, patch } = options;
     if (commit && drag) finish();
     const base = baseFor(commit);
     if (!base) return;
@@ -123,12 +123,12 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
     const { audioAsset = state.audioAsset } = options;
     if (commit && state.audioAsset === audioAsset && sameValue(snapshot, state.snapshot)) return;
     const timing = deriveTiming(snapshot, state, engine);
-    if (commit) commandHistory.push({ snapshot, audioAsset, editKind });
-    else if (drag) drag.editKind = editKind;
+    if (commit) commandHistory.push({ snapshot, audioAsset, anchor });
+    else if (drag) drag.anchor = anchor;
     set({
       snapshot, audioAsset, ...timing, ...flags(),
-      currentTimeSec: playheadAfterEdit(base, timing, editKind, state),
-      timelineViewStartSec: fixedFrameId
+      currentTimeSec: playheadAfterEdit(base, timing, anchor, state),
+      timelineViewStartSec: anchor === 'beat' && fixedFrameId
         ? keepFrameInPlace(base, timing.tempoEngine, fixedFrameId, state)
         : state.timelineViewStartSec,
       ...patch
@@ -142,18 +142,18 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
     const from = commandHistory.current;
     const to = commandHistory[action]();
     const { snapshot } = to;
-    const editKind = (action === 'undo' ? from : to).editKind;
+    const anchor = (action === 'undo' ? from : to).anchor;
     const applied = { snapshot, audioAsset: to.audioAsset, ...deriveTiming(snapshot, state), ...flags() };
     const previous = state.snapshot.keyframes.find(k => k.id === state.selectedKeyframeId);
     const selected = snapshot.keyframes.find(k => k.id === state.selectedKeyframeId);
-    const keep = editKind === 'tempo' && selected && selected.beat === previous?.beat;
+    const keep = anchor === 'beat' && selected && selected.beat === previous?.beat;
     set({
       ...applied,
       isDecodingAudio: false,
       statusNotice: null,
       isPlaying: false,
       auditionEndSec: null,
-      currentTimeSec: playheadAfterEdit(state, applied, editKind, state),
+      currentTimeSec: playheadAfterEdit(state, applied, anchor, state),
       ...selectTempoSide(state, selected?.id ?? null, state.selectedSide),
       timelineViewStartSec: keep
         ? keepFrameInPlace(state, applied.tempoEngine, selected.id, state)
@@ -163,7 +163,7 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
 
   function reset({ snapshot, audioAsset }: LoadedProject) {
     drag = null;
-    commandHistory.reset({ snapshot, audioAsset, editKind: 'other' });
+    commandHistory.reset({ snapshot, audioAsset, anchor: 'time' });
   }
 
   function beginInteractiveEdit() {
@@ -173,7 +173,7 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
     drag = {
       base: { snapshot, tempoEngine, timelineViewStartSec, currentTimeSec, statusNotice,
         selectedKeyframeId, selectedSide, speedEdit, alignment },
-      editKind: 'other'
+      anchor: 'time'
     };
   }
 
