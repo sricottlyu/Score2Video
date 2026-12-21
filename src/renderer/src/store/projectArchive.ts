@@ -1,3 +1,4 @@
+import { playbackScore } from '@core/score/playOrder';
 import { defaultSound } from '@core/audio/mixSettings';
 import { decodeScore, encodeScore } from '@core/project/embeddedScore';
 import {
@@ -89,7 +90,7 @@ export async function restoreProject(
     statusNotice += '（旧版工程，下次保存时将内嵌曲谱并保留旧版文件）';
   }
   if (!current()) return null;
-  const bundle = parseScore(bytes, isDemoScore);
+  const bundle = playbackScore(parseScore(bytes, isDemoScore), snapshot.playOrder);
   if (snapshot.measures.length !== bundle.measures.length ||
       snapshot.measures.some((m, i) => m.originalBarNumber !== bundle.measures[i].originalBarNumber)) {
     throw new Error('关联曲谱的小节或反复顺序已变化，请检查原曲谱文件。');

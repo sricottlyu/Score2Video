@@ -71,12 +71,16 @@ function extractPlaybackOrder(
  */
 export function unrollScore(
   sourceScore: alphaTab.model.Score,
-  settings: alphaTab.Settings
+  settings: alphaTab.Settings,
+  order?: readonly number[],
+  labels?: readonly number[]
 ): UnrolledScoreResult {
-  sanitizeRepeatCounts(sourceScore);
-  sourceScore.finish(settings);
-
-  const playbackIndices = extractPlaybackOrder(sourceScore, settings);
+  // 工程内重排的输入已经展开且完成排版，不能再次修改原对象。
+  if (!order) {
+    sanitizeRepeatCounts(sourceScore);
+    sourceScore.finish(settings);
+  }
+  const playbackIndices = order ?? extractPlaybackOrder(sourceScore, settings);
   const serialized = alphaTab.model.JsonConverter.scoreToJsObject(sourceScore);
 
   // 统计每个原谱小节在展开序列中最多出现的次数，按需生成对应份数的独立模型克隆
@@ -137,11 +141,11 @@ export function unrollScore(
     }
 
     const isPickup = sourceMasterBar.isAnacrusis;
-    const origNum = isPickup
+    const origNum = labels?.[srcIdx] ?? (isPickup
       ? 0
       : Number.isFinite(sourceMasterBar.barNumber)
         ? sourceMasterBar.barNumber
-        : srcIdx + 1;
+        : srcIdx + 1);
 
     clonedMasterBar.customBarNumberText = isPickup ? '' : String(origNum);
     unrolledScore.addMasterBar(clonedMasterBar);
@@ -171,7 +175,7 @@ export function unrollScore(
   }
 
   // 为展开后的所有 Bar / Voice / Beat / Note 重新分配全局唯一 ID，并清理跨越缺失小节的悬挂指针
-  reassignUniqueIdsAndCleanPointers(unrolledScore);
+  reassignUniqueIdsAndCleanPointers(unrolledScore, order);
 
   // 强制显示每小节原谱编号并关闭多小节合休，保障横滚动谱小节与时间轴严格 1:1 对齐
   unrolledScore.stylesheet.barNumberDisplay = alphaTab.model.BarNumberDisplay.AllBars;
@@ -191,18 +195,25 @@ export function unrollScore(
  * 重新分配唯一 Bar/Voice/Beat/Note ID（防止 alphaTab 内部按 id 建表时反复小节互相覆盖导致偏移），
  * 同时清理指向当前展开序列外部的跨小节悬挂对象引用
  */
-function reassignUniqueIdsAndCleanPointers(score: alphaTab.model.Score): void {
-  const includedBeats = new Set<alphaTab.model.Beat>();
-  const includedNotes = new Set<alphaTab.model.Note>();
+function reassignUniqueIdsAndCleanPointers(score: alphaTab.model.Score, order?: readonly number[]): void {
+  // 复制或跳过会产生新接缝。原谱中的前后引用即使仍存在，也不能跨接缝延伸。
+  const runs: number[] = [];
+  let run = 0;
+  order?.forEach((source, i) => {
+    if (i && order[i - 1] + 1 !== source) run++;
+    runs.push(run);
+  });
+  const includedBeats = new Map<alphaTab.model.Beat, number>();
+  const includedNotes = new Map<alphaTab.model.Note, number>();
 
   for (const track of score.tracks) {
     for (const staff of track.staves) {
       for (const bar of staff.bars) {
         for (const voice of bar.voices) {
           for (const beat of voice.beats) {
-            includedBeats.add(beat);
+            includedBeats.set(beat, runs[bar.index] ?? 0);
             for (const note of beat.notes) {
-              includedNotes.add(note);
+              includedNotes.set(note, runs[bar.index] ?? 0);
             }
           }
         }
@@ -219,47 +230,49 @@ function reassignUniqueIdsAndCleanPointers(score: alphaTab.model.Score): void {
     for (const staff of track.staves) {
       for (const bar of staff.bars) {
         bar.id = nextBarId++;
+        const section = runs[bar.index] ?? 0;
         for (const voice of bar.voices) {
           voice.id = nextVoiceId++;
           for (const beat of voice.beats) {
             beat.id = nextBeatId++;
-            if (beat.effectSlurOrigin && !includedBeats.has(beat.effectSlurOrigin)) {
+            if (beat.effectSlurOrigin && includedBeats.get(beat.effectSlurOrigin) !== section) {
               beat.effectSlurOrigin = null;
             }
-            if (beat.effectSlurDestination && !includedBeats.has(beat.effectSlurDestination)) {
+            if (beat.effectSlurDestination && includedBeats.get(beat.effectSlurDestination) !== section) {
               beat.effectSlurDestination = null;
             }
 
             for (const note of beat.notes) {
               note.id = nextNoteId++;
-              if (note.tieDestination && !includedNotes.has(note.tieDestination)) {
+              if (note.tieDestination && includedNotes.get(note.tieDestination) !== section) {
                 note.tieDestination = null;
               }
-              if (note.tieOrigin && !includedNotes.has(note.tieOrigin)) {
+              if (note.tieOrigin && includedNotes.get(note.tieOrigin) !== section) {
                 note.tieOrigin = null;
+                note.isTieDestination = false;
               }
-              if (note.hammerPullDestination && !includedNotes.has(note.hammerPullDestination)) {
+              if (note.hammerPullDestination && includedNotes.get(note.hammerPullDestination) !== section) {
                 note.hammerPullDestination = null;
               }
-              if (note.hammerPullOrigin && !includedNotes.has(note.hammerPullOrigin)) {
+              if (note.hammerPullOrigin && includedNotes.get(note.hammerPullOrigin) !== section) {
                 note.hammerPullOrigin = null;
               }
-              if (note.slurDestination && !includedNotes.has(note.slurDestination)) {
+              if (note.slurDestination && includedNotes.get(note.slurDestination) !== section) {
                 note.slurDestination = null;
               }
-              if (note.slurOrigin && !includedNotes.has(note.slurOrigin)) {
+              if (note.slurOrigin && includedNotes.get(note.slurOrigin) !== section) {
                 note.slurOrigin = null;
               }
-              if (note.slideTarget && !includedNotes.has(note.slideTarget)) {
+              if (note.slideTarget && includedNotes.get(note.slideTarget) !== section) {
                 note.slideTarget = null;
               }
-              if (note.slideOrigin && !includedNotes.has(note.slideOrigin)) {
+              if (note.slideOrigin && includedNotes.get(note.slideOrigin) !== section) {
                 note.slideOrigin = null;
               }
-              if (note.effectSlurOrigin && !includedNotes.has(note.effectSlurOrigin)) {
+              if (note.effectSlurOrigin && includedNotes.get(note.effectSlurOrigin) !== section) {
                 note.effectSlurOrigin = null;
               }
-              if (note.effectSlurDestination && !includedNotes.has(note.effectSlurDestination)) {
+              if (note.effectSlurDestination && includedNotes.get(note.effectSlurDestination) !== section) {
                 note.effectSlurDestination = null;
               }
             }

@@ -1,5 +1,6 @@
 import { AudioLines, Trash2 } from 'lucide-react';
 import { useProjectStore } from '@renderer/store/projectStore';
+import { AutoAlignButton } from './alignment/AlignmentDialog';
 import { GainSlider } from './GainSlider';
 
 export function RecordingPanel() {
@@ -64,6 +65,7 @@ export function RecordingPanel() {
             </div>
           </div>
 
+          <AutoAlignButton />
           <label className="checkbox-label">
             <input
               type="checkbox"

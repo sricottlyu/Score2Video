@@ -10,11 +10,12 @@ app.setPath('userData', profile);
 let saves = 0;
 let confirms = 0;
 const target = id => path.join(profile, '演奏 ' + id + '.s2v');
-// 生成两秒单声道参考音，不依赖用户录音或系统编解码工具。
+// 生成单声道参考音，不依赖用户录音或系统编解码工具。
 function recording() {
   const file = path.join(profile, '录音.wav');
   const rate = 48000;
-  const data = Buffer.alloc(44 + rate * 2 * 2);
+  const samples = require('./desktop/alignment.cjs').fixture(rate);
+  const data = Buffer.alloc(44 + samples.length * 2);
   data.write('RIFF');
   data.writeUInt32LE(data.length - 8, 4);
   data.write('WAVEfmt ', 8);
@@ -27,7 +28,7 @@ function recording() {
   data.writeUInt16LE(16, 34);
   data.write('data', 36);
   data.writeUInt32LE(data.length - 44, 40);
-  for (let i = 0; i < rate * 2; i++) data.writeInt16LE(3000 * Math.sin(2 * Math.PI * 440 * i / rate), 44 + 2 * i);
+  for (let i = 0; i < samples.length; i++) data.writeInt16LE(Math.round(30000 * samples[i]), 44 + 2 * i);
   writeFileSync(file, data);
   return file;
 }
@@ -162,6 +163,7 @@ app.once('browser-window-created', (_, win) => {
       await click(metronome);
       await key('s');
       await wait('!document.title.startsWith("*")');
+      await require('./desktop/alignment.cjs').checkAlignment({ run, click, wait, key });
       const saved = JSON.parse(readFileSync(target(1), 'utf8')).snapshot;
       assert.equal(saved.sound.songMode, 'both');
       assert.equal(saved.sound.enabled, true);

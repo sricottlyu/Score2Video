@@ -1,3 +1,4 @@
+import { playbackScore } from '@core/score/playOrder';
 import { countInQuarters } from '@core/audio/mixSettings';
 import { CommandHistory } from '@core/history/commandHistory';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
@@ -86,6 +87,7 @@ interface EditOptions {
   anchor?: PlayheadAnchor;
   engine?: TempoMap;
   fixedFrameId?: string | null;
+  scoreBundle?: ProjectStoreState['scoreBundle'];
   audioAsset?: ProjectRevision['audioAsset'];
   patch?: Partial<TempoSelection & Pick<ProjectStoreState, 'statusNotice' | 'isDecodingAudio' | 'timelineViewStartSec'>>;
 }
@@ -138,7 +140,7 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
     if (commit) commandHistory.push({ snapshot, audioAsset, anchor });
     else if (drag) drag.anchor = anchor;
     set({
-      snapshot, audioAsset, ...timing, ...flags(),
+      snapshot, audioAsset, scoreBundle: options.scoreBundle ?? state.scoreBundle, ...timing, ...flags(),
       currentTimeSec: playheadAfterEdit(base, timing, anchor, state),
       timelineViewStartSec: anchor === 'beat' && fixedFrameId
         ? keepFrameInPlace(base, timing.tempoEngine, fixedFrameId, state)
@@ -168,6 +170,8 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
     }
     set({
       ...applied,
+      scoreBundle: state.scoreBundle && snapshot.playOrder !== state.snapshot.playOrder
+        ? playbackScore(state.scoreBundle, snapshot.playOrder) : state.scoreBundle,
       isDecodingAudio: false,
       statusNotice: null,
       isPlaying: false,

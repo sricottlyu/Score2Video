@@ -57,16 +57,27 @@ module.exports = async function checkTempoCurve(page) {
     const surface = document.createElement('canvas').getContext('2d');
     surface.scale(2, 2);
     let reads = 0;
-    const lane = drawTempoLane(surface, snapshot.keyframes, {
-      beatToTimeSec: t => tempoEngine.beatToTimeSec(t),
-      bpmAtTimeSec: t => { reads++; return tempoEngine.bpmAtTimeSec(t); }
-    }, { width: box.width, bottom: box.height, pxPerSec, viewStartSec, yAt }, a.id, 'right');
+    const measured = Object.create(tempoEngine);
+    measured.bpmAtTimeSec = t => { reads++; return tempoEngine.bpmAtTimeSec(t); };
+    const view = { width: box.width, bottom: box.height, pxPerSec, viewStartSec, yAt };
+    const lane = drawTempoLane(surface, snapshot.keyframes, measured, view, a.id, 'right');
     check(reads === 0, '按秒曲线绘制仍逐像素采样');
     const handle = lane.handles.find(h => h.point === 2);
     check(handle && Math.abs(handle.x - (cp.x2 * end - viewStartSec) * pxPerSec) < 1e-6, '时间轴控制点与小图不符');
     const t = end * 0.5;
     const hit = hitTempo(lane, (t - viewStartSec) * pxPerSec, yAt(tempoEngine.bpmAtTimeSec(t)));
     check(hit?.kind === 'curve' && hit.id === a.id, '缩放后无法命中曲线');
+    // 手柄定位用走谱秒数的比例。渐快时第二拍未必早于第二个手柄。
+    const holdBeat = tempoEngine.timeSecToBeat(end * cp.x2 / 2);
+    const waiting = new tempoEngine.constructor({ ...snapshot, holds: [{ beat: holdBeat, durationSec: .5 }] });
+    const interrupted = drawTempoLane(surface, snapshot.keyframes, waiting, view, a.id, 'right');
+    const inside = waiting.beatToTimeSec(holdBeat) - .25;
+    check(!hitTempo(interrupted, (inside - viewStartSec) * pxPerSec, yAt(waiting.bpmAtTimeSec(inside))),
+      '停留区内误选了速度曲线');
+    const shifted = interrupted.handles.find(h => h.point === 2);
+    check(shifted && Math.abs(shifted.x - handle.x - .5 * pxPerSec) < 1e-6, '停留后手柄位置未平移');
+    check(Math.abs(shifted.movingDelta(-shifted.x - viewStartSec * pxPerSec)
+      + cp.x2 * end * pxPerSec) < 1e-6, '跨停留回拖时误把等待当作走谱');
     const x = box.left + handle.x, y = box.top + handle.y;
     pointer(canvas, 'pointerdown', x, y);
     pointer(canvas, 'pointermove', x + 14, y + 5);

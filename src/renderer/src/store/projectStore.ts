@@ -158,6 +158,7 @@ export interface ProjectStoreState extends TempoSelection {
     keyframeId: string, mode: BezierPresetName | 'customBezier', cp?: BezierControlPoints, commit?: boolean
   ) => void;
   setMeasureTimeSignature: (measureIndex: number, numerator: number, denominator: number) => void;
+  applyAlignment: (base: EditableProjectSnapshot, next: EditableProjectSnapshot, score: LoadedScoreBundle) => boolean;
   setHold: (beat: number, durationSec: number | null, pulses?: number) => void;
   alignBarline: (index: number, time: number, options: Alignment, commit?: boolean) => void;
   startSegmentAudition: (keyframeId: string) => void;
@@ -249,6 +250,12 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
     ...createPlayback(access, api.subscribe),
     ...createAudioActions(access, edits, files.invalidateAudio),
     ...createTempoActions(access, edits),
+    applyAlignment: (base, next, score) => {
+      if (get().snapshot !== base || get().isPlaying || get().isDecodingAudio || edits.isDragging()) return false;
+      edits.apply(next, { scoreBundle: score, anchor: 'time', patch: { ...emptySelection,
+        statusNotice: '已应用对轨方案，可按 Ctrl+Z 整体撤销。' } });
+      return true;
+    },
     beginInteractiveEdit: edits.beginInteractiveEdit,
     commitInteractiveEdit: edits.commitInteractiveEdit,
     cancelInteractiveEdit: edits.cancelInteractiveEdit,

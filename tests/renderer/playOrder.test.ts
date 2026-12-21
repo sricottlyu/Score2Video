@@ -1,0 +1,32 @@
+import { expect, it } from 'vitest';
+import { useProjectStore } from '@renderer/store/projectStore';
+import { arrangeBars, playbackScore } from '@core/score/playOrder';
+import { archive, restoreProject } from '@renderer/store/projectArchive';
+import { performanceEvents } from '@core/audio/performancePlan';
+
+const get = useProjectStore.getState;
+it('按展开遍次重复与跳过，曲谱渲染、合成、历史和重开共用同一顺序', async () => {
+  await get().loadDemoScore();
+  get().setHold(5, 1.5);
+  const { snapshot, scoreBundle: source, tempoEngine } = get();
+  const originalNotes = performanceEvents(source!, tempoEngine).filter(e => e.type === 'note').length;
+  const longer = arrangeBars(snapshot, 1, 3, 'repeat');
+  expect(longer.playOrder).toEqual([0, 1, 2, 1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(longer.holds?.map(h => h.beat)).toEqual([5, 13]);
+  const bundle = playbackScore(source!, longer.playOrder);
+  expect(bundle.unrolledScore.masterBars).toHaveLength(11);
+  expect(get().applyAlignment(snapshot, longer, bundle)).toBe(true);
+  expect(performanceEvents(bundle, get().tempoEngine).filter(e => e.type === 'note').length).toBeGreaterThan(originalNotes);
+  const restored = await restoreProject(archive(get(), longer), null, null, () => true);
+  expect(restored?.scoreBundle?.sequence).toEqual(bundle.sequence);
+  get().undo();
+  expect(get().scoreBundle).toBe(source);
+  get().redo();
+  expect(get().scoreBundle?.sequence).toEqual(bundle.sequence);
+  const shorter = arrangeBars(longer, 0, 3, 'skip');
+  expect(shorter.playOrder).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(shorter.holds?.map(h => h.beat)).toEqual([1]);
+  expect(arrangeBars(shorter, 5, 8, 'skip').keyframes.at(-1)?.beat).toBe(20);
+  expect(() => arrangeBars(shorter, 0, 8, 'skip')).toThrow();
+  expect(get().applyAlignment(snapshot, shorter, bundle)).toBe(false);
+});

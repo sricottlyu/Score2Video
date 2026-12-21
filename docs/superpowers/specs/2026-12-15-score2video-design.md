@@ -52,7 +52,7 @@
 ### 2.2 非目标（首版明确不做）
 1. **不做音符级制谱与改谱器**：不提供在软件内增删音符、修改品格数字或添加推弦记号的功能（曲谱内容本身的修改在制谱软件中完成）。
 2. **不将 `.mid` / `.midi` 作为曲谱导入**：`MIDI` 缺失弦品指法与摇滚演奏技法，强行反推六线谱指法体验不可控；同样暂不直接解析 `.ptb`、`.tg` 及未导出为 `MusicXML` 的 `.mscz` 原生包。
-3. **不做全自动人工智能音频节拍识别对齐**：通过“音频波形图 + 毫秒偏移 + 小节线拖拽”解决对轨问题，避免黑盒自动对齐出错后难以修正。
+3. **自动对轨需确认**。本机分析提供可试听的小节线候选。保留录音波形、毫秒偏移、手动对轨与锚点重算，明确确认后才写入工程。
 4. **暂不考虑跨操作系统兼容**：首版仅面向 Windows 系统开发与打包测试。
 5. **不挂载重型商业宿主插件（`VST3`）**：内部合成专注于轻量标准的 `SoundFont`（`.sf2` / `.sf3`）；追求重型商业音源音色的用户可直接从宿主导出音频后导入本软件对轨。
 
@@ -260,7 +260,7 @@ Existing workflows suffer from major pain points:
 ### 2.2 Non-Goals (Explicitly Out of Scope for v1)
 1. **No Note-Level Score Authoring**: Modifying pitches, fret numbers, or adding musical articulations is out of scope (authoring happens in dedicated notation tools).
 2. **No `.mid` / `.midi` Import as Sheet Music**: Standard `MIDI` lacks guitar/bass string-fret fingerings and rock articulations; legacy `.ptb`, `.tg`, and unexported native `.mscz` packages are also excluded in v1.
-3. **No Black-Box AI Automatic Audio Beat-Tracking**: Audio sync is handled deterministically via waveform visualization, `1ms` offset control, and the `[W]` Barline Alignment Tool.
+3. **Confirm automatic alignment**. Local analysis proposes barlines for audition. Keep waveform editing, millisecond offsets, manual alignment and anchor-based recalculation available. Only explicit confirmation changes the project.
 4. **Windows Only for v1**: macOS and Linux support are deferred.
 5. **No Commercial `VST3` Plugin Hosting**: Internal synthesis targets standard `.sf2` / `.sf3` SoundFonts; users wanting heavy commercial studio plugins can export stems/mixes from their DAW and import the audio file.
 

@@ -1,0 +1,69 @@
+import { performanceEvents } from '../audio/performancePlan';
+import type { LoadedScoreBundle } from '../score/scoreLoader';
+import { TempoMap } from '../tempo/tempoMap';
+
+export interface GuideHit {
+  at: number;
+  pitch: number[];
+  weight: number;
+}
+
+export interface GuideBar {
+  duration: number;
+  hits: GuideHit[];
+  hold: number;
+}
+
+export interface Match {
+  start: number;
+  end: number;
+  quality: number;
+  missing: boolean;
+  gap: number;
+  repeatFrom?: number;
+}
+
+export interface MatchRequest {
+  bars: GuideBar[];
+  pins: Record<number, number>;
+  startSec: number;
+  endSec: number;
+}
+
+// 从曲谱事件构造参考，独立于音色绑定、独奏和预览延迟。保留按拍转换后的起音。
+export function scoreGuide(score: LoadedScoreBundle, tempo: TempoMap): GuideBar[] {
+  const starts = tempo.getMeasures().map(m => tempo.beatToTimeSec(m.startBeat));
+  starts.push(tempo.beatToTimeSec(tempo.getTotalBeats(), 'start'));
+  const bars: GuideBar[] = tempo.getMeasures().map((m, i) => {
+    const end = tempo.beatToTimeSec(tempo.getBarStartBeat(i + 1), 'start');
+    return { duration: end - starts[i], hits: [], hold: tempo.holds.atBeat(m.startBeat)?.durationSec ?? 0 };
+  });
+  let i = 0;
+  for (const e of performanceEvents(score, tempo)) {
+    if (e.type !== 'note' || !e.velocity) continue;
+    while (i + 1 < bars.length && e.time >= starts[i + 1] - .001) i++;
+    const at = Math.max(0, e.time - starts[i]);
+    if (at >= bars[i].duration) continue;
+    const hits = bars[i].hits;
+    let hit = hits.at(-1);
+    if (!hit || at - hit.at > .032) {
+      hit = { at, pitch: [], weight: 0 };
+      hits.push(hit);
+    }
+    if (score.tracks[e.track]?.isPercussion) hit.weight += e.key === 35 || e.key === 36 || e.key === 38 ? 2 : .65;
+    else {
+      if (!hit.pitch.includes(e.key % 12)) hit.pitch.push(e.key % 12);
+      hit.weight += .8;
+    }
+    hit.weight = Math.min(4, hit.weight);
+  }
+  for (const bar of bars) {
+    for (const h of bar.hits) h.at /= bar.duration;
+    if (bar.hits.length > 10) {
+      // 分布取样，避免密集装饰音使某一小节支配整曲。
+      const hits = bar.hits;
+      bar.hits = Array.from({ length: 10 }, (_, j) => hits[Math.floor(j * hits.length / 10)]);
+    }
+  }
+  return bars;
+}

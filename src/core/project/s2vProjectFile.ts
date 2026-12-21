@@ -71,6 +71,7 @@ export interface EditableProjectSnapshot {
   measures: MeasureTimingInfo[];
   keyframes: TempoKeyframe[];
   holds?: ScoreHold[];
+  playOrder?: number[];
   countInEnabled: boolean;
   countInBars: number;
   recordingImported: boolean;
@@ -257,6 +258,10 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
     };
   });
 
+  const order = root.version >= 5 ? rawSnap.playOrder : undefined;
+  if (order !== undefined && (!Array.isArray(order) || order.length !== measures.length ||
+      order.some(i => !Number.isSafeInteger(i) || i < 0))) throw new Error('工程演奏顺序无效。');
+
   const initialBpm = typeof rawSnap.initialBpm === 'number' ? clampBpm(rawSnap.initialBpm) : null;
   const keyframes = initialBpm === null ? [] : readKeyframes(rawSnap, measures, initialBpm, root.version);
 
@@ -336,6 +341,7 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
         : measures[0].denominator,
       measures,
       keyframes,
+      ...(order ? { playOrder: order } : {}),
       ...(root.version >= 5 && rawSnap.holds !== undefined
         ? { holds: validateHolds(rawSnap.holds, measures.reduce((n, m) => n + m.durationBeats, 0)) } : {}),
       countInEnabled: rawSnap.countInEnabled !== false,

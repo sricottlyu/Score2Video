@@ -40,10 +40,18 @@
 
 等待时录音继续，谱面停止，新音符在恢复时触发。可勾选等待提示，将指定拍数均分到这段时间，声画跟随曲中节拍器设置。时长变化会平移后续内容，可整体撤销。
 
+## 自动对轨
+
+在「工程」导入曲谱与录音，暂停并点击「自动对轨」。小节按展开后的顺序编号。可选整曲或连续谱段。保留已有关键帧时锁住它们的时间与录音偏移，所选区间内的速度曲线会重新拟合。关闭保护且从首小节开始分析时，录音允许整体平移。拟合成功后列表显示每小节的平均 BPM，按走谱时间计算。请检查谱前录音保留开关和谱尾剩余时长。
+
+- 分析在本机运行。选一条候选线可定位、缩放和试听，橙线表示手动取点。点击波形或输入录音文件内的秒数，再点「锁定并重算」。局部分析固定与相邻区间相接的位置。
+- 检查「未匹配」「多出录音」「疑似重复」和「需核对」。保留多出的声音可选停留或变速。确实重复或漏奏时，填写首尾小节，选择「再演一遍」或「跳过这段」，重新分析。只改变工程里的演奏顺序，原始文件不变。起止都包含在所选小节内。
+- 有完整方案后可同时试听录音和候选节拍。确认前检查连音、首尾、拍号、偏移和待处理区间。取消会放弃草稿，确认后可整体撤销。遇到编曲差异、自由速度、长尾音、短片段或全曲速度相差很大时，建议缩小范围、设锚点或使用手动对轨。当前以小节线为主，不能自动识别任意小节内的删节或重复。
+
 ## 工程保存与恢复
 
 - 导入曲谱或示例即创建工程。用 `Ctrl+N` 新建、`Ctrl+O` 打开、`Ctrl+S` 保存、`Ctrl+Shift+S` 另存为。也可直接拖入 `.s2v`。标题中的星号表示有未保存的修改。
-- 第 5 版 `.s2v` 内嵌原谱，保存画面、轨道、速度、停留、录音对齐和混音。录音和自定义音源只存路径与内容指纹。换电脑时请一并带上这些文件，缺失时可单独定位或选目录搜索。
+- 第 5 版 `.s2v` 内嵌原谱，保存画面、轨道、速度、停留、演奏顺序、录音对齐和混音。录音和自定义音源只存路径与内容指纹。换电脑时请一并带上这些文件，缺失时可单独定位或选目录搜索。
 - 打开第 1 至 4 版会沿用原有计时和声音设置。旧版按拍计时的曲线可选择「转为按秒编辑」，保留两端时间和速度，段内拍点可能变化。无法等时转换时按钮置灰，原曲线仍可播放。首次覆盖旧工程时另留一份带旧版本号的文件。以后每次覆盖会把上次存档留在同目录的 `.s2v.bak` 中，需要时可复制并改名为新的 `.s2v`。
 - 在「工程」设置自动恢复间隔。默认每分钟为有变化的工程写一份恢复副本，每个工程最多五份，未命名工程也适用。异常退出后可选择版本、打开原件或稍后处理。恢复副本不会覆盖正式文件，恢复后首次保存会询问路径。
 
@@ -140,10 +148,18 @@ Pause at the desired beat and click Hold. Enter seconds, pick a resume point on 
 
 The recording continues while notation waits. New notes sound on resumption. Optional pulses divide the hold evenly and follow the song metronome settings. Changing the duration shifts later material. Undo reverts the entire change.
 
+## Automatic alignment
+
+Import the score and recording in Project, pause, then open Automatic Alignment. Measure numbers refer to the expanded sequence. Choose the whole piece or a contiguous range. Protection fixes existing keyframe times and the recording offset. Curves inside the range are refitted. With protection off, analysis starting at the first measure may shift the recording. The fitted list shows the average BPM of each measure excluding holds. Review the option to keep audio before zero and check any remaining audio at the end.
+
+- Analysis runs locally. Select a candidate to navigate, zoom and audition. The orange line is the manual pick. Click the waveform or enter seconds within the recording, then lock and recalculate. Local alignment fixes boundaries shared with adjacent ranges.
+- Review missing measures, extra audio, possible repeats and uncertain matches. Handle extra audio with a hold or tempo change. For repeats or omissions, enter the inclusive first and last measures, repeat or skip the range, then reanalyze. Only the project playback order changes. Original files stay intact.
+- Audition the complete proposal with its click track. Check ties, boundaries, meters, offset and unresolved regions before applying. Cancel drops the draft. Undo reverts a confirmed proposal in one step. For arrangement differences, free timing, long releases, fragments or large tempo changes, narrow the range, add anchors or align manually. Detection focuses on barlines and cannot infer arbitrary cuts or repeats inside a bar.
+
 ## Projects and recovery
 
 - Importing a score or example creates a project. Use `Ctrl+N` for New, `Ctrl+O` for Open, `Ctrl+S` for Save and `Ctrl+Shift+S` for Save As. You can also drop a `.s2v` file. An asterisk in the title indicates unsaved edits.
-- Version 5 embeds the score and saves appearance, tracks, tempo, holds, alignment and mix. Recordings and custom banks are referenced by path and content fingerprint. Take these files with you when moving computers. Relink a file or search a folder if an asset is missing.
+- Version 5 embeds the score and saves appearance, tracks, tempo, holds, playback order, alignment and mix. Recordings and custom banks are referenced by path and content fingerprint. Take these files with you when moving computers. Relink a file or search a folder if an asset is missing.
 - Versions 1–4 keep their timing and audio behavior. Converting a legacy beat-based curve to elapsed time preserves both endpoint times and tempos. Interior beats may move. If the duration cannot be preserved, conversion is disabled and the original curve still plays. The first overwrite of an older project keeps a versioned copy. Subsequent saves keep the previous revision in a sibling `.s2v.bak` file. Copy it to a new `.s2v` filename to open it.
 - Set the recovery interval in Project. By default, changes are backed up once a minute, with up to five copies per project, including unnamed projects. After an interruption, pick a revision, open the original or defer. Recovery keeps the original intact and asks for a destination on the next save.
 

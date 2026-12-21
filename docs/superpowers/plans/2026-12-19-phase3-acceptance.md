@@ -37,7 +37,18 @@
 
 性能数据是单机抽样，内存数字仅覆盖时间图与事件测试进程。未模拟整机断电，未覆盖全部第三方音源、声卡、驱动或第三方制谱软件的变体。安装包、文件关联及离线视频导出属于第四阶段。
 
+## 停留与自动对轨专项验收
+
+- [x] 停留区间覆盖曲首、曲尾、渐变内、小节线、等待提示与变拍。检查进入时松键、恢复后起音、W 对轨、跨停留拖动手柄、关键帧数、等时调速、第 5 版工程往返和撤销重做。
+- [x] 在内存中用示例谱合成变速多轨录音，改变音色和各轨起音。分别插入或删去开头、中间、末尾的演奏。验证首尾余量、开头少一小节、中间少两小节、末尾少三小节、第四小节重复及中间等待。插入 4.37 秒停顿时，样例估计约 4.35 秒。测试见[变速演奏对轨](../../../tests/core/alignmentPerformance.test.ts)。
+- [x] 检查全曲与局部拟合、录音偏移和原始裁剪、手动锚点、受保护的关键帧与尾端、停留挤占走谱时间、静音及不可行约束。重复与跳过同步检查谱面、合成、撤销、重做和重开。
+- [x] 桌面端用带 0.5 秒前奏空白的独立测试录音，核对后台分析、每小节平均速度、谱前保留、波形试听、锚点重算、局部末小节跳过、取消、应用与撤销。确认前工程保持未修改。
+- [x] 本次运行 32 个文件共 270 项测试、类型检查、生产构建、开发窗口、生产窗口和两轮 30 秒自动恢复。测试窗口静音，声音验证读取输出节点。
+- [ ] 用乐手实际录音人工标注后，分曲风核对误差、漏检及误报。重点检查重复和声、自由速度、弱起、长尾音、噪声和小节内剪辑。以上合成样例仅用作回归检查，无法证明真实录音的识别率。
+
 ## 第四阶段待验收的导出同步
+
+- [ ] 逐帧验证停留时谱面静止、录音连续、恢复时首音与标记对齐，确认重排后的谱面、节拍及合成使用同一遍次。
 
 - [ ] 视频帧和音频采样共用工程起点，包含负时间预备拍与保留的谱前录音。视频第 `k` 帧取起点加 `k / 帧率` 秒，音频第 `n` 个采样取起点加 `n / 48000` 秒，均从零编号。离线渲染不得读取播放设备、系统延迟或本机微调。
 - [ ] 在长谱开头、中间、结尾及变速前后安排同一时刻的亮灯和短促拍声。按每秒 30 帧和 60 帧分别输出，重新解码成片，按实际显示和播放时间戳比对首次亮灯帧与拍声起点。目标为每处误差不超过一帧，首尾无累积漂移。检查编码器前置填充和裁剪。
@@ -82,7 +93,18 @@ Checks ran on a Windows development machine. Desktop tests used isolated profile
 
 Measurements are machine-specific. The heap figure covers only the timing and event test process. The checks did not simulate physical power loss or exhaust all third-party banks, audio devices, drivers or score editor variants. Packaging, file association and offline video export are planned for phase 4.
 
+## Hold and alignment acceptance
+
+- [x] Cover holds at the beginning, end, inside ramps and on barlines, waiting pulses and meter changes. Check release on entry, attacks on resume, W alignment, dragging a handle across a hold, keyframe count, fixed-duration edits, version 5 round trips and undo/redo.
+- [x] Synthesize a variable-tempo multitrack recording of the demo in memory, varying timbre and onset timing by track. Insert or remove material at the beginning, middle and end in separate cases. Check extra material at both ends, one missing opening measure, two missing middle measures, three missing final measures, a repeat of the fourth measure and an internal wait. The estimate for an inserted 4.37-second pause was about 4.35 seconds. See the [variable-tempo alignment test](../../../tests/core/alignmentPerformance.test.ts).
+- [x] Check full and local fitting, offset and original trims, manual anchors, protected keyframes and end time, holds reducing available moving time, silence and infeasible constraints. Validate repeat and skip against notation, synthesis, undo, redo and reopening.
+- [x] Use an independent desktop fixture with 0.5 seconds of leading silence. Verify background analysis, average tempo per measure, leading audio retention, waveform audition, anchor recalculation, skipping the last measure of a subrange, cancellation, application and undo. The document stays clean before confirmation.
+- [x] This run covered 270 tests across 32 files, type checking, a production build, development and production windows and two 30-second recovery cycles. Audio was measured at the output node with test windows muted.
+- [ ] Annotate real performances and measure errors, missed detections and false positives by genre. Focus on recurring harmonies, free timing, pickups, long releases, noise and edits inside measures. Synthetic regression examples do not establish accuracy on real recordings.
+
 ## Pending phase 4 export synchronization checks
+
+- [ ] Check frame by frame that notation stays still during holds, audio continues and the first resumed attack matches the marker. Verify matching playback occurrences in notation, clicks and synthesis after reordering.
 
 - [ ] Use a common project origin for video frames and audio samples, including negative count-in time and retained pre-score recording. Evaluate zero-based frame `k` at the origin plus `k / fps` seconds and sample `n` at the origin plus `n / 48000` seconds. Exclude the playback device, reported latency and local adjustment from offline rendering.
 - [ ] Schedule simultaneous flashes and clicks near the beginning, middle and end of a long score and around tempo changes. Export at 30 and 60 fps, decode the files and compare the first lit frame with click onset using presentation timestamps. Target at most one frame of error at each marker with no cumulative drift. Check encoder priming and trimming.
