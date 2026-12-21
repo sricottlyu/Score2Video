@@ -40,6 +40,68 @@ describe('cubicBezier 缓动函数', () => {
   });
 });
 
+describe('等时调速', () => {
+  function createSegment(curveToNext?: TempoKeyframe['curveToNext'], bpm = 120) {
+    return new TempoMapEngine({ measures: createStandardMeasures(3), keyframes: [
+      { id: 'start', beat: 0, rightBpm: 90 },
+      { id: 'a', beat: 4, leftBpm: 100, rightBpm: bpm, curveToNext },
+      { id: 'b', beat: 8, leftBpm: bpm, rightBpm: 80 }
+    ] });
+  }
+
+  it('匀速可从任一端变为渐快、渐慢或回到匀速，邻段与原时间图保持不变', () => {
+    const source = createSegment();
+    const engine = source.forEditing();
+    engine.editSpeed('a', 'right', 'balanced', 100);
+    expect(engine.getKeyframes().slice(1, 3)).toMatchObject([
+      { leftBpm: 100, rightBpm: 100 }, { leftBpm: 140, rightBpm: 80 }
+    ]);
+    expect(engine.beatToTimeSec(6)).toBeGreaterThan(source.beatToTimeSec(6));
+    engine.editSpeed('b', 'left', 'balanced', 110);
+    expect(engine.getKeyframes().slice(1, 3)).toMatchObject([{ rightBpm: 130 }, { leftBpm: 110 }]);
+    for (const beat of [0, 2, 4, 8, 10, 12]) {
+      expect(engine.beatToTimeSec(beat)).toBeCloseTo(source.beatToTimeSec(beat), 12);
+    }
+    engine.editSpeed('a', 'right', 'balanced', 120);
+    expect(engine.getKeyframes()).toEqual(source.getKeyframes());
+  });
+
+  it.each([false, true])('保留非对称曲线与编辑偏好，限速、转匀速都保持时长，按拍计时 %s', legacy => {
+    const curve = { preset: 'easeIn' as const, custom: { x1: 0.65, y1: 0.05, x2: 0.9, y2: 0.4 },
+      ...(legacy ? { legacyBeat: true as const } : { fixed: 'right' as const }) };
+    const engine = createSegment(curve);
+    engine.editSpeed('b', 'left', 'point', 160);
+    const time = engine.beatToTimeSec(8);
+    const duration = time - engine.beatToTimeSec(4);
+    engine.editSpeed('a', 'right', 'balanced', 110);
+    expect(engine.getKeyframes()[1].rightBpm).toBe(110);
+    expect(engine.getKeyframes()[2].leftBpm).toBeGreaterThan(170);
+    expect(engine.beatToTimeSec(8)).toBeCloseTo(time, 10);
+    for (const speed of [500, 10, 140, 115]) {
+      engine.editSpeed('a', 'right', 'balanced', speed);
+      expect(engine.beatToTimeSec(8)).toBeCloseTo(time, 10);
+    }
+    engine.makeSegmentUniform('b', 'left', true);
+    const [, a, b] = engine.getKeyframes();
+    expect(a.rightBpm).toBeCloseTo(240 / duration, 10);
+    expect(b.leftBpm).toBe(a.rightBpm);
+    expect(a.curveToNext).toEqual(curve);
+    expect(engine.beatToTimeSec(8)).toBeCloseTo(time, 10);
+  });
+
+  it('补偿端触限时反算选中端，不能单独截断补偿值而移动终点', () => {
+    const slow = createSegment();
+    expect(slow.editSpeed('b', 'left', 'balanced', 500)).toEqual({ limited: true });
+    expect(slow.getKeyframes().slice(1, 3)).toMatchObject([{ rightBpm: 10 }, { leftBpm: 230 }]);
+    const fast = createSegment(undefined, 450);
+    expect(fast.editSpeed('a', 'right', 'balanced', 10)).toEqual({ limited: true });
+    expect(fast.getKeyframes().slice(1, 3)).toMatchObject([{ rightBpm: 400 }, { leftBpm: 500 }]);
+    expect(fast.editSpeed('start', 'left', 'balanced', 120)).toBe(false);
+    expect(fast.editSpeed('end', 'right', 'balanced', 120)).toBe(false);
+    expect(fast.editSpeed('a', 'right', 'balanced', NaN)).toBe(false);
+  });
+});
+
 describe('TempoMapEngine 速度映射与局部对轨', () => {
   it('固定 BPM 下节拍与时间转换精确且负时间外推正确', () => {
     const measures = createStandardMeasures(4); // 16 拍

@@ -5,13 +5,13 @@ import { roundToMs, snapTimelineTime, timelineXToTime, timeToTimelineX,
 import { hitTempo, type Handle } from './tempoLane';
 import { timelineHandleTarget } from '@core/tempo/curveEditing';
 import { RULER_HEIGHT, type CachedTimelineLayout, type AudioDropPreviewState } from './timelineCanvas';
-import type { Alignment, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
+import type { Alignment, PointerSpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
 import { useProjectStore } from '@renderer/store/projectStore';
-import { alignmentAt, speedEditFor } from '@renderer/store/tempoSelection';
+import { alignmentAt, pointerSpeedEdit, segmentAtSide } from '@renderer/store/tempoSelection';
 
 type ActiveDragState =
   | { kind: 'playhead' }
-  | { kind: 'keyframeBpm'; id: string; side: SpeedSide; edit: SpeedEdit; toggle: boolean;
+  | { kind: 'keyframeBpm'; id: string; side: SpeedSide; edit: PointerSpeedEdit; toggle: boolean;
       startY: number; startBpm: number; scale: number; moved: boolean }
   | { kind: 'bezierHandle'; handle: Handle; startX: number; startY: number }
   | { kind: 'barline'; bar: TimelineBarlineTick; startX: number; scale: number; moved: boolean; options: Alignment }
@@ -172,8 +172,13 @@ export function useTimelineGestures(
       const hit = hitTempo(layout.lane, x, y);
       if (hit?.kind === 'marker') {
         const { id } = hit.marker;
-        // 同时命中时首次默认选右。已选中时拖动当前侧，松手确认单击才切侧。
-        const side = hit.overlap && selectedKeyframeId === id ? selectedSide : hit.marker.side;
+        // 同时命中时优先拖当前侧。等时调速从起点换到终点时，优先命中同段的左三角。
+        let side = hit.marker.side;
+        if (hit.overlap) {
+          if (selectedKeyframeId === id) side = selectedSide;
+          else if (useProjectStore.getState().keepDuration &&
+            segmentAtSide(keyframes, selectedKeyframeId, selectedSide).b?.id === id) side = 'left';
+        }
         const marker = layout.lane.markers.find(m => m.id === id && m.side === side)!;
         const frame = keyframes.find(k => k.id === id)!;
         const toggle = selectedKeyframeId === id && selectedSide === side &&
@@ -185,7 +190,7 @@ export function useTimelineGestures(
         dragRef.current = {
           kind: 'keyframeBpm', id, side, toggle, startY: e.clientY, startBpm: marker.bpm,
           scale: layout.axis.perPixel,
-          edit: speedEditFor(marker.uniform, useProjectStore.getState().speedEdit), moved: false
+          edit: pointerSpeedEdit(marker.uniform, useProjectStore.getState()), moved: false
         };
         return;
       }

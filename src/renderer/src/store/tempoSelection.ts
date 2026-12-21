@@ -1,10 +1,11 @@
-import { isUniform, type Alignment, type SpeedEdit, type SpeedSide, type TempoKeyframe } from '@core/tempo/tempoSegment';
+import { isUniform, type Alignment, type PointerSpeedEdit, type SpeedEdit, type SpeedSide, type TempoKeyframe } from '@core/tempo/tempoSegment';
 
 // 这里保存的是操作偏好。实际使用时，变速段会把段操作降为点操作。
 export interface TempoSelection {
   selectedKeyframeId: string | null;
   selectedSide: SpeedSide;
   speedEdit: SpeedEdit;
+  keepDuration: boolean;
   alignment: Alignment;
 }
 
@@ -12,16 +13,33 @@ export const emptySelection: TempoSelection = {
   selectedKeyframeId: null,
   selectedSide: 'right',
   speedEdit: 'span',
+  keepDuration: false,
   alignment: { left: 'span', right: 'span' }
 };
 
-// V 的目标是一侧，W 的目标是整条小节线。未选中时可先设好 W 选项再拖第一条线。
-export function selectTempoSide(prev: TempoSelection, id: string | null, side: SpeedSide): TempoSelection {
+export function segmentAtSide(frames: TempoKeyframe[], id: string | null, side: SpeedSide) {
+  const index = frames.findIndex(k => k.id === id);
+  const start = side === 'right' ? index : index - 1;
+  return { index, selected: frames[index], a: frames[start], b: frames[start + 1] };
+}
+
+// V 的目标是一侧，W 的目标是整条小节线。等时开关只在同一对端点之间保留。
+export function selectTempoSide(
+  prev: TempoSelection & { snapshot: { keyframes: TempoKeyframe[] } },
+  id: string | null, side: SpeedSide, frames = prev.snapshot.keyframes
+): TempoSelection {
   if (!id) return emptySelection;
   const sameFrame = id === prev.selectedKeyframeId;
+  let keepDuration = false;
+  if (prev.keepDuration) {
+    const old = segmentAtSide(prev.snapshot.keyframes, prev.selectedKeyframeId, prev.selectedSide);
+    const next = segmentAtSide(frames, id, side);
+    keepDuration = !!next.a && !!next.b && old.a?.id === next.a.id && old.b?.id === next.b.id;
+  }
   return {
     selectedKeyframeId: id,
     selectedSide: side,
+    keepDuration,
     speedEdit: sameFrame && side === prev.selectedSide ? prev.speedEdit : emptySelection.speedEdit,
     alignment: sameFrame || !prev.selectedKeyframeId ? prev.alignment : emptySelection.alignment
   };
@@ -29,6 +47,10 @@ export function selectTempoSide(prev: TempoSelection, id: string | null, side: S
 
 export function speedEditFor(uniform: boolean, preference: SpeedEdit): SpeedEdit {
   return uniform ? preference : 'point';
+}
+
+export function pointerSpeedEdit(uniform: boolean, selection: Pick<TempoSelection, 'speedEdit' | 'keepDuration'>): PointerSpeedEdit {
+  return selection.keepDuration ? 'balanced' : speedEditFor(uniform, selection.speedEdit);
 }
 
 // 未加点的小节线左右共用所在段。悬停只预览目标的选项，不修改当前选择。

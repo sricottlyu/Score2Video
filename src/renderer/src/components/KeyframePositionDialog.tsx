@@ -90,10 +90,12 @@ export function KeyframePositionDialog({ frame, engine, close }: {
             measure.denominator + ' 拍　·　'}0 为小节开头，支持小数拍。</small>
         </div>
         <div className="position-shortcuts">
-          <button type="button" className="btn-secondary btn-xs" disabled={!measure}
-            onClick={() => setOffset('0')}>本小节开头</button>
-          <button type="button" className="btn-secondary btn-xs" disabled={!measure || Number(bar) >= engine.measureCount}
-            onClick={() => { setBar(String(Number(bar) + 1)); setOffset('0'); }}>下一小节线</button>
+          {['上一小节线', '本小节开头', '下一小节线'].map((label, i) => {
+            const target = Number(bar) + i - 1;
+            return <button type="button" key={label} className="btn-secondary btn-xs"
+              disabled={!measure || target < 1 || target > engine.measureCount}
+              onClick={() => { setBar(String(target)); setOffset('0'); }}>{label}</button>;
+          })}
         </div>
         <div className="position-result" aria-live="polite">
           {error ? <span role="alert">{error}</span> : <>

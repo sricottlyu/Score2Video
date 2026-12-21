@@ -65,6 +65,28 @@ it('启动页选择工程沿用正式打开流程，取消和损坏均保留旧�
   expect(desktop.saveProjectDialog.mock.calls.at(-1)?.[0].target).toEqual(target('原件.S2V'));
 });
 
+it('等时调速只保存两端速度和曲线，开关不修改工程，重新打开恢复普通操作', async () => {
+  get().insertKeyframe(4);
+  const [a, b] = get().snapshot.keyframes;
+  get().editSpeed(b.id, 'left', 'point', 160);
+  get().setCurveLock(a.id, 'left');
+  get().updateKeyframeTransition(a.id, 'easeIn');
+  get().setSelectedKeyframeId(b.id, 'left');
+  await get().saveProjectToDisk();
+  const time = get().tempoEngine.beatToTimeSec(4);
+  get().setKeepDuration(true);
+  expect(get().isDirty).toBe(false);
+  get().editSpeed(b.id, 'left', 'balanced', 135);
+  const changed = get().snapshot.keyframes;
+  await get().saveProjectToDisk();
+  expect(disk).not.toContain('keepDuration');
+  await get().openProjectFromDisk();
+  expect(get().keepDuration).toBe(false);
+  expect(get().snapshot.keyframes).toEqual(changed);
+  expect(get().snapshot.initialBpm).toBe(changed[0].rightBpm);
+  expect(get().tempoEngine.beatToTimeSec(4)).toBeCloseTo(time, 10);
+});
+
 it('移动关键帧保留选择、变速设置和编号，撤销回到保存状态，重开后能在原位重新加点', async () => {
   get().insertKeyframe(4.05);
   const id = get().selectedKeyframeId!;

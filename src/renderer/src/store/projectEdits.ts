@@ -98,8 +98,10 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
   const baseFor = (commit: boolean) => commit ? get() : drag?.base;
 
   function restoreBase(before: DragBaseline) {
-    const timing = deriveTiming(before.snapshot, get(), before.tempoEngine);
-    set({ ...before, ...timing, currentTimeSec: playheadAfterEdit(before, timing, 'time', get()) });
+    const state = get();
+    const timing = deriveTiming(before.snapshot, state, before.tempoEngine);
+    set({ ...before, ...timing, keepDuration: state.activeTool === 'pointer' && before.keepDuration,
+      currentTimeSec: playheadAfterEdit(before, timing, 'time', state) });
   }
 
   function finish(cancel = false) {
@@ -122,7 +124,11 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
     if (!base) return;
     const state = get();
     const { audioAsset = state.audioAsset } = options;
-    if (commit && state.audioAsset === audioAsset && sameValue(snapshot, state.snapshot)) return;
+    if (commit && state.audioAsset === audioAsset && sameValue(snapshot, state.snapshot)) {
+      // 已在边界继续输入超限值时，仍需解释为何没有变化，但不新增撤销记录。
+      if (patch?.statusNotice) set({ statusNotice: patch.statusNotice });
+      return;
+    }
     const timing = deriveTiming(snapshot, state, engine);
     if (commit) commandHistory.push({ snapshot, audioAsset, anchor });
     else if (drag) drag.anchor = anchor;
@@ -162,7 +168,7 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
       isPlaying: false,
       auditionEndSec: null,
       currentTimeSec: playheadAfterEdit(state, applied, anchor, state),
-      ...selectTempoSide(state, selected?.id ?? null, state.selectedSide),
+      ...selectTempoSide(state, selected?.id ?? null, state.selectedSide, snapshot.keyframes),
       timelineViewStartSec
     });
   }
@@ -175,10 +181,10 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
   function beginInteractiveEdit() {
     if (drag) return;
     const { snapshot, tempoEngine, timelineViewStartSec, currentTimeSec, statusNotice,
-      selectedKeyframeId, selectedSide, speedEdit, alignment } = get();
+      selectedKeyframeId, selectedSide, speedEdit, keepDuration, alignment } = get();
     drag = {
       base: { snapshot, tempoEngine, timelineViewStartSec, currentTimeSec, statusNotice,
-        selectedKeyframeId, selectedSide, speedEdit, alignment },
+        selectedKeyframeId, selectedSide, speedEdit, keepDuration, alignment },
       anchor: 'time'
     };
   }

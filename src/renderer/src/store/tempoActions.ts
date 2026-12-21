@@ -63,11 +63,16 @@ export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits):
     },
 
     editSpeed: (id, side, edit, bpm, commit = true) => {
-      changeTempo(commit, engine => engine.editSpeed(id, side, edit, bpm) && {}, { fixedFrameId: id });
+      changeTempo(commit, engine => {
+        const result = engine.editSpeed(id, side, edit, bpm);
+        if (!result) return false;
+        if (edit !== 'balanced') return {};
+        return { statusNotice: result.limited ? '等时调速已到边界。两端速度均需在 10–500 BPM 内，已保留原时长。' : null };
+      }, { fixedFrameId: id });
     },
 
-    makeSegmentUniform: (id, side) => {
-      changeTempo(true, engine => engine.makeSegmentUniform(id, side) && {}, { fixedFrameId: id });
+    makeSegmentUniform: (id, side, keepDuration) => {
+      changeTempo(true, engine => engine.makeSegmentUniform(id, side, keepDuration) && {}, { fixedFrameId: id });
     },
 
     deleteKeyframe: id => {

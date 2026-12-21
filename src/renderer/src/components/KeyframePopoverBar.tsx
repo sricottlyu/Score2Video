@@ -1,13 +1,13 @@
 import { SpeedInput } from './SpeedInput';
 import { segmentBpmLabels } from './tempoLane';
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
-import { Headphones, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
+import { Headphones, Lock, LockOpen, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
 import type { BezierControlPoints, BezierPresetName } from '@core/tempo/cubicBezier';
 import { planRampEdit } from '@core/tempo/rampEdit';
 import { pulseOffset } from '@core/tempo/measureTiming';
 import { curvePoints, isUniform, type CurveLock, type SpeedEdit, type SpeedSide } from '@core/tempo/tempoSegment';
 import { useProjectStore } from '@renderer/store/projectStore';
-import { alignmentAt, speedEditFor } from '@renderer/store/tempoSelection';
+import { alignmentAt, pointerSpeedEdit, segmentAtSide } from '@renderer/store/tempoSelection';
 
 const PRESETS = {
   linear: '线性', easeBoth: '两端缓', easeMiddle: '中间缓', easeIn: '缓入', easeOut: '缓出', customBezier: '自定义曲线'
@@ -72,19 +72,16 @@ export function KeyframePopoverBar({ editPosition }: { editPosition: (id: string
   const engine = useProjectStore(s => s.tempoEngine);
   const id = useProjectStore(s => s.selectedKeyframeId);
   const side = useProjectStore(s => s.selectedSide);
-  const preference = useProjectStore(s => s.speedEdit);
+  const speedEdit = useProjectStore(s => s.speedEdit);
+  const keepDuration = useProjectStore(s => s.keepDuration);
   const setMeasureTimeSignature = useProjectStore(s => s.setMeasureTimeSignature);
   const { setSelectedKeyframeId, setCurveLock, updateKeyframeTransition, editSpeed, setSpeedEdit, makeSegmentUniform,
-    startSegmentAudition, deleteKeyframe } = useProjectStore.getState();
-  const index = keyframes.findIndex(k => k.id === id);
-  const selectedKf = keyframes[index];
-  const segment = side === 'left' ? index - 1 : index;
-  const a = keyframes[segment];
-  const b = keyframes[segment + 1];
+    setKeepDuration, startSegmentAudition, deleteKeyframe } = useProjectStore.getState();
+  const { index, selected: selectedKf, a, b } = segmentAtSide(keyframes, id, side);
   if (!selectedKf || !a || !b) return null;
 
   const uniform = isUniform(a, b);
-  const edit = speedEditFor(uniform, preference);
+  const edit = pointerSpeedEdit(uniform, { speedEdit, keepDuration });
   const selectedBpm = side === 'left' ? b.leftBpm! : a.rightBpm!;
   const labels = segmentBpmLabels(a.rightBpm!, b.leftBpm!);
   const selectedLabel = labels[side === 'left' ? 1 : 0];
@@ -95,7 +92,10 @@ export function KeyframePopoverBar({ editPosition }: { editPosition: (id: string
   const cp = curvePoints(a);
   const duration = engine.beatToTimeSec(b.beat) - engine.beatToTimeSec(a.beat);
   const lock = memory?.fixed ?? 'both';
-  const hint = HINTS[lock] + ' 调整曲线时锁定时长，直接修改 BPM 或改为匀速仍会重新计时。';
+  const hint = '调整曲线形状时保持时长。' + HINTS[lock] + ' 直接调速由 BPM 旁的等时开关控制。';
+  const linkedEnd = side === 'right' ? '终点' : '起点';
+  const durationHint = '输入 BPM 或上下拖动三角形时，自动调整本段' + linkedEnd +
+    '速度，保持两端时刻和曲线形状。切换区间后自动关闭。';
   const unavailable = lock === 'both' ? '此预设需要改变端点速度，可切换到单侧固定。' :
     '保持时长需要另一端超出可用速度范围（10–500 BPM）。';
   const available = (key: typeof mode) => !!planRampEdit(a, b, key);
@@ -130,15 +130,13 @@ export function KeyframePopoverBar({ editPosition }: { editPosition: (id: string
           <SpeedInput key={selectedKf.id + side} bpm={selectedBpm} label={selectedLabel}
             commit={value => editSpeed(selectedKf.id, side, edit, value)} />
         </label>
-        {uniform || legacy ? (
-          <EditButtons value={edit} uniform={uniform} onChange={v => v !== 'keep' && setSpeedEdit(v)} />
-        ) : (
-          <label className="kf-inline-field" title={hint}>
-            <select className="kf-curve-lock" aria-label="曲线速度固定模式" value={lock}
-              onChange={e => setCurveLock(a.id, e.target.value as CurveLock)}>
-              {Object.entries(LOCKS).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-            </select>
-          </label>
+        <button type="button" className="kf-duration-toggle" title={durationHint} aria-pressed={keepDuration}
+          onClick={() => setKeepDuration(!keepDuration)}>
+          {keepDuration ? <Lock size={12} /> : <LockOpen size={12} />}等时调速
+        </button>
+        {(uniform || legacy) && (
+          edit === 'balanced' ? <span className="kf-badge" title={durationHint}>联动{linkedEnd}</span>
+            : <EditButtons value={edit} uniform={uniform} onChange={v => v !== 'keep' && setSpeedEdit(v)} />
         )}
         {ownerMeasure && (
           <div className="kf-inline-field" title="修改该小节起生效的拍号（保持与曲谱小节 1:1 对齐）">
@@ -178,17 +176,28 @@ export function KeyframePopoverBar({ editPosition }: { editPosition: (id: string
         )}
       </div>
       <div className="kf-section kf-transition">
-        <span className="kf-label-muted kf-segment-tempos">
-          <span>{side === 'left' ? '前段' : '后段'} {uniform ? '匀速' : labels[0]}</span>
-          {!uniform && <span>→ {labels[1]}</span>}
-        </span>
-        {!uniform && <span className="kf-badge" title={legacy ? '沿用原工程的按拍计时' : hint}>
-          {legacy ? '旧版按拍' : '锁时长'} {duration.toFixed(3)}s
-        </span>}
+        <div className="kf-segment-summary">
+          <span className="kf-label-muted kf-segment-tempos">
+            <span>{side === 'left' ? '前段' : '后段'} {uniform ? '匀速' : labels[0]}</span>
+            {!uniform && <span>→ {labels[1]}</span>}
+          </span>
+          {(!uniform || keepDuration) && <span className="kf-badge" title={legacy ? '沿用原工程的按拍计时' : keepDuration ? durationHint : hint}>
+            {legacy ? '旧版按拍' : keepDuration ? '锁时长' : '时长'} {duration.toFixed(3)}s
+          </span>}
+        </div>
+        {!uniform && !legacy && (
+          <label className="kf-inline-field" title={hint}>
+            <select className="kf-curve-lock" aria-label="曲线速度固定模式" value={lock}
+              onChange={e => setCurveLock(a.id, e.target.value as CurveLock)}>
+              {Object.entries(LOCKS).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+            </select>
+          </label>
+        )}
         {!uniform && <div className="kf-mode-pills">
           <button type="button"
-            title={`将${side === 'left' ? '上一帧的右速度' : '下一帧的左速度'}改为本侧的 ${selectedLabel} BPM，保留曲线记忆。改为匀速会改变时长，可用 Ctrl+Z 撤销。`}
-            onClick={() => makeSegmentUniform(selectedKf.id, side)}>匀速</button>
+            title={keepDuration ? '按本段平均速度恢复匀速，保持两端时刻，保留曲线记忆。' :
+              `将${side === 'left' ? '上一帧的右速度' : '下一帧的左速度'}改为本侧的 ${selectedLabel} BPM，保留曲线记忆。改为匀速会改变时长，可用 Ctrl+Z 撤销。`}
+            onClick={() => makeSegmentUniform(selectedKf.id, side, keepDuration)}>匀速</button>
           {legacy ? (
             <button type="button" disabled={!canConvert}
               title={canConvert ? '改为按秒编辑，保留时长与两端速度，段内拍点可能改变。可撤销。' : '此段无法在保持时长与两端速度的条件下转换，仍沿用旧版曲线。'}

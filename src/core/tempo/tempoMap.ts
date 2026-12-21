@@ -5,8 +5,8 @@ import {
   splitBezier, type BezierControlPoints, type BezierPresetName
 } from './cubicBezier';
 import {
-  TempoSegment, clampBpm, durationEditor, isUniform,
-  type Alignment, type CurveLock, type SpeedEdit, type SpeedSide, type TempoKeyframe
+  TempoSegment, balancedTempos, clampBpm, durationEditor, isUniform,
+  type Alignment, type CurveLock, type PointerSpeedEdit, type SpeedSide, type TempoKeyframe
 } from './tempoSegment';
 
 export { clampBpm, type TempoKeyframe } from './tempoSegment';
@@ -285,24 +285,34 @@ export class TempoMapEngine extends TempoMap {
     return a && b ? { a, b } : null;
   }
 
-  // 以选中端为准，只改同段的另一端。两端相同即为匀速，原来的曲线记忆不用动。
-  public makeSegmentUniform(id: string, side: SpeedSide): boolean {
+  // 默认以选中端为准。等时调速时用原段平均速度，两种方式均保留曲线记忆。
+  public makeSegmentUniform(id: string, side: SpeedSide, keepDuration = false): boolean {
     const s = this.segmentForSide(id, side);
     if (!s || isUniform(s.a, s.b)) return false;
-    if (side === 'left') s.a.rightBpm = s.b.leftBpm;
-    else s.b.leftBpm = s.a.rightBpm;
+    const segment = this.atBeat(s.a.beat);
+    const value = keepDuration ? clampBpm(60 * segment.beats / segment.seconds)
+      : side === 'left' ? segment.end : segment.start;
+    s.a.rightBpm = value;
+    s.b.leftBpm = value;
     this.rebuild();
     return true;
   }
 
-  public editSpeed(id: string, side: SpeedSide, edit: SpeedEdit, bpm: number): boolean {
+  public editSpeed(id: string, side: SpeedSide, edit: PointerSpeedEdit, bpm: number): false | { limited: boolean } {
     const s = this.segmentForSide(id, side);
     if (!s || !Number.isFinite(bpm) || (edit === 'span' && !isUniform(s.a, s.b))) return false;
     const value = clampBpm(bpm);
-    if (side === 'left' || edit === 'span') s.b.leftBpm = value;
-    if (side === 'right' || edit === 'span') s.a.rightBpm = value;
+    if (edit === 'balanced') {
+      const pair = balancedTempos(this.atBeat(s.a.beat), side, value);
+      s.a.rightBpm = pair.start;
+      s.b.leftBpm = pair.end;
+    } else {
+      if (side === 'left' || edit === 'span') s.b.leftBpm = value;
+      if (side === 'right' || edit === 'span') s.a.rightBpm = value;
+    }
     this.rebuild();
-    return true;
+    const actual = side === 'right' ? s.a.rightBpm! : s.b.leftBpm!;
+    return { limited: Math.abs(actual - bpm) > EPS };
   }
 
   // 切换约束不改曲线、拍点或速度。保留原计时段，试听无需重排。

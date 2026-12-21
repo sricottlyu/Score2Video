@@ -29,7 +29,16 @@ module.exports = async function checkKeyframePosition(page) {
     check(bar.value === '4' && offset.value === '0.05' && dialog.innerText.includes('原谱 M1'), '反复编号混淆');
     check(dialog.querySelectorAll('input').length === 2 && dialog.querySelector('[type=submit]').disabled,
       '只允许输入展开小节和拍偏移，原位提交应禁用');
-    dialog.querySelector('.position-shortcuts button').click();
+    const [previous, here, next] = dialog.querySelectorAll('.position-shortcuts button');
+    check(previous.innerText === '上一小节线' && here.innerText === '本小节开头' &&
+      next.innerText === '下一小节线', '小节线快捷按钮不完整');
+    previous.click();
+    await paint();
+    check(bar.value === '3' && offset.value === '0' && get().snapshot === before, '上一小节线未按展开顺序定位');
+    next.click();
+    await paint();
+    check(bar.value === '4' && offset.value === '0' && dialog.innerText.includes('原谱 M1'), '下一小节线未返回反复小节');
+    here.click();
     await paint();
     check(get().snapshot === before && offset.value === '0' && dialog.innerText.includes('提前 20.7 毫秒') &&
       dialog.innerText.includes('推迟 16.8 毫秒') && !dialog.querySelector('[type=submit]').disabled,
@@ -68,8 +77,14 @@ module.exports = async function checkKeyframePosition(page) {
     }
     await input('offset', '0');
     await input('bar', '1');
-    check(apply.disabled && dialog.querySelector('[role=alert]'), '不得覆盖首帧');
+    const shortcuts = dialog.querySelectorAll('.position-shortcuts button');
+    check(apply.disabled && shortcuts[0].disabled && dialog.querySelector('[role=alert]'), '不得越过或覆盖首帧');
+    await input('bar', String(get().tempoEngine.measureCount));
+    check(shortcuts[2].disabled, '最后一小节不能再向后跳');
     await input('bar', '4');
+    await input('offset', '0.05');
+    shortcuts[1].click();
+    await paint();
     check(!apply.disabled, '有效小节线不可用');
     apply.click();
     await paint();

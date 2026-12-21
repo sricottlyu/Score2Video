@@ -15,6 +15,7 @@ export type SpeedSide = 'left' | 'right';
 // 这里按时间从左往右描述整段，与关键帧自身的入速、出速分开。
 export type CurveLock = 'both' | SpeedSide;
 export type SpeedEdit = 'point' | 'span';
+export type PointerSpeedEdit = SpeedEdit | 'balanced';
 export interface Alignment {
   left: SpeedEdit;
   right: SpeedEdit | 'keep';
@@ -216,39 +217,64 @@ export class TempoSegment {
   }
 }
 
-// 点操作只解靠近鼠标的一端。先算左右两段的可行时间交集，再反算速度。
-export function durationEditor(segment: TempoSegment, side: SpeedSide, edit: SpeedEdit) {
-  const { a, b, beats, start, end, cp } = segment;
-  const span = edit === 'span' && isUniform(a, b);
-  const changeStart = span || side === 'right';
-  const changeEnd = span || side === 'left';
+// 对轨与等时调速共用同一套正反算。未指定另一端时，两端一起变为匀速。
+function durationSolver(segment: TempoSegment, side: SpeedSide, other?: number) {
+  const { beats, cp } = segment;
+  const changeStart = side === 'right';
   // 秒轴平均速度是两端速度的加权和，权重只由曲线形状决定。
   const weight = curveMean(cp);
-  const coefficient = span ? 1 : changeStart ? 1 - weight : weight;
-  const fixed = span ? 0 : changeStart ? end * weight : start * (1 - weight);
-  const at = (value: number) => segment.legacy
-    ? 60 * beats * legacyMean(cp, changeStart ? value : start, changeEnd ? value : end)
+  const coefficient = other === undefined ? 1 : changeStart ? 1 - weight : weight;
+  const fixed = other === undefined ? 0 : other * (changeStart ? weight : 1 - weight);
+  const legacy = segment.legacy && other !== undefined;
+  const at = (value: number) => legacy
+    ? 60 * beats * legacyMean(cp, changeStart ? value : other, changeStart ? other : value)
     : 60 * beats / (fixed + coefficient * value);
 
   return {
     min: at(MAX_BPM),
     max: at(MIN_BPM),
-    apply(seconds: number) {
-      if (Math.abs(seconds - segment.seconds) < 1e-11) return;
-      let value = (beats * 60 / seconds - fixed) / coefficient;
-      if (segment.legacy && !span) {
-        let lo = MIN_BPM;
-        let hi = MAX_BPM;
-        for (let i = 0; i < 48; i++) {
-          value = (lo + hi) / 2;
-          const actual = at(value);
-          if (Math.abs(actual - seconds) < 1e-11) break;
-          if (actual > seconds) lo = value;
-          else hi = value;
-        }
+    solve(seconds: number) {
+      if (!legacy) return clampBpm((beats * 60 / seconds - fixed) / coefficient);
+      let lo = MIN_BPM;
+      let hi = MAX_BPM;
+      for (let i = 0; i < 48; i++) {
+        const value = (lo + hi) / 2;
+        const actual = at(value);
+        if (Math.abs(actual - seconds) <= seconds * 1e-14) return value;
+        if (actual > seconds) lo = value;
+        else hi = value;
       }
-      if (changeStart) a.rightBpm = clampBpm(value);
-      if (changeEnd) b.leftBpm = clampBpm(value);
+      return (lo + hi) / 2;
     }
   };
+}
+
+// 先算对轨时左右两段的可行时间交集，再反算速度。
+export function durationEditor(segment: TempoSegment, side: SpeedSide, edit: SpeedEdit) {
+  const { a, b, start, end } = segment;
+  const span = edit === 'span' && isUniform(a, b);
+  const solver = durationSolver(segment, side, span ? undefined : side === 'right' ? end : start);
+  return {
+    min: solver.min,
+    max: solver.max,
+    apply(seconds: number) {
+      if (Math.abs(seconds - segment.seconds) < 1e-11) return;
+      const value = solver.solve(seconds);
+      if (span || side === 'right') a.rightBpm = value;
+      if (span || side === 'left') b.leftBpm = value;
+    }
+  };
+}
+
+export function balancedTempos(segment: TempoSegment, side: SpeedSide, bpm: number) {
+  const { start, end, seconds } = segment;
+  const atStart = side === 'right';
+  if (bpm === (atStart ? start : end)) return { start, end };
+  const compensation = durationSolver(segment, atStart ? 'left' : 'right', bpm);
+  // 另一端超界时固定在边界，再反解选中端。只截断另一端会破坏对轨。
+  const bound = seconds < compensation.min ? MAX_BPM : seconds > compensation.max ? MIN_BPM : null;
+  if (bound === (atStart ? end : start)) return { start, end };
+  const other = bound ?? compensation.solve(seconds);
+  const selected = bound === null ? bpm : durationSolver(segment, side, bound).solve(seconds);
+  return atStart ? { start: selected, end: other } : { start: other, end: selected };
 }

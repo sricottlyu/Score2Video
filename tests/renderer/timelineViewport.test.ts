@@ -255,6 +255,95 @@ describe('时间轴跟随编辑目标', () => {
     expect(get().alignment.right).toBe('span');
   });
 
+  it('等时开关跟随同一段的两个端点，换段、拆分或切至对轨后关闭，不覆盖点段偏好', () => {
+    const [a, b] = get().snapshot.keyframes;
+    const original = get().snapshot;
+    get().setSelectedKeyframeId(a.id, 'right');
+    get().setSpeedEdit('point');
+    get().setKeepDuration(true);
+    get().setKeepDuration(false);
+    expect(get().speedEdit).toBe('point');
+    get().setKeepDuration(true);
+    get().setSelectedKeyframeId(b.id, 'left');
+    expect(get().keepDuration).toBe(true);
+    get().setSelectedKeyframeId(b.id, 'right');
+    expect(get().keepDuration).toBe(false);
+    get().setSelectedKeyframeId(b.id, 'left');
+    expect(get().keepDuration).toBe(false);
+    get().setKeepDuration(true);
+    get().setActiveTool('barline');
+    get().setActiveTool('pointer');
+    expect(get().keepDuration).toBe(false);
+    expect(get().snapshot).toBe(original);
+    get().setKeepDuration(true);
+    get().insertKeyframe(40);
+    expect(get().keepDuration).toBe(false);
+    get().setSelectedKeyframeId(a.id);
+    get().setKeepDuration(true);
+    get().undo();
+    expect(get().snapshot).toBe(original);
+    expect(get().keepDuration).toBe(false);
+  });
+
+  it('等时拖动同步两端、预备拍与曲首速度，取消和单步撤销保持选段，触限有提示', () => {
+    const [a, b] = get().snapshot.keyframes;
+    get().setSelectedKeyframeId(b.id, 'left');
+    get().setKeepDuration(true);
+    const initial = get().snapshot;
+    const end = get().scoreEndTimeSec;
+    get().beginInteractiveEdit();
+    for (const bpm of [185, 500, 80]) {
+      get().editSpeed(b.id, 'left', 'balanced', bpm, false);
+      expect(frameX()).toBeCloseTo(600, 7);
+      expect(get().scoreEndTimeSec).toBeCloseTo(end, 9);
+      expect(get().snapshot.initialBpm).toBe(240 - Math.min(230, bpm));
+      expect(get().renderStartSec).toBeCloseTo(-240 / get().snapshot.initialBpm!, 9);
+      if (bpm === 500) expect(get().statusNotice).toContain('等时');
+    }
+    get().cancelInteractiveEdit();
+    expect(get().snapshot).toBe(initial);
+    expect(get().keepDuration).toBe(true);
+    get().beginInteractiveEdit();
+    for (const bpm of [140, 150]) get().editSpeed(b.id, 'left', 'balanced', bpm, false);
+    get().commitInteractiveEdit();
+    const after = get().snapshot;
+    expect(after.initialBpm).toBe(90);
+    get().undo();
+    expect(get().snapshot).toBe(initial);
+    expect(get().keepDuration).toBe(true);
+    get().redo();
+    expect(get().snapshot).toBe(after);
+    get().makeSegmentUniform(b.id, 'left', true);
+    expect(get().snapshot.initialBpm).toBe(120);
+    expect(get().scoreEndTimeSec).toBeCloseTo(end, 9);
+    get().undo();
+    get().beginInteractiveEdit();
+    for (const bpm of [132, 150]) get().editSpeed(b.id, 'left', 'balanced', bpm, false);
+    get().commitInteractiveEdit();
+    expect(get().snapshot).toBe(after);
+    expect(get().canRedo).toBe(true);
+    get().setSelectedKeyframeId(a.id);
+    get().setKeepDuration(false);
+    get().editSpeed(a.id, 'right', 'point', 110);
+    expect(get().snapshot.keyframes[1].leftBpm).toBe(150);
+    expect(get().scoreEndTimeSec).toBeLessThan(end);
+  });
+
+  it('已到等时边界再输入更大值时保留提示且不重复记录历史', () => {
+    const id = get().selectedKeyframeId!;
+    get().setSelectedKeyframeId(id, 'left');
+    get().setKeepDuration(true);
+    const before = get().snapshot;
+    get().editSpeed(id, 'left', 'balanced', 400);
+    const limited = get().snapshot;
+    get().clearNotice();
+    get().editSpeed(id, 'left', 'balanced', 500);
+    expect(get().statusNotice).toContain('等时');
+    expect(get().snapshot).toBe(limited);
+    get().undo();
+    expect(get().snapshot).toBe(before);
+  });
+
   it('悬停和直接拖动另一小节线使用新目标的默认值，不改动当前手选', () => {
     const id = get().selectedKeyframeId!;
     get().editSpeed(id, 'left', 'point', 137);

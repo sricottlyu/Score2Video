@@ -551,6 +551,31 @@ body,
   cursor: pointer;
 }
 
+.kf-duration-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 11px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-root);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.kf-duration-toggle:hover,
+.kf-duration-toggle[aria-pressed='true'] {
+  color: #bae6fd;
+  border-color: #38bdf8;
+}
+
+.kf-duration-toggle[aria-pressed='true'] {
+  background: rgba(14, 165, 233, 0.22);
+  font-weight: 600;
+}
+
 .kf-label-muted {
   font-size: 11px;
   color: var(--text-secondary);
@@ -1161,10 +1186,21 @@ button:disabled {
   white-space: nowrap;
 }
 
+.kf-segment-summary,
 .kf-segment-tempos {
   display: flex;
   flex-wrap: wrap;
   gap: 0 4px;
+}
+
+.kf-segment-summary {
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.keyframe-popover-bar > .kf-section:first-child {
+  flex-wrap: wrap;
+  white-space: nowrap;
 }
 
 .kf-segment-tempos span {
@@ -1197,8 +1233,8 @@ button:disabled {
 }
 
 @media (max-width: 1300px) {
-  /* 选中侧紧邻 BPM 输入框，窄窗口只保留一份读数，给高精度速度和拍号留空间。 */
-  .ramp-bar .is-active .kf-side-value { display: none; }
+  /* 窄窗口的本段两端速度集中在曲线行，左右按钮仍可悬停看各自速度。 */
+  .ramp-bar .kf-side-value { display: none; }
   .ramp-bar .kf-section .kf-inline-field input:not(.kf-tiny-num) { width: 84px; }
 
   .ramp-bar .kf-actions-right {
