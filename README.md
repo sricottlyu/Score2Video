@@ -54,6 +54,10 @@ pnpm run typecheck
 pnpm run build
 ```
 
+## 项目许可
+
+本项目的原创内容采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)。该协议对 Anthropic 及条款列出的相关主体设有授权限制。第三方依赖与随附素材沿用各自的许可。
+
 ## 开源致谢
 
 - 乐谱解析与排版核心基于 [alphaTab](https://alphatab.net/)（`MPL-2.0` 开源许可），完整保留其原生渲染署名规范。
@@ -112,6 +116,10 @@ pnpm run test:dev
 pnpm run typecheck
 pnpm run build
 ```
+
+## Project license
+
+Original work in this project is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). It excludes Anthropic and the related parties specified in the license. Third-party dependencies and bundled assets retain their respective licenses.
 
 ## Open-Source Attributions
 
