@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "面向摇滚乐队与乐手的横向滚动动态乐谱视频生成与音轨对齐桌面工具",
   "private": true,
-  "license": "MPL-2.0",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
