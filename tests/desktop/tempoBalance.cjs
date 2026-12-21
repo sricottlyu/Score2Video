@@ -13,6 +13,13 @@ module.exports = async function checkTempoBalance(page) {
     const find = selector => document.querySelector(selector);
     const toggle = () => find('.kf-duration-toggle');
     const active = () => toggle()?.ariaPressed === 'true';
+    const compensation = () => find('.kf-duration-mode');
+    const selectMode = async mode => {
+      const field = compensation();
+      field.value = mode;
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+      await paint();
+    };
     const fits = () => {
       const bar = find('.keyframe-popover-bar');
       const pad = find('.bezier-pad-svg');
@@ -49,12 +56,55 @@ module.exports = async function checkTempoBalance(page) {
     toggle().click();
     await paint();
     check(active() && get().snapshot === before, '单击等时调速不应修改工程');
+    check(compensation()?.value === 'balanced' && compensation().options[1].disabled, '匀速段只允许补偿另一端');
     fits();
     await typeBpm(100);
     verify();
     check(get().snapshot.keyframes[1].rightBpm === 100 && get().snapshot.keyframes[2].leftBpm === 140 &&
       find('.kf-curve-lock').value === 'both', '修改起点未从匀速生成渐快或覆盖了曲线固定模式');
     fits();
+    const linear = get().snapshot;
+    await selectMode('curve');
+    check(compensation().value === 'curve' && get().snapshot === linear &&
+      find('.kf-transition button').disabled, '切换补偿方式改变了工程或允许覆盖固定端');
+    await typeBpm(90);
+    verify();
+    const shaped = get().snapshot;
+    check(shaped.keyframes[1].rightBpm === 90 && shaped.keyframes[2].leftBpm === 140 &&
+      shaped.keyframes[1].curveToNext.custom && find('.kf-curve-lock').value === 'both',
+      '曲线补偿输入未保持终点速度或影响了手柄固定模式');
+    get().setSelectedKeyframeId(b.id, 'left');
+    await paint();
+    check(compensation().value === 'curve', '同段换端没有保留曲线补偿');
+    const surface = find('.timeline-canvas');
+    const box = surface.getBoundingClientRect();
+    const view = tempoAxis(shaped.keyframes, RULER_HEIGHT, box.height - RULER_HEIGHT);
+    const dragEnd = (type, dy) => surface.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerId: 18, button: 0,
+      clientX: box.left + (4 - get().timelineViewStartSec) * get().timelinePxPerSec - 5,
+      clientY: box.top + view.yAt(140) + dy
+    }));
+    dragEnd('pointerdown', 0);
+    dragEnd('pointermove', -8);
+    await paint();
+    verify();
+    check(get().snapshot.keyframes[1].rightBpm === 90 && get().snapshot.keyframes[2].leftBpm > 140 &&
+      get().snapshot.keyframes[1].curveToNext.custom !== shaped.keyframes[1].curveToNext.custom,
+      '从另一头拖动时未自动补偿曲线');
+    dragEnd('pointerup', -8);
+    get().undo();
+    check(get().snapshot === shaped, '拖动端速与控制柄未一起撤销');
+    get().undo();
+    await paint();
+    verify();
+    check(get().snapshot === linear && compensation().value === 'curve', '未恢复线性段');
+    await typeBpm(80);
+    verify();
+    check(get().statusNotice?.includes('曲线') && get().snapshot.keyframes[1].rightBpm === 100,
+      '曲线越界没有限制输入或未提示');
+    get().undo();
+    await paint();
+    await selectMode('balanced');
     find('.kf-transition button').click();
     await paint();
     check(active() && get().snapshot.keyframes[1].rightBpm === 120 &&
@@ -83,7 +133,7 @@ module.exports = async function checkTempoBalance(page) {
       await paint();
       if (finish === 'escape') check(get().snapshot === flat && active(), '取消等时拖动没有还原');
       if (finish === 'switch') {
-        check(get().snapshot === flat && !get().keepDuration, '拖动途中切换工具没有还原或残留等时开关');
+        check(get().snapshot === flat && !get().durationMode, '拖动途中切换工具没有还原或残留等时开关');
         get().setActiveTool('pointer');
         await paint();
         toggle().click();
@@ -120,10 +170,11 @@ module.exports = async function checkTempoBalance(page) {
     await paint();
     check(find('.kf-position-button').innerText.includes('M223 +0.05拍') && find('.kf-curve-lock').value === 'left',
       '长谱标签或单侧固定模式不正确');
+    await selectMode('curve');
     fits();
     await get().loadDemoScore();
     await paint();
   })()`, true);
   window.setSize(...size);
-  console.log('等时调速的输入、原位转匀速、重叠端点拖动、取消、切段和最小窗口通过');
+  console.log('两种等时补偿、换端输入与拖动、超限、匀速、重叠端点、取消、切段和最小窗口通过');
 };

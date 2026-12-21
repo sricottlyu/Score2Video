@@ -1,4 +1,4 @@
-import { planRampEdit } from './rampEdit';
+import { planCurveCompensation, planRampEdit } from './rampEdit';
 import { floorIndex } from '../floorIndex';
 import { measureIndexAt, mapWrittenOffset, pulseCount, pulseLength, type MeasureTimingInfo } from './measureTiming';
 import {
@@ -301,12 +301,18 @@ export class TempoMapEngine extends TempoMap {
   public editSpeed(id: string, side: SpeedSide, edit: PointerSpeedEdit, bpm: number): false | { limited: boolean } {
     const s = this.segmentForSide(id, side);
     if (!s || !Number.isFinite(bpm) || (edit === 'span' && !isUniform(s.a, s.b))) return false;
-    const value = clampBpm(bpm);
+    let value = clampBpm(bpm);
     if (edit === 'balanced') {
       const pair = balancedTempos(this.atBeat(s.a.beat), side, value);
       s.a.rightBpm = pair.start;
       s.b.leftBpm = pair.end;
     } else {
+      if (edit === 'curve') {
+        const plan = planCurveCompensation(s.a, s.b, side, value);
+        if (!plan) return false;
+        value = plan.value;
+        if (plan.custom) s.a.curveToNext = { preset: 'linear', ...s.a.curveToNext, custom: plan.custom };
+      }
       if (side === 'left' || edit === 'span') s.b.leftBpm = value;
       if (side === 'right' || edit === 'span') s.a.rightBpm = value;
     }

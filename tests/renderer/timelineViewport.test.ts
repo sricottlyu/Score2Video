@@ -260,35 +260,35 @@ describe('时间轴跟随编辑目标', () => {
     const original = get().snapshot;
     get().setSelectedKeyframeId(a.id, 'right');
     get().setSpeedEdit('point');
-    get().setKeepDuration(true);
-    get().setKeepDuration(false);
+    get().setDurationMode('balanced');
+    get().setDurationMode(null);
     expect(get().speedEdit).toBe('point');
-    get().setKeepDuration(true);
+    get().setDurationMode('balanced');
     get().setSelectedKeyframeId(b.id, 'left');
-    expect(get().keepDuration).toBe(true);
+    expect(get().durationMode).toBe('balanced');
     get().setSelectedKeyframeId(b.id, 'right');
-    expect(get().keepDuration).toBe(false);
+    expect(get().durationMode).toBeNull();
     get().setSelectedKeyframeId(b.id, 'left');
-    expect(get().keepDuration).toBe(false);
-    get().setKeepDuration(true);
+    expect(get().durationMode).toBeNull();
+    get().setDurationMode('balanced');
     get().setActiveTool('barline');
     get().setActiveTool('pointer');
-    expect(get().keepDuration).toBe(false);
+    expect(get().durationMode).toBeNull();
     expect(get().snapshot).toBe(original);
-    get().setKeepDuration(true);
+    get().setDurationMode('balanced');
     get().insertKeyframe(40);
-    expect(get().keepDuration).toBe(false);
+    expect(get().durationMode).toBeNull();
     get().setSelectedKeyframeId(a.id);
-    get().setKeepDuration(true);
+    get().setDurationMode('balanced');
     get().undo();
     expect(get().snapshot).toBe(original);
-    expect(get().keepDuration).toBe(false);
+    expect(get().durationMode).toBeNull();
   });
 
   it('等时拖动同步两端、预备拍与曲首速度，取消和单步撤销保持选段，触限有提示', () => {
     const [a, b] = get().snapshot.keyframes;
     get().setSelectedKeyframeId(b.id, 'left');
-    get().setKeepDuration(true);
+    get().setDurationMode('balanced');
     const initial = get().snapshot;
     const end = get().scoreEndTimeSec;
     get().beginInteractiveEdit();
@@ -302,7 +302,7 @@ describe('时间轴跟随编辑目标', () => {
     }
     get().cancelInteractiveEdit();
     expect(get().snapshot).toBe(initial);
-    expect(get().keepDuration).toBe(true);
+    expect(get().durationMode).toBe('balanced');
     get().beginInteractiveEdit();
     for (const bpm of [140, 150]) get().editSpeed(b.id, 'left', 'balanced', bpm, false);
     get().commitInteractiveEdit();
@@ -310,7 +310,7 @@ describe('时间轴跟随编辑目标', () => {
     expect(after.initialBpm).toBe(90);
     get().undo();
     expect(get().snapshot).toBe(initial);
-    expect(get().keepDuration).toBe(true);
+    expect(get().durationMode).toBe('balanced');
     get().redo();
     expect(get().snapshot).toBe(after);
     get().makeSegmentUniform(b.id, 'left', true);
@@ -323,16 +323,64 @@ describe('时间轴跟随编辑目标', () => {
     expect(get().snapshot).toBe(after);
     expect(get().canRedo).toBe(true);
     get().setSelectedKeyframeId(a.id);
-    get().setKeepDuration(false);
+    get().setDurationMode(null);
     get().editSpeed(a.id, 'right', 'point', 110);
     expect(get().snapshot.keyframes[1].leftBpm).toBe(150);
     expect(get().scoreEndTimeSec).toBeLessThan(end);
   });
 
+  it('补偿形状以按下时的曲线为基线，跨端、取消、撤销和重做不会串到其他段', () => {
+    const [a, b] = get().snapshot.keyframes;
+    get().setSelectedKeyframeId(a.id);
+    get().editSpeed(a.id, 'right', 'balanced', 100);
+    get().setCurveLock(a.id, 'right');
+    get().setDurationMode('curve');
+    get().setSelectedKeyframeId(b.id, 'left');
+    expect(get().durationMode).toBe('curve');
+    const original = get().snapshot;
+    const drag = (value: number) => get().editSpeed(b.id, 'left', 'curve', value, false);
+    get().beginInteractiveEdit();
+    drag(165);
+    const once = get().snapshot;
+    drag(75);
+    expect(get().statusNotice).toContain('曲线');
+    drag(165);
+    expect(get().snapshot).toEqual(once);
+    drag(140);
+    get().commitInteractiveEdit();
+    expect(get().snapshot).toBe(original);
+    get().beginInteractiveEdit();
+    drag(151);
+    drag(165);
+    get().commitInteractiveEdit();
+    expect(get().snapshot).toEqual(once);
+    expect(get().snapshot.keyframes[0].curveToNext?.fixed).toBe('right');
+    get().undo();
+    expect(get().snapshot).toBe(original);
+    get().redo();
+    expect(get().snapshot).toEqual(once);
+    expect(get().durationMode).toBe('curve');
+    get().setSelectedKeyframeId(b.id, 'right');
+    expect(get().durationMode).toBeNull();
+  });
+
+  it('撤销或从独立的初始速度栏恢复匀速后，不残留不可用的形状补偿', () => {
+    const [a] = get().snapshot.keyframes;
+    get().setSelectedKeyframeId(a.id);
+    get().editSpeed(a.id, 'right', 'point', 100);
+    get().setDurationMode('curve');
+    get().undo();
+    expect(get().durationMode).toBe('balanced');
+    get().redo();
+    get().setDurationMode('curve');
+    get().setInitialBpm(120);
+    expect(get().durationMode).toBe('balanced');
+  });
+
   it('已到等时边界再输入更大值时保留提示且不重复记录历史', () => {
     const id = get().selectedKeyframeId!;
     get().setSelectedKeyframeId(id, 'left');
-    get().setKeepDuration(true);
+    get().setDurationMode('balanced');
     const before = get().snapshot;
     get().editSpeed(id, 'left', 'balanced', 400);
     const limited = get().snapshot;

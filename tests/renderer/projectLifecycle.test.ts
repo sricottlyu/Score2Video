@@ -74,17 +74,39 @@ it('等时调速只保存两端速度和曲线，开关不修改工程，重新�
   get().setSelectedKeyframeId(b.id, 'left');
   await get().saveProjectToDisk();
   const time = get().tempoEngine.beatToTimeSec(4);
-  get().setKeepDuration(true);
+  get().setDurationMode('balanced');
   expect(get().isDirty).toBe(false);
   get().editSpeed(b.id, 'left', 'balanced', 135);
   const changed = get().snapshot.keyframes;
   await get().saveProjectToDisk();
-  expect(disk).not.toContain('keepDuration');
+  expect(disk).not.toContain('durationMode');
   await get().openProjectFromDisk();
-  expect(get().keepDuration).toBe(false);
+  expect(get().durationMode).toBeNull();
   expect(get().snapshot.keyframes).toEqual(changed);
   expect(get().snapshot.initialBpm).toBe(changed[0].rightBpm);
   expect(get().tempoEngine.beatToTimeSec(4)).toBeCloseTo(time, 10);
+});
+
+it('自动补偿后的控制点和端速一起存入工程，保留曲线固定偏好，不写入临时调速模式', async () => {
+  get().insertKeyframe(4);
+  const [a, b] = get().snapshot.keyframes;
+  get().editSpeed(a.id, 'right', 'point', 100);
+  get().editSpeed(b.id, 'left', 'point', 140);
+  get().setSelectedKeyframeId(a.id);
+  get().setCurveLock(a.id, 'left');
+  await get().saveProjectToDisk();
+  get().setDurationMode('curve');
+  expect(get().isDirty).toBe(false);
+  get().editSpeed(a.id, 'right', 'curve', 90);
+  const frames = get().snapshot.keyframes;
+  expect(frames[0].curveToNext?.custom).toBeDefined();
+  await get().saveProjectToDisk();
+  expect(disk).not.toContain('durationMode');
+  await get().openProjectFromDisk();
+  expect(get().snapshot.keyframes).toEqual(frames);
+  expect(get().snapshot.initialBpm).toBe(90);
+  expect(get().durationMode).toBeNull();
+  expect(get().tempoEngine.beatToTimeSec(4)).toBeCloseTo(2, 11);
 });
 
 it('移动关键帧保留选择、变速设置和编号，撤销回到保存状态，重开后能在原位重新加点', async () => {

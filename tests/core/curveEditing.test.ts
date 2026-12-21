@@ -3,6 +3,7 @@ import {
   BEZIER_PRESETS, clampBezierControlPoints, sampleBezierAxis, splitBezier, type BezierControlPoints
 } from '@core/tempo/cubicBezier';
 import { curveMean, moveCurveHandle, timelineHandleTarget } from '@core/tempo/curveEditing';
+import { closestCurve } from '@core/tempo/closestCurve';
 
 // 按小梯形独立核对面积，避免只验证求解器自己的公式。
 function area(cp: BezierControlPoints) {
@@ -58,6 +59,57 @@ describe('固定两端速度和时长的手柄联动', () => {
     for (let i = 0; i < 1000; i++) {
       cp = moveCurveHandle(cp, i % 2 ? 1 : 2, 0.5 + Math.cos(i), 0.5 + Math.sin(i * 1.7));
       expect(curveMean(cp)).toBeCloseTo(mean, 10);
+    }
+  });
+});
+
+describe('等时调速的曲线补偿', () => {
+  const extreme = { x1: 1, y1: 0, x2: 1, y2: 0 };
+  const [, split] = splitBezier({ x1: 0.25, y1: 1, x2: 0.75, y2: 0 }, 0.25);
+  it.each([...Object.values(BEZIER_PRESETS), extreme, split, { x1: 1.2, y1: 0.5, x2: 0.8, y2: -0.2 }])(
+    '各面积下保持单调，外伸控制点不跳变，原位返回原对象 %o', original => {
+      const mean = curveMean(original);
+      expect(closestCurve(original, mean)).toBe(original);
+      for (const target of [0.05, 0.0501, 0.25, 0.47, 0.5, 0.61, 0.88, 0.9499, 0.95]) {
+        const cp = closestCurve(original, target);
+        expect(curveMean(cp)).toBeCloseTo(target, 12);
+        expect(area(cp)).toBeCloseTo(target, 7);
+        expect(clampBezierControlPoints(cp, original)).toEqual(cp);
+      }
+      const near = closestCurve(original, mean + (mean < 0.5 ? 1 : -1) * 1e-7);
+      for (const k of Object.keys(original) as (keyof BezierControlPoints)[]) {
+        expect(near[k]).toBeCloseTo(original[k], 5);
+      }
+    });
+
+  it('四个坐标共同参与最小形变，在无边界处位移垂直于等面积曲面', () => {
+    const source = BEZIER_PRESETS.linear;
+    const cp = closestCurve(source, 0.6);
+    const { x1, y1, x2, y2 } = cp;
+    const scale = (source.x1 - x1) / (1 + y2);
+    expect(scale).toBeGreaterThan(0);
+    expect((y1 - source.y1) / (1 + x2)).toBeCloseTo(scale, 12);
+    expect((source.x2 - x2) / (2 - y1)).toBeCloseTo(scale, 12);
+    expect((y2 - source.y2) / (2 - x1)).toBeCloseTo(scale, 12);
+  });
+
+  it('手柄碰边后仍取最近解，连续扫过整个可行范围不会跳变', () => {
+    for (const source of [extreme, BEZIER_PRESETS.easeIn, BEZIER_PRESETS.easeMiddle]) {
+      let previous = closestCurve(source, 0.05);
+      for (let i = 1; i < 450; i++) {
+        const target = 0.05 + 0.002 * i;
+        const cp = closestCurve(source, target);
+        const { x1, y1, x2, y2 } = cp;
+        const grad = { x1: -1 - y2, y1: 1 + x2, x2: y1 - 2, y2: 2 - x1 };
+        const keys = Object.keys(grad) as (keyof BezierControlPoints)[];
+        const free = keys.find(k => cp[k] > 1e-10 && cp[k] < 1 - 1e-10)!;
+        const scale = (cp[free] - source[free]) / grad[free];
+        for (const k of keys) {
+          expect(cp[k]).toBeCloseTo(Math.max(0, Math.min(1, source[k] + scale * grad[k])), 10);
+          expect(Math.abs(cp[k] - previous[k])).toBeLessThan(0.02);
+        }
+        previous = cp;
+      }
     }
   });
 });

@@ -15,7 +15,8 @@ export type SpeedSide = 'left' | 'right';
 // 这里按时间从左往右描述整段，与关键帧自身的入速、出速分开。
 export type CurveLock = 'both' | SpeedSide;
 export type SpeedEdit = 'point' | 'span';
-export type PointerSpeedEdit = SpeedEdit | 'balanced';
+export type DurationMode = 'balanced' | 'curve';
+export type PointerSpeedEdit = SpeedEdit | DurationMode;
 export interface Alignment {
   left: SpeedEdit;
   right: SpeedEdit | 'keep';

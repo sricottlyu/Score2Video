@@ -1,14 +1,35 @@
 import { BEZIER_PRESETS, type BezierControlPoints, type BezierPresetName } from './cubicBezier';
+import { closestCurve } from './closestCurve';
 import { constrainCurve, freeEndWeight, matchesDuration } from './curveEditing';
 import {
   clampBpm, curvePoints, isUniform, legacyTimeCurve, MAX_BPM, MIN_BPM, sameSpeed,
-  type CurveMemory, type TempoKeyframe
+  type CurveMemory, type SpeedSide, type TempoKeyframe
 } from './tempoSegment';
 
 interface RampEdit {
   start: number;
   end: number;
   curve: CurveMemory;
+}
+
+// 拖手柄是给定面积反求端速，这里反过来。选中关键帧的右侧即本段起点。
+// 以另一端为基准，固定「速度差 × 被编辑端的权重」，避免微变速时两个平均量相减。
+export function planCurveCompensation(a: TempoKeyframe, b: TempoKeyframe, side: SpeedSide, bpm: number) {
+  if (isUniform(a, b) || a.curveToNext?.legacyBeat) return null;
+  const atStart = side === 'right';
+  const active = atStart ? a.rightBpm! : b.leftBpm!;
+  const anchor = atStart ? b.leftBpm! : a.rightBpm!;
+  const original = curvePoints(a);
+  const weight = freeEndWeight(original, side);
+  const offset = (active - anchor) * weight;
+  // 单位方框的面积范围为 [0.05, 0.95]。切分产生的外伸手柄还应保留原解。
+  const first = anchor + offset / Math.min(0.05, weight);
+  const last = anchor + offset / Math.max(0.95, weight);
+  const value = Math.max(Math.min(first, last), Math.min(Math.max(first, last), bpm));
+  if (Math.abs(value - active) < 1e-12 || sameSpeed(value, anchor)) return { value: active };
+  const next = offset / (value - anchor);
+  const custom = closestCurve(original, atStart ? 1 - next : next);
+  return { value, custom };
 }
 
 // 预设可用性、重置和实际提交共用同一个求解器。只返回本段向内的两个速度。

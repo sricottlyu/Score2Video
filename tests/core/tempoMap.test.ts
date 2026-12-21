@@ -100,6 +100,56 @@ describe('等时调速', () => {
     expect(fast.editSpeed('end', 'right', 'balanced', 120)).toBe(false);
     expect(fast.editSpeed('a', 'right', 'balanced', NaN)).toBe(false);
   });
+
+  it.each([false, true])('补偿曲线形状只改选中端，另一端与所有关键帧时刻固定，渐慢 %s', descending => {
+    const engine = createSegment(undefined, descending ? 140 : 100);
+    engine.editSpeed('b', 'left', 'point', descending ? 100 : 140);
+    const original = engine.getKeyframes();
+    const times = original.map(k => engine.beatToTimeSec(k.beat));
+    const mid = engine.beatToTimeSec(6);
+    const start = descending ? 150 : 90;
+    expect(engine.editSpeed('a', 'right', 'curve', start)).toEqual({ limited: false });
+    const [, a, b] = engine.getKeyframes();
+    expect(a.rightBpm).toBe(start);
+    expect(a.curveToNext?.custom).toBeDefined();
+    expect(b).toEqual(original[2]);
+    expect(engine.beatToTimeSec(6)).not.toBeCloseTo(mid, 4);
+    const end = descending ? 95 : 145;
+    expect(engine.editSpeed('b', 'left', 'curve', end)).toEqual({ limited: false });
+    const next = engine.getKeyframes();
+    expect(next[1]).toMatchObject({ leftBpm: 100, rightBpm: start });
+    expect(next[2]).toMatchObject({ leftBpm: end, rightBpm: 80 });
+    original.forEach((k, i) => expect(engine.beatToTimeSec(k.beat)).toBeCloseTo(times[i], 11));
+  });
+
+  it('曲线补偿不越过平均速度和可行面积边界，重复触限不会改变曲线或固定模式', () => {
+    const engine = createSegment({ preset: 'linear', fixed: 'left' }, 100);
+    engine.editSpeed('b', 'left', 'point', 140);
+    const end = engine.getScoreEndTimeSec();
+    expect(engine.editSpeed('a', 'right', 'curve', 175)).toEqual({ limited: true });
+    const limited = engine.getKeyframes()[1];
+    expect(limited.rightBpm).toBeCloseTo(140 - 20 / 0.95, 11);
+    expect(limited.curveToNext).toMatchObject({ preset: 'linear', fixed: 'left' });
+    engine.editSpeed('a', 'right', 'curve', 500);
+    expect(engine.getKeyframes()[1]).toEqual(limited);
+    expect(engine.editSpeed('a', 'right', 'curve', 0)).toEqual({ limited: true });
+    expect(engine.getKeyframes()[1].rightBpm).toBe(10);
+    expect(engine.getKeyframes()[2].leftBpm).toBe(140);
+    expect(engine.getScoreEndTimeSec()).toBeCloseTo(end, 10);
+  });
+
+  it('匀速和旧版按拍段不能暗改另一端，显式转换后可补偿曲线', () => {
+    for (const legacy of [false, true]) {
+      const engine = createSegment(legacy ? { preset: 'easeOut', legacyBeat: true } : undefined);
+      if (legacy) engine.editSpeed('b', 'left', 'point', 180);
+      const before = engine.getKeyframes();
+      expect(engine.editSpeed('a', 'right', 'curve', 100)).toBe(false);
+      expect(engine.getKeyframes()).toEqual(before);
+      if (!legacy) continue;
+      expect(engine.setCurve('a', 'customBezier')).toBe(true);
+      expect(engine.editSpeed('a', 'right', 'curve', 100)).toEqual({ limited: false });
+    }
+  });
 });
 
 describe('TempoMapEngine 速度映射与局部对轨', () => {

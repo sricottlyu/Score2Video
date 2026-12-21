@@ -551,6 +551,11 @@ body,
   cursor: pointer;
 }
 
+.kf-duration {
+  display: inline-flex;
+  align-items: stretch;
+}
+
 .kf-duration-toggle {
   display: inline-flex;
   align-items: center;
@@ -574,6 +579,19 @@ body,
 .kf-duration-toggle[aria-pressed='true'] {
   background: rgba(14, 165, 233, 0.22);
   font-weight: 600;
+  border-radius: 5px 0 0 5px;
+}
+
+.kf-duration-mode {
+  width: 110px;
+  background: var(--bg-root);
+  border: 1px solid #38bdf8;
+  border-left: 0;
+  border-radius: 0 5px 5px 0;
+  padding-inline: 5px;
+  font-size: 11px;
+  color: #bae6fd;
+  cursor: pointer;
 }
 
 .kf-label-muted {
@@ -1233,6 +1251,7 @@ button:disabled {
 }
 
 @media (max-width: 1300px) {
+  .kf-duration-toggle[aria-pressed='true'] span { display: none; }
   /* 窄窗口的本段两端速度集中在曲线行，左右按钮仍可悬停看各自速度。 */
   .ramp-bar .kf-side-value { display: none; }
   .ramp-bar .kf-section .kf-inline-field input:not(.kf-tiny-num) { width: 84px; }
@@ -1249,6 +1268,8 @@ button:disabled {
 }
 
 @media (max-width: 1220px) {
+  .ramp-bar .kf-meter > span:first-child { display: none; }
+  .ramp-bar .kf-meter { gap: 2px; }
   .kf-section .kf-inline-field input:not(.kf-tiny-num) { width: 60px; }
   .kf-section .kf-inline-field input.kf-tiny-num { width: 32px; }
   .kf-mode-pills button { padding-inline: 4px; }

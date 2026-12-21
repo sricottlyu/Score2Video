@@ -176,7 +176,7 @@ export function useTimelineGestures(
         let side = hit.marker.side;
         if (hit.overlap) {
           if (selectedKeyframeId === id) side = selectedSide;
-          else if (useProjectStore.getState().keepDuration &&
+          else if (useProjectStore.getState().durationMode &&
             segmentAtSide(keyframes, selectedKeyframeId, selectedSide).b?.id === id) side = 'left';
         }
         const marker = layout.lane.markers.find(m => m.id === id && m.side === side)!;

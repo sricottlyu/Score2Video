@@ -100,7 +100,7 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
   function restoreBase(before: DragBaseline) {
     const state = get();
     const timing = deriveTiming(before.snapshot, state, before.tempoEngine);
-    set({ ...before, ...timing, keepDuration: state.activeTool === 'pointer' && before.keepDuration,
+    set({ ...before, ...timing, durationMode: state.activeTool === 'pointer' ? before.durationMode : null,
       currentTimeSec: playheadAfterEdit(before, timing, 'time', state) });
   }
 
@@ -181,10 +181,10 @@ export function createProjectEdits({ get, set }: ProjectAccess, empty: EditableP
   function beginInteractiveEdit() {
     if (drag) return;
     const { snapshot, tempoEngine, timelineViewStartSec, currentTimeSec, statusNotice,
-      selectedKeyframeId, selectedSide, speedEdit, keepDuration, alignment } = get();
+      selectedKeyframeId, selectedSide, speedEdit, durationMode, alignment } = get();
     drag = {
       base: { snapshot, tempoEngine, timelineViewStartSec, currentTimeSec, statusNotice,
-        selectedKeyframeId, selectedSide, speedEdit, keepDuration, alignment },
+        selectedKeyframeId, selectedSide, speedEdit, durationMode, alignment },
       anchor: 'time'
     };
   }

@@ -1,11 +1,11 @@
-import { isUniform, type Alignment, type PointerSpeedEdit, type SpeedEdit, type SpeedSide, type TempoKeyframe } from '@core/tempo/tempoSegment';
+import { isUniform, type Alignment, type DurationMode, type PointerSpeedEdit, type SpeedEdit, type SpeedSide, type TempoKeyframe } from '@core/tempo/tempoSegment';
 
 // 这里保存的是操作偏好。实际使用时，变速段会把段操作降为点操作。
 export interface TempoSelection {
   selectedKeyframeId: string | null;
   selectedSide: SpeedSide;
   speedEdit: SpeedEdit;
-  keepDuration: boolean;
+  durationMode: DurationMode | null;
   alignment: Alignment;
 }
 
@@ -13,7 +13,7 @@ export const emptySelection: TempoSelection = {
   selectedKeyframeId: null,
   selectedSide: 'right',
   speedEdit: 'span',
-  keepDuration: false,
+  durationMode: null,
   alignment: { left: 'span', right: 'span' }
 };
 
@@ -30,16 +30,18 @@ export function selectTempoSide(
 ): TempoSelection {
   if (!id) return emptySelection;
   const sameFrame = id === prev.selectedKeyframeId;
-  let keepDuration = false;
-  if (prev.keepDuration) {
+  let durationMode: DurationMode | null = null;
+  if (prev.durationMode) {
     const old = segmentAtSide(prev.snapshot.keyframes, prev.selectedKeyframeId, prev.selectedSide);
     const next = segmentAtSide(frames, id, side);
-    keepDuration = !!next.a && !!next.b && old.a?.id === next.a.id && old.b?.id === next.b.id;
+    if (next.a && next.b && old.a?.id === next.a.id && old.b?.id === next.b.id) {
+      durationMode = isUniform(next.a, next.b) || next.a.curveToNext?.legacyBeat ? 'balanced' : prev.durationMode;
+    }
   }
   return {
     selectedKeyframeId: id,
     selectedSide: side,
-    keepDuration,
+    durationMode,
     speedEdit: sameFrame && side === prev.selectedSide ? prev.speedEdit : emptySelection.speedEdit,
     alignment: sameFrame || !prev.selectedKeyframeId ? prev.alignment : emptySelection.alignment
   };
@@ -49,8 +51,8 @@ export function speedEditFor(uniform: boolean, preference: SpeedEdit): SpeedEdit
   return uniform ? preference : 'point';
 }
 
-export function pointerSpeedEdit(uniform: boolean, selection: Pick<TempoSelection, 'speedEdit' | 'keepDuration'>): PointerSpeedEdit {
-  return selection.keepDuration ? 'balanced' : speedEditFor(uniform, selection.speedEdit);
+export function pointerSpeedEdit(uniform: boolean, selection: Pick<TempoSelection, 'speedEdit' | 'durationMode'>): PointerSpeedEdit {
+  return selection.durationMode ?? speedEditFor(uniform, selection.speedEdit);
 }
 
 // 未加点的小节线左右共用所在段。悬停只预览目标的选项，不修改当前选择。

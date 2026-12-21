@@ -25,8 +25,11 @@ export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits):
     if (!patch) return;
     const keyframes = engine.getKeyframes();
     const next = { ...base.snapshot, keyframes, initialBpm: keyframes[0]?.rightBpm ?? null };
+    // 侧栏等入口也能把选段改回匀速。提交时与撤销共用同一套选段规则，拖动中不切模式。
+    const selection = commit && state.durationMode && patch.selectedKeyframeId === undefined
+      ? selectTempoSide(state, state.selectedKeyframeId, state.selectedSide, keyframes) : null;
     edits.apply(next, {
-      commit, engine, fixedFrameId, patch,
+      commit, engine, fixedFrameId, patch: selection ? { ...selection, ...patch } : patch,
       anchor: anchor ?? (state.activeTool === 'barline' ? 'time' : 'beat')
     });
   }
@@ -66,6 +69,11 @@ export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits):
       changeTempo(commit, engine => {
         const result = engine.editSpeed(id, side, edit, bpm);
         if (!result) return false;
+        if (edit === 'curve') {
+          const fixed = side === 'right' ? '终点' : '起点';
+          return { statusNotice: result.limited ?
+            '已到曲线补偿的可调边界。已保留' + fixed + '速度和两端时刻，若要继续可改用「补偿另一端速度」。' : null };
+        }
         if (edit !== 'balanced') return {};
         return { statusNotice: result.limited ? '等时调速已到边界。两端速度均需在 10–500 BPM 内，已保留原时长。' : null };
       }, { fixedFrameId: id });

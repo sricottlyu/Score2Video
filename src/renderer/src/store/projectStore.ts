@@ -5,7 +5,7 @@ import type { EditableProjectSnapshot, ThemePreset, VisualAppearanceState } from
 import type { LoadedScoreBundle, StaffDisplayMode } from '@core/score/scoreLoader';
 import { DEFAULT_ANCHOR_RATIO, clampAnchorRatio } from '@core/spatial/playheadChoreography';
 import type { TempoMap } from '@core/tempo/tempoMap';
-import type { Alignment, CurveLock, PointerSpeedEdit, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
+import type { Alignment, CurveLock, DurationMode, PointerSpeedEdit, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
 import type { BezierControlPoints, BezierPresetName } from '@core/tempo/cubicBezier';
 import { DEFAULT_PX_PER_SEC, clampTimelineZoom } from '@core/timeline/magneticSnap';
 import { createProjectEdits, deriveTiming } from './projectEdits';
@@ -140,7 +140,7 @@ export interface ProjectStoreState extends TempoSelection {
   toggleSnapEnabled: () => void;
   setSelectedKeyframeId: (id: string | null, side?: SpeedSide) => void;
   setSpeedEdit: (edit: SpeedEdit) => void;
-  setKeepDuration: (enabled: boolean) => void;
+  setDurationMode: (mode: DurationMode | null) => void;
   setAlignment: (alignment: Alignment) => void;
   setTimelineViewport: (viewStartSec: number, pxPerSec: number) => void;
   centerTimelineOnPlayhead: () => void;
@@ -296,7 +296,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
         return;
       }
       if (state.activeTool === tool) return;
-      set({ activeTool: tool, keepDuration: false });
+      set({ activeTool: tool, durationMode: null });
     },
 
     toggleSnapEnabled: () => {
@@ -310,7 +310,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
       set(selectTempoSide(state, k?.id ?? null, validSide));
     },
     setSpeedEdit: speedEdit => set({ speedEdit }),
-    setKeepDuration: keepDuration => set({ keepDuration }),
+    setDurationMode: durationMode => set({ durationMode }),
     setAlignment: alignment => set({ alignment }),
 
     setTimelineViewport: (viewStartSec, pxPerSec) => {
