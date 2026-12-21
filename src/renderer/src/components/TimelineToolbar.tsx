@@ -5,6 +5,7 @@ import {
   Magnet,
   Maximize2,
   MousePointer,
+  PauseCircle,
   Pause,
   Play,
   Plus,
@@ -18,6 +19,7 @@ import { formatTimeMs } from '@core/timeline/timecode';
 import { useProjectStore } from '@renderer/store/projectStore';
 
 interface TimelineToolbarProps {
+  onHold: (time: number) => void;
   onZoomStep: (factor: number) => void;
   onZoomSet: (nextPxPerSec: number) => void;
   onFitTimeline: () => void;
@@ -26,7 +28,7 @@ interface TimelineToolbarProps {
 /**
  * 时间轴顶部工作室工具栏：走带播放、[V]/[W] 工具切换、磁吸开关、节点插入与横向缩放
  */
-export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: TimelineToolbarProps) {
+export function TimelineToolbar({ onHold, onZoomStep, onZoomSet, onFitTimeline }: TimelineToolbarProps) {
   const scoreBundle = useProjectStore((s) => s.scoreBundle);
   const initialBpm = useProjectStore((s) => s.snapshot.initialBpm);
   const countInBars = useProjectStore(s => s.snapshot.countInEnabled ? s.snapshot.countInBars : 0);
@@ -58,6 +60,7 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
   const position = tempoEngine.positionAtTime(currentTimeSec, countInBars, quarters);
   const currentMeasure = position?.measure;
   const beatInBar = (position?.pulseIndex ?? 0) + 1;
+  const hold = tempoEngine.holds.atTime(currentTimeSec);
   const currentBpm = tempoEngine.bpmAtTimeSec(currentTimeSec);
 
   // 对数映射滑块 [0, 100] <-> [MIN_PX_PER_SEC, MAX_PX_PER_SEC]
@@ -127,7 +130,7 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
               </span>
             )}
             <span className="pill-divider">|</span>
-            <strong>{initialBpm === null ? '--' : currentBpm.toFixed(1)} BPM</strong>
+            <strong>{hold ? '停留 ' + (hold.end - currentTimeSec).toFixed(2) + 's' : (initialBpm === null ? '--' : currentBpm.toFixed(1)) + ' BPM'}</strong>
           </div>
         )}
       </div>
@@ -170,7 +173,7 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
         <button
           type="button"
           className="btn-secondary"
-          disabled={!canPlayback}
+          disabled={!canPlayback || !!hold}
           onClick={handleInsertKeyframe}
           title="在当前播放头所在拍插入或编辑 BPM / 拍号关键帧"
         >
@@ -180,6 +183,11 @@ export function TimelineToolbar({ onZoomStep, onZoomSet, onFitTimeline }: Timeli
       </div>
 
       <div className="timeline-toolbar-group timeline-zoom-group">
+        <button type="button" className={hold ? 'btn-tool-toggle is-on' : 'btn-tool-toggle'}
+          disabled={!canPlayback || isPlaying || currentTimeSec < 0 || currentTimeSec > tempoEngine.getScoreEndTimeSec()}
+          title="暂停后在游标处添加或编辑停留，双击速度轴的停留色块可修改" onClick={() => onHold(currentTimeSec)}>
+          <PauseCircle size={14}/> 停留
+        </button>
         <button
           type="button"
           className="icon-btn-sm"

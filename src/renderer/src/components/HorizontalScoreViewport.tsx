@@ -198,7 +198,7 @@ export function HorizontalScoreViewport() {
 
     // 1. 当前小节高亮底色框（上下边界与曲谱纵向包络及横条严丝合缝对齐）
     if (store.snapshot.visual.showMeasureHighlight) {
-      const highlight = spatial.getMeasureHighlight(beat);
+      const highlight = spatial.getMeasureHighlight(store.tempoEngine.holds.atTime(timeSec) ? Math.max(0, beat - 1e-6) : beat);
       if (highlight) {
         const hx = highlight.x * fitScale - activeScrollX;
         const hw = highlight.width * fitScale;

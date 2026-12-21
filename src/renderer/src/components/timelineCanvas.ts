@@ -111,6 +111,20 @@ export function drawTimelineBase(offscreen: HTMLCanvasElement, options: Timeline
   ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
   ctx.fillText('速度曲线 (BPM)', 44, tempoTop + 13);
 
+  // 停留不属于速度区间。两条边界之间不绘制 BPM，保留完整波形。
+  for (const hold of tempoEngine.holds.windows) {
+    if (hold.end < viewStartSec || hold.start > viewEndSec) continue;
+    const left = timeToTimelineX(hold.start, viewStartSec, pxPerSec);
+    const right = timeToTimelineX(hold.end, viewStartSec, pxPerSec);
+    ctx.fillStyle = '#24223b';
+    ctx.fillRect(left, tempoTop, right - left, tempoHeight);
+    ctx.fillStyle = '#b6a4ff';
+    for (const x of [left, right]) ctx.fillRect(x, tempoTop, 1.5, tempoHeight);
+    const label = '停留 ' + hold.durationSec.toFixed(3) + ' s';
+    const x = Math.max(0, left) + 6;
+    if (right - x > ctx.measureText(label).width + 4) ctx.fillText(label, x, tempoTop + tempoHeight / 2);
+  }
+
   if (showAudioLane && externalAudio) {
     drawAudioLane(ctx, layout, externalAudio, externalAudioPeaks, effectiveAudioWindow);
   }

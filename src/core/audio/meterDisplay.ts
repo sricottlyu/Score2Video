@@ -12,6 +12,12 @@ export function meterDisplay(tempo: TempoMap, s: MeterSettings, time: number) {
   const p = tempo.positionAtTime(time, s.countInEnabled ? s.countInBars : 0, countInQuarters(s));
   if (!p || (time < 0 && !p.inCountIn)) return null;
   const m = p.measure;
+  const hold = tempo.holds.atTime(time);
+  if (hold) {
+    if (!hold.pulses) return null;
+    const i = Math.min(hold.pulses - 1, Math.floor((time - hold.start) * hold.pulses / hold.durationSec));
+    return { isPreRoll: false, totalBeats: Math.min(hold.pulses, m.numerator), activeBeatIdx: i % m.numerator };
+  }
   const size = groupSize(m.numerator, m.denominator, s.sound.grouped);
   return {
     isPreRoll: p.inCountIn,

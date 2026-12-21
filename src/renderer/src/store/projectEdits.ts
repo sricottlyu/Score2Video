@@ -40,7 +40,12 @@ function playheadAfterEdit(
   if (!state.isPlaying && anchor === 'beat' && time <= old.getScoreEndTimeSec()) {
     const inScore = time >= 0 || (snapshot.countInEnabled &&
       time >= old.beatToTimeSec(-countInQuarters(snapshot)));
-    if (inScore) next = after.tempoEngine.beatToTimeSec(old.timeSecToBeat(time));
+    if (inScore) {
+      const hold = old.holds.atTime(time);
+      const moved = hold && after.tempoEngine.holds.atBeat(hold.beat);
+      next = hold && moved ? moved.start + Math.min(time - hold.start, moved.durationSec)
+        : after.tempoEngine.beatToTimeSec(old.timeSecToBeat(time));
+    }
   }
   return Math.min(after.renderEndSec, Math.max(after.renderStartSec, next));
 }
@@ -56,7 +61,7 @@ export function sameValue(a: unknown, b: unknown): boolean {
 
 export function deriveTiming(snapshot: EditableProjectSnapshot, previous?: ProjectStoreState, engine?: TempoMap) {
   const unchanged = previous && snapshot.measures === previous.snapshot.measures &&
-    snapshot.keyframes === previous.snapshot.keyframes;
+    snapshot.keyframes === previous.snapshot.keyframes && snapshot.holds === previous.snapshot.holds;
   const tempoEngine = engine ?? (unchanged ? previous.tempoEngine : new TempoMap(snapshot));
   if (previous && tempoEngine === previous.tempoEngine &&
       snapshot.countInBars === previous.snapshot.countInBars &&

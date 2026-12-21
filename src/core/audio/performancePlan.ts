@@ -75,6 +75,14 @@ export function clickPlan(
         clicks.push({ time: tempo.beatToTimeSec(m.startBeat + i * unit), strong: i === 0, countIn: false });
       }
     }
+    for (const h of tempo.holds.windows) {
+      if (!h.pulses) continue;
+      const n = tempo.measureAt(tempo.measureIndexAt(h.beat))!.numerator;
+      for (let i = 0; i < h.pulses; i++) {
+        clicks.push({ time: h.start + i * h.durationSec / h.pulses, strong: i % n === 0, countIn: false });
+      }
+    }
+    if (tempo.holds.duration) clicks.sort((a, b) => a.time - b.time);
   }
   return clicks;
 }
@@ -89,7 +97,6 @@ function readTicks({ unrolledScore }: LoadedScoreBundle) {
       if (!(length > 0)) return;
       const end = time + length;
       events.push({ type: 'note', track, channel, time, key: byte(key), velocity: byte(velocity), end });
-      events.push({ type: 'off', track, channel, time: end, key: byte(key) });
     },
     addNoteBend(track, time, channel, key, value) {
       events.push({ type: 'bend', track, channel, time, key: byte(key), value: wheel(value) });
@@ -130,11 +137,18 @@ export function performanceEvents(score: LoadedScoreBundle, tempo: TempoMap): Pe
     const offset = mapWrittenOffset(tick - bar.start, bar.end - bar.start, m);
     return tempo.beatToTimeSec(m.startBeat + offset);
   }
-  const events = written.events.map(e => {
+  const events: PerformanceEvent[] = [];
+  for (const e of written.events) {
     const time = seconds(e.time);
-    // 尾拍可能跨小节、拍号或速度段，因此单独换算。
-    return e.type === 'note' ? { ...e, time, end: seconds(e.end) } : { ...e, time };
-  });
+    if (e.type !== 'note') {
+      events.push({ ...e, time });
+      continue;
+    }
+    // 进入等待时松键，恢复点的新音按正常顺序发声。跳转重建状态也用相同的截止时间。
+    const end = tempo.holds.release(time, seconds(e.end));
+    events.push({ ...e, time, end }, { type: 'off', track: e.track, channel: e.channel, key: e.key, time: end });
+  }
+  events.sort((a, b) => a.time - b.time);
   scheduled.set(tempo, { score, events });
   return events;
 }

@@ -71,7 +71,7 @@ async function keepLegacy(file: string, data: Buffer) {
   } catch {
     return;
   }
-  if (previous?.format !== S2V_PROJECT_FORMAT || ![1, 2, 3].includes(previous.version)) return;
+  if (previous?.format !== S2V_PROJECT_FORMAT || ![1, 2, 3, 4].includes(previous.version)) return;
   // 不覆盖旧版留档，即使用户之后又用旧软件重新编辑过该工程。
   const suffix = '.v' + previous.version + '.s2v';
   const legacy = file + suffix;

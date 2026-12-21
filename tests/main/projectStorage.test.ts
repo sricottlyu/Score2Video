@@ -10,7 +10,7 @@ import { findRecording } from '../../src/main/recordings';
 let root: string;
 let file: string;
 let storage: ProjectStorage;
-const content = (revision: number, version = 4) => JSON.stringify({
+const content = (revision: number, version = 5) => JSON.stringify({
   format: 'score2video-project', version,
   snapshot: { revision, sound: defaultSound(), measures: [{ numerator: 4, denominator: 4 }] },
   scoreSource: { fileName: 'demo', kind: 'demo', embedded: 'YWJj' }
@@ -72,6 +72,12 @@ describe('工程文件写入', () => {
     expect(await read('.v2.s2v')).toBe(contentJson);
     await expect(storage.save({ target, contentJson: content(4) }, file)).rejects.toThrow(/外部/);
     expect(await read()).toBe(content(3));
+  });
+
+  it('首次升级保留第 4 版工程', async () => {
+    await fs.writeFile(file, content(1, 4));
+    await save(2);
+    expect(await read('.v4.s2v')).toBe(content(1, 4));
   });
 
   it('校验不完整的工程、临时文件损坏和准备期间改写的原件，三者均不得提交', async () => {

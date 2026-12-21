@@ -46,6 +46,7 @@ export interface Handle extends Point {
   fixed?: SpeedSide;
   width: number;
   height: number;
+  movingDelta: (delta: number) => number;
 }
 
 interface CurvePath { id: string; start: number; end: number; path: Path2D }
@@ -78,7 +79,10 @@ export function drawTempoLane(
     const a = frames[i];
     const b = frames[i + 1];
     const x0 = xAt(a.beat);
-    const x1 = xAt(b.beat);
+    const x1 = (engine.beatToTimeSec(b.beat, 'start') - viewStartSec) * pxPerSec;
+    const t0 = engine.movingTimeAtBeat(a.beat);
+    const movingWidth = (engine.movingTimeAtBeat(b.beat) - t0) * pxPerSec;
+    const interrupted = x1 - x0 - movingWidth > 1e-6;
     if (x1 < -16 || x0 > width + 16) continue;
     const y0 = yAt(a.rightBpm!);
     const y1 = yAt(b.leftBpm!);
@@ -91,7 +95,7 @@ export function drawTempoLane(
     const legacy = a.curveToNext?.legacyBeat;
     const path = new Path2D();
     path.moveTo(x0, y0);
-    if (!uniform && legacy) {
+    if (!uniform && (legacy || interrupted)) {
       // 旧文件按拍插值，在秒轴上不能直接画原贝塞尔，只对可见部分采样。
       for (let x = Math.max(0, x0 + 2); x < x1 && x <= width; x += 2) {
         path.lineTo(x, yAt(engine.bpmAtTimeSec(viewStartSec + x / pxPerSec)));
@@ -106,7 +110,7 @@ export function drawTempoLane(
         x0 + cp.x2 * (x1 - x0), y0 + cp.y2 * (y1 - y0), x1, y1
       );
     }
-    if (b.rightBpm !== undefined) path.lineTo(x1, yAt(b.rightBpm));
+    if (b.rightBpm !== undefined && !engine.holds.atBeat(b.beat)) path.lineTo(x1, yAt(b.rightBpm));
     curves.push({ id: a.id, start: x0, end: x1, path });
     ctx.strokeStyle = active === i ? '#38bdf8' : '#4589ef';
     ctx.lineWidth = 2;
@@ -120,11 +124,19 @@ export function drawTempoLane(
 
     if (uniform || legacy || i !== active || x1 - x0 < 56) continue;
     for (const point of [1, 2] as const) {
-      const x = x0 + cp[point === 1 ? 'x1' : 'x2'] * (x1 - x0);
+      const dx = cp[point === 1 ? 'x1' : 'x2'] * movingWidth;
+      let x = x0 + dx;
+      if (interrupted) {
+        for (const h of engine.holds.windows) {
+          if (h.beat > a.beat && h.beat < b.beat && h.movingTime <= t0 + dx / pxPerSec) x += h.durationSec * pxPerSec;
+        }
+      }
       const y = y0 + cp[point === 1 ? 'y1' : 'y2'] * (y1 - y0);
       // 与节点重合的手柄通过属性栏编辑，避免遮挡三角形。
       if (Math.hypot(x - x0, y - y0) < 15 || Math.hypot(x - x1, y - y1) < 15) continue;
-      handles.push({ x, y, point, id: a.id, cp, fixed: a.curveToNext?.fixed, width: x1 - x0, height: y1 - y0 });
+      const movingDelta = (delta: number) => interrupted
+        ? (engine.holds.movingTime(viewStartSec + (x + delta) / pxPerSec) - t0) * pxPerSec - dx : delta;
+      handles.push({ x, y, point, id: a.id, cp, fixed: a.curveToNext?.fixed, width: movingWidth, height: y1 - y0, movingDelta });
       ctx.beginPath();
       ctx.setLineDash([3, 3]);
       ctx.moveTo(point === 1 ? x0 : x1, point === 1 ? y0 : y1);
@@ -162,7 +174,7 @@ export function drawTempoLane(
     ctx.fillText(text, label, y - 5);
   }
   ctx.restore();
-  return { markers, handles, curveAt: (x, y) => curveAt(ctx, curves, x, y) };
+  return { markers, handles, curveAt: (x, y) => engine.holds.atTime(viewStartSec + x / pxPerSec) ? undefined : curveAt(ctx, curves, x, y) };
 }
 
 // 指针是 CSS 像素，命中时去掉画布的设备缩放。按容差从小到大找最近的可见路径。

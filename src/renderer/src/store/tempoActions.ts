@@ -1,3 +1,4 @@
+import { HOLD_EPS, validateHolds } from '@core/tempo/scoreHolds';
 import { clampBpm, type TempoMapEngine } from '@core/tempo/tempoMap';
 import { curvePoints, isUniform } from '@core/tempo/tempoSegment';
 import { roundToMs } from '@core/timeline/magneticSnap';
@@ -8,7 +9,7 @@ import type { ProjectAccess, ProjectStoreState } from './projectStore';
 
 type TempoActions = Pick<ProjectStoreState, 'setInitialBpm' | 'setOpeningTimeSignature' | 'insertKeyframe' |
   'moveKeyframe' | 'editSpeed' | 'makeSegmentUniform' | 'deleteKeyframe' | 'setCurveLock' | 'updateKeyframeTransition' |
-  'setMeasureTimeSignature' | 'alignBarline'>;
+  'setMeasureTimeSignature' | 'setHold' | 'alignBarline'>;
 
 export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits): TempoActions {
   // 拖动中的每次求解都读取按下时的快照，求解后的引擎直接供预览使用。
@@ -116,8 +117,21 @@ export function createTempoActions({ get }: ProjectAccess, edits: ProjectEdits):
         openingNumerator: measureIndex === 0 ? num : snapshot.openingNumerator,
         openingDenominator: measureIndex === 0 ? den : snapshot.openingDenominator,
         measures: engine.getMeasures(),
+        ...(snapshot.holds ? { holds: engine.getHolds() } : {}),
         keyframes: snapshot.initialBpm === null ? [] : engine.getKeyframes()
       }, { engine });
+    },
+
+    setHold: (beat, durationSec, pulses) => {
+      const { snapshot, isPlaying, tempoEngine } = get();
+      if (isPlaying || edits.isDragging() || snapshot.initialBpm === null) return;
+      const holds = tempoEngine.getHolds().filter(h => Math.abs(h.beat - beat) > HOLD_EPS);
+      if (durationSec !== null) holds.push({ beat, durationSec, pulses });
+      holds.sort((a, b) => a.beat - b.beat);
+      const next = { ...snapshot };
+      if (holds.length) next.holds = validateHolds(holds, tempoEngine.getTotalBeats());
+      else delete next.holds;
+      edits.apply(next, { anchor: 'time' });
     },
 
     alignBarline: (index, time, options, commit = true) => {

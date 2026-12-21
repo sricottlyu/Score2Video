@@ -34,11 +34,17 @@
 7. 点击 **匀速** 可把变速段改成匀速。「补偿曲线形状」固定了另一端速度，此时「匀速」不可用。切到「补偿另一端速度」后，点击「匀速」会把两端设为本段的平均速度，保留原时长。关闭等时调速时，以选中的一侧为准。例如从 120 渐快到 160 的一段，选终点左侧就全段保持 160，选起点右侧就全段保持 120。按一次 `Ctrl+Z` 可以恢复原速度和曲线。
 8. 左右浏览时间轴后，点击底部滚动条旁的 **回到游标** 可以找回播放位置，缩放保持不变。游标离开视野时按钮会亮起。在谱面上点击定位也会自动将离屏游标带回视野。
 
+## 停留区间
+
+暂停并定位到要等待的拍点，点「停留」。输入秒数、在时间轴上点选恢复位置，或输入拍数后按当前速度换算。实际保存的是时长，后续变速不会改变它。双击紫色区间可修改或删除。添加停留不会切分速度曲线，等时编辑只计算走谱时间。对轨时小节线表示恢复后的第一拍。
+
+等待时录音继续，谱面停止，新音符在恢复时触发。可勾选等待提示，将指定拍数均分到这段时间，声画跟随曲中节拍器设置。时长变化会平移后续内容，可整体撤销。
+
 ## 工程保存与恢复
 
 - 导入曲谱或示例即创建工程。用 `Ctrl+N` 新建、`Ctrl+O` 打开、`Ctrl+S` 保存、`Ctrl+Shift+S` 另存为。也可直接拖入 `.s2v`。标题中的星号表示有未保存的修改。
-- 第 4 版 `.s2v` 内嵌原谱，保存画面、轨道、速度、录音对齐和混音。录音和自定义音源只存路径与内容指纹。换电脑时请一并带上这些文件，缺失时可单独定位或选目录搜索。
-- 打开第 1 至 3 版会沿用原有计时和声音设置。旧版按拍计时的曲线可选择「转为按秒编辑」，保留两端时间和速度，段内拍点可能变化。无法等时转换时按钮置灰，原曲线仍可播放。首次覆盖旧工程时另留一份带旧版本号的文件。以后每次覆盖会把上次存档留在同目录的 `.s2v.bak` 中，需要时可复制并改名为新的 `.s2v`。
+- 第 5 版 `.s2v` 内嵌原谱，保存画面、轨道、速度、停留、录音对齐和混音。录音和自定义音源只存路径与内容指纹。换电脑时请一并带上这些文件，缺失时可单独定位或选目录搜索。
+- 打开第 1 至 4 版会沿用原有计时和声音设置。旧版按拍计时的曲线可选择「转为按秒编辑」，保留两端时间和速度，段内拍点可能变化。无法等时转换时按钮置灰，原曲线仍可播放。首次覆盖旧工程时另留一份带旧版本号的文件。以后每次覆盖会把上次存档留在同目录的 `.s2v.bak` 中，需要时可复制并改名为新的 `.s2v`。
 - 在「工程」设置自动恢复间隔。默认每分钟为有变化的工程写一份恢复副本，每个工程最多五份，未命名工程也适用。异常退出后可选择版本、打开原件或稍后处理。恢复副本不会覆盖正式文件，恢复后首次保存会询问路径。
 
 ## 声音与音源库
@@ -128,11 +134,17 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 7. Click **Constant** to flatten a ramp. Adjust Curve Shape fixes the opposite tempo and disables Constant. Switch to Adjust Opposite Tempo to flatten both ends to the segment’s average tempo while preserving duration. With Keep Duration off, the selected side sets the tempo. For a ramp from 120 to 160, select the left side of the end keyframe for a steady 160 or the right side of the start keyframe for a steady 120. Press `Ctrl+Z` once to restore the original tempo and curve.
 8. After panning, click **Return to Playhead** beside the timeline scrollbar to find the playhead at the current zoom. The button lights up when the playhead is off screen. Clicking the score to seek also brings an off-screen playhead back into view.
 
+## Score holds
+
+Pause at the desired beat and click Hold. Enter seconds, pick a resume point on the timeline, or convert a pulse count at the current tempo. The duration stays fixed when the tempo changes. Double-click the purple region to edit or delete it. Holds leave curves intact. Duration-preserving edits use moving time only. In alignment mode the barline marks the first beat after the hold.
+
+The recording continues while notation waits. New notes sound on resumption. Optional pulses divide the hold evenly and follow the song metronome settings. Changing the duration shifts later material. Undo reverts the entire change.
+
 ## Projects and recovery
 
 - Importing a score or example creates a project. Use `Ctrl+N` for New, `Ctrl+O` for Open, `Ctrl+S` for Save and `Ctrl+Shift+S` for Save As. You can also drop a `.s2v` file. An asterisk in the title indicates unsaved edits.
-- Version 4 embeds the score and saves appearance, tracks, tempo, alignment and mix. Recordings and custom banks are referenced by path and content fingerprint. Take these files with you when moving computers. Relink a file or search a folder if an asset is missing.
-- Versions 1–3 keep their timing and audio behavior. Converting a legacy beat-based curve to elapsed time preserves both endpoint times and tempos. Interior beats may move. If the duration cannot be preserved, conversion is disabled and the original curve still plays. The first overwrite of an older project keeps a versioned copy. Subsequent saves keep the previous revision in a sibling `.s2v.bak` file. Copy it to a new `.s2v` filename to open it.
+- Version 5 embeds the score and saves appearance, tracks, tempo, holds, alignment and mix. Recordings and custom banks are referenced by path and content fingerprint. Take these files with you when moving computers. Relink a file or search a folder if an asset is missing.
+- Versions 1–4 keep their timing and audio behavior. Converting a legacy beat-based curve to elapsed time preserves both endpoint times and tempos. Interior beats may move. If the duration cannot be preserved, conversion is disabled and the original curve still plays. The first overwrite of an older project keeps a versioned copy. Subsequent saves keep the previous revision in a sibling `.s2v.bak` file. Copy it to a new `.s2v` filename to open it.
 - Set the recovery interval in Project. By default, changes are backed up once a minute, with up to five copies per project, including unnamed projects. After an interruption, pick a revision, open the original or defer. Recovery keeps the original intact and asks for a destination on the next save.
 
 ## Sound and banks

@@ -7,6 +7,7 @@ import {
 } from '@core/timeline/magneticSnap';
 import { AlignmentBar, KeyframePopoverBar } from '@renderer/components/KeyframePopoverBar';
 import { KeyframePositionDialog } from './KeyframePositionDialog';
+import { useHoldEditor } from './HoldEditor';
 import { TimelineToolbar } from '@renderer/components/TimelineToolbar';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { drawTimelineBase, drawOverlay, type CachedTimelineLayout } from './timelineCanvas';
@@ -56,6 +57,7 @@ export function TimelinePanel() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const layoutRef = useRef<CachedTimelineLayout | null>(null);
+  const hold = useHoldEditor(tempoEngine, layoutRef);
   const { dragRef, dragBpmRange, hoverBarline, snapGuide, audioDropPreview, contextPopover,
     setContextPopover, applyBarlineTime, editPosition, dropHandlers, canvasHandlers } = useTimelineGestures(layoutRef, canvasRef);
   const overlay = useRef({ hoverBarline, snapGuide, audioDropPreview });
@@ -262,7 +264,8 @@ export function TimelinePanel() {
         title="上下拖拽调整时间轴泳道高度"
       />
 
-      <TimelineToolbar
+      {hold.editor}
+      <TimelineToolbar onHold={hold.open}
         onZoomStep={(factor) => zoomAroundPixel(width * 0.3, timelinePxPerSec * factor)}
         onZoomSet={(nextPx) => zoomAroundPixel(width * 0.3, nextPx)}
         onFitTimeline={handleFitTimeline}
@@ -291,6 +294,7 @@ export function TimelinePanel() {
           ref={canvasRef}
           className="timeline-canvas"
           {...canvasHandlers}
+          onPointerDownCapture={hold.pick} onDoubleClickCapture={hold.edit}
         />
 
         {contextPopover && contextPopover.kind !== 'keyframe' && (

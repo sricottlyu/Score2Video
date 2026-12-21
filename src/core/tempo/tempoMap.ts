@@ -1,4 +1,5 @@
 import { planCurveCompensation, planRampEdit } from './rampEdit';
+import { HoldMap, validateHolds, type ScoreHold } from './scoreHolds';
 import { floorIndex } from '../floorIndex';
 import { measureIndexAt, mapWrittenOffset, pulseCount, pulseLength, type MeasureTimingInfo } from './measureTiming';
 import {
@@ -71,19 +72,26 @@ export class TempoMap {
   private segments: TempoSegment[] = [];
   protected totalBeats = 0;
   protected totalTime = 0;
+  private holdMap!: HoldMap;
+  protected scoreHolds: ScoreHold[];
+  public get holds() { return this.holdMap; }
+  public getHolds() { return this.scoreHolds.map(h => ({ ...h })); }
 
-  constructor(init: TempoMap | { measures: MeasureTimingInfo[]; keyframes: TempoKeyframe[] }) {
+  constructor(init: TempoMap | { measures: MeasureTimingInfo[]; keyframes: TempoKeyframe[]; holds?: ScoreHold[] }) {
     if (init instanceof TempoMap) {
       this.measures = init.measures;
       this.keyframes = init.getKeyframes();
       this.segments = init.segments;
       this.totalBeats = init.totalBeats;
       this.totalTime = init.totalTime;
+      this.scoreHolds = init.getHolds();
+      this.holdMap = init.holds;
       return;
     }
     this.measures = init.measures.map(m => ({ ...m }));
     this.recomputeMeasureStarts();
     this.keyframes = completeKeyframes(init.keyframes, this.totalBeats);
+    this.scoreHolds = validateHolds(init.holds ?? [], this.totalBeats);
     this.rebuild();
   }
 
@@ -96,12 +104,13 @@ export class TempoMap {
       time += segment.seconds;
     }
     this.totalTime = time;
+    this.holdMap = new HoldMap(this.scoreHolds, beat => this.movingTimeAtBeat(beat));
   }
 
   public getMeasures() { return this.measures.map(m => ({ ...m })); }
   public getKeyframes() { return this.keyframes.map(k => ({ ...k })); }
   public getTotalBeats() { return this.totalBeats; }
-  public getScoreEndTimeSec() { return this.totalTime; }
+  public getScoreEndTimeSec() { return this.totalTime + this.holds.duration; }
   public sharesTimingWith(other: TempoMap) { return this.segments === other.segments; }
 
   public getBarStartBeat(index: number): number {
@@ -130,7 +139,7 @@ export class TempoMap {
     }
     const delta = beat - after.a.beat;
     if (Math.abs(delta) < EPS) return { ok: false, reason: 'unchanged' };
-    return { ok: true, index, beat, timeSec: after.startTime + delta * left, shiftSec: delta * (left - right) };
+    return { ok: true, index, beat, timeSec: after.startTime + delta * left + this.holds.offset(beat), shiftSec: delta * (left - right) };
   }
 
   public positionAtTime(time: number, countInBars = 0, customBeats?: number) {
@@ -156,6 +165,7 @@ export class TempoMap {
   }
 
   public bpmAtTimeSec(time: number): number {
+    time = this.holds.movingTime(time);
     if (!this.segments.length) return 120;
     if (time <= 0) return this.segments[0].start;
     if (time >= this.totalTime) return this.segments.at(-1)!.end;
@@ -170,7 +180,12 @@ export class TempoMap {
     return s.bpmAtProgress(s.progressAtBeat(beat));
   }
 
-  public beatToTimeSec(beat: number): number {
+  public beatToTimeSec(beat: number, edge: 'start' | 'resume' = 'resume'): number {
+    if (!Number.isFinite(beat)) return 0;
+    return this.movingTimeAtBeat(beat) + this.holds.offset(beat, edge === 'start');
+  }
+
+  public movingTimeAtBeat(beat: number): number {
     if (!Number.isFinite(beat)) return 0;
     if (beat <= 0) return beat * 60 / this.bpmAtBeat(0);
     if (beat >= this.totalBeats) return this.totalTime + (beat - this.totalBeats) * 60 / this.bpmAtBeat(this.totalBeats);
@@ -178,6 +193,9 @@ export class TempoMap {
   }
 
   public timeSecToBeat(time: number): number {
+    const hold = this.holds.atTime(time);
+    if (hold) return hold.beat;
+    time = this.holds.movingTime(time);
     if (!Number.isFinite(time)) return 0;
     if (time <= 0) return time * this.bpmAtBeat(0) / 60;
     if (time >= this.totalTime) return this.totalBeats + (time - this.totalTime) * this.bpmAtBeat(this.totalBeats) / 60;
@@ -360,11 +378,12 @@ export class TempoMapEngine extends TempoMap {
     const end = after ? after.startTime + after.seconds : this.totalTime;
     const min = Math.max(before.startTime + left.min, right ? end - right.max : -Infinity);
     const max = Math.min(before.startTime + left.max, right ? end - right.min : Infinity);
-    const time = Math.min(max, Math.max(min, target));
+    const offset = this.holds.offset(beat);
+    const time = Math.min(max, Math.max(min, target - offset));
     left.apply(time - before.startTime);
     right?.apply(end - time);
     this.rebuild();
-    return { id, time, limited: Math.abs(time - target) > 1e-8 };
+    return { id, time: time + offset, limited: Math.abs(time + offset - target) > 1e-8 };
   }
 
   /**
@@ -379,7 +398,8 @@ export class TempoMapEngine extends TempoMap {
 
     this.measures = this.getMeasures();
     // 变拍后保持每个节点所在的小节与小节内比例，尤其是最后一个节点。
-    const locations = this.keyframes.map(k => {
+    const points = [...this.keyframes, ...this.scoreHolds];
+    const locations = points.map(k => {
       const m = this.measures[this.measureIndexAt(k.beat)];
       return { m, written: m.durationBeats, offset: k.beat - m.startBeat };
     });
@@ -399,7 +419,7 @@ export class TempoMapEngine extends TempoMap {
     }
 
     this.recomputeMeasureStarts();
-    this.keyframes.forEach((k, i) => {
+    points.forEach((k, i) => {
       const { m, written, offset } = locations[i];
       k.beat = m.startBeat + mapWrittenOffset(offset, written, m);
     });

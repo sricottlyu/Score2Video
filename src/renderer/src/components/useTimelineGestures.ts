@@ -290,7 +290,7 @@ export function useTimelineGestures(
 
     if (drag.kind === 'bezierHandle') {
       const { point, cp, width, height, id, fixed } = drag.handle;
-      const dx = (e.clientX - drag.startX) / width;
+      const dx = drag.handle.movingDelta(e.clientX - drag.startX) / width;
       const dy = Math.abs(height) > 1 ? (e.clientY - drag.startY) / height : 0;
       updateKeyframeTransition(id, 'customBezier', timelineHandleTarget(cp, point, dx, dy, fixed), false);
       return;

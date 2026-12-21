@@ -137,7 +137,7 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
         { id: 'b', beat: 4, bpm: 138, modeToNext: 'step' }
       ]
     }}));
-    expect(legacy.version).toBe(4);
+    expect(legacy.version).toBe(S2V_PROJECT_VERSION);
     expect(legacy.snapshot.keyframes[1]).toMatchObject({ leftBpm: 191.69, rightBpm: 138 });
     expect(legacy.snapshot.keyframes[2].leftBpm).toBe(138);
     expect(() => serializeS2vProject(legacy)).toThrow(/内嵌/);

@@ -91,7 +91,7 @@ export function KeyframePopoverBar({ editPosition }: { editPosition: (id: string
   const mode = memory?.custom ? 'customBezier' : preset;
   const legacy = !uniform && memory?.legacyBeat;
   const cp = curvePoints(a);
-  const duration = engine.beatToTimeSec(b.beat) - engine.beatToTimeSec(a.beat);
+  const duration = engine.movingTimeAtBeat(b.beat) - engine.movingTimeAtBeat(a.beat);
   const lock = memory?.fixed ?? 'both';
   const hint = '调整曲线形状时保持时长。' + HINTS[lock] + ' 直接调速由 BPM 旁的等时开关控制。';
   const linkedEnd = side === 'right' ? '终点' : '起点';

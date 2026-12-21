@@ -4,6 +4,7 @@ import type { StaffDisplayMode } from '@core/score/scoreLoader';
 import type { ScrollMappingMode } from '@core/spatial/spatialMap';
 import { clampAnchorRatio } from '@core/spatial/playheadChoreography';
 import { BEZIER_PRESETS, clampBezierControlPoints, type BezierPresetName } from '@core/tempo/cubicBezier';
+import { validateHolds, type ScoreHold } from '../tempo/scoreHolds';
 import { isUniform } from '@core/tempo/tempoSegment';
 import {
   clampBpm,
@@ -14,7 +15,7 @@ import {
 } from '@core/tempo/tempoMap';
 
 export const S2V_PROJECT_FORMAT = 'score2video-project' as const;
-export const S2V_PROJECT_VERSION = 4 as const;
+export const S2V_PROJECT_VERSION = 5 as const;
 export const MIN_AUDIO_GAIN_DB = -24;
 export const MAX_AUDIO_GAIN_DB = 12;
 
@@ -69,6 +70,7 @@ export interface EditableProjectSnapshot {
   openingDenominator: number;
   measures: MeasureTimingInfo[];
   keyframes: TempoKeyframe[];
+  holds?: ScoreHold[];
   countInEnabled: boolean;
   countInBars: number;
   recordingImported: boolean;
@@ -213,7 +215,7 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
   if (root.format !== S2V_PROJECT_FORMAT) {
     throw new Error('不是有效的 Score2Video 工程文件（缺少 format 标识）。');
   }
-  if (root.version !== 1 && root.version !== 2 && root.version !== 3 && root.version !== S2V_PROJECT_VERSION) {
+  if (root.version !== 1 && root.version !== 2 && root.version !== 3 && root.version !== 4 && root.version !== S2V_PROJECT_VERSION) {
     throw new Error(`不支持的工程版本号：${String(root.version)}`);
   }
 
@@ -223,11 +225,11 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
     fileName: typeof rawSource.fileName === 'string' ? rawSource.fileName : '未命名曲谱',
     filePath: typeof rawSource.filePath === 'string' && rawSource.filePath.length > 0 ? rawSource.filePath : null
   };
-  if (root.version === 4) {
+  if (root.version >= 4) {
     // 只检查编码完整性，打开时再解码一次。缺失不能降级成旧版的路径或当前示例。
     const encoded = rawSource.embedded;
     if (typeof encoded !== 'string' || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
-      throw new Error('第 4 版工程的内嵌曲谱缺失或数据损坏。');
+      throw new Error('工程的内嵌曲谱缺失或数据损坏。');
     }
     scoreSource.embedded = encoded;
   }
@@ -334,6 +336,8 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
         : measures[0].denominator,
       measures,
       keyframes,
+      ...(root.version >= 5 && rawSnap.holds !== undefined
+        ? { holds: validateHolds(rawSnap.holds, measures.reduce((n, m) => n + m.durationBeats, 0)) } : {}),
       countInEnabled: rawSnap.countInEnabled !== false,
       recordingImported: rawSnap.recordingImported === true || externalAudio !== null,
       sound: readSound(rawSnap.sound, root.version < 4, clampAudioGainDb),

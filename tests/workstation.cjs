@@ -93,8 +93,21 @@ app.once('browser-window-created', (_, win) => {
       await key('s');
       await wait('document.title.startsWith("演奏 1.s2v")');
       const original = JSON.parse(readFileSync(target(1), 'utf8'));
-      assert.equal(original.version, 4);
+      assert.equal(original.version, 5);
       assert(original.scoreSource.embedded.length > 100);
+
+      await run(`document.querySelector('.timeline-play-btn').click()`);
+      await wait('!document.querySelector(".timeline-meter-pill").innerText.includes("预备拍") && document.querySelector(".timeline-timecode strong").innerText.includes("00:00.")');
+      await click('.timeline-play-btn');
+      await wait(`!document.querySelector('button[title^="暂停后在游标处"]').disabled`);
+      await click('button[title^="暂停后在游标处"]');
+      await wait('document.querySelector("dialog[open] .position-result strong")');
+      await click('dialog[open] .btn-primary');
+      await wait('document.querySelector(".timeline-meter-pill").innerText.includes("停留")');
+      await key('z');
+      await wait('!document.title.startsWith("*")');
+      await click('button[title="回到工程起点"]');
+      console.log('停留区间添加、时钟状态与撤销通过');
       await click('.inspector-header nav button:nth-child(3)');
       await wait('document.querySelectorAll(".mixer-channel").length === 3 && document.querySelector(".bank-picker").innerText.includes("自动")');
       assert.equal(await run('document.querySelector(".preview-sync input")?.value'), '-35');

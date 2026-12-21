@@ -158,6 +158,7 @@ export interface ProjectStoreState extends TempoSelection {
     keyframeId: string, mode: BezierPresetName | 'customBezier', cp?: BezierControlPoints, commit?: boolean
   ) => void;
   setMeasureTimeSignature: (measureIndex: number, numerator: number, denominator: number) => void;
+  setHold: (beat: number, durationSec: number | null, pulses?: number) => void;
   alignBarline: (index: number, time: number, options: Alignment, commit?: boolean) => void;
   startSegmentAudition: (keyframeId: string) => void;
 

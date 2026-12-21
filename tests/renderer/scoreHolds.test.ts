@@ -1,0 +1,34 @@
+import { expect, it } from 'vitest';
+import { useProjectStore } from '@renderer/store/projectStore';
+import { archive } from '@renderer/store/projectArchive';
+import { parseS2vProject } from '@core/project/s2vProjectFile';
+import { clickPlan, performanceEvents } from '@core/audio/performancePlan';
+import { meterDisplay } from '@core/audio/meterDisplay';
+
+const get = useProjectStore.getState;
+it('停留独立于速度关键帧，随工程和撤销历史保存，等待节拍可关闭', async () => {
+  await get().loadDemoScore();
+  get().updateSound({ songMode: 'both' });
+  const frames = get().snapshot.keyframes;
+  const start = get().tempoEngine.beatToTimeSec(4);
+  get().setHold(4, 2);
+  const { snapshot, tempoEngine: t, scoreBundle } = get();
+  expect(snapshot.keyframes).toBe(frames);
+  expect(parseS2vProject(archive(get(), snapshot)).snapshot.holds).toEqual(snapshot.holds);
+  const inHold = (e: {time: number}) => e.time >= start && e.time < start + 2;
+  expect(clickPlan(snapshot, t).filter(inHold)).toHaveLength(0);
+  expect(meterDisplay(t, snapshot, start)).toBeNull();
+  const notes = performanceEvents(scoreBundle!, t).filter(e => e.type === 'note');
+  expect(notes.some(inHold)).toBe(false);
+  expect(notes.some(e => e.time === start + 2)).toBe(true);
+  expect(notes.every(e => e.time >= start || e.end <= start)).toBe(true);
+  get().setHold(4, 2, 4);
+  expect(clickPlan(get().snapshot, get().tempoEngine).filter(inHold)).toHaveLength(4);
+  expect(meterDisplay(get().tempoEngine, get().snapshot, start + .76)?.activeBeatIdx).toBe(1);
+  get().setHold(4, null);
+  expect(get().tempoEngine.holds.duration).toBe(0);
+  get().undo();
+  expect(get().tempoEngine.holds.atTime(start)?.pulses).toBe(4);
+  get().redo();
+  expect(get().tempoEngine.holds.duration).toBe(0);
+});
