@@ -1,9 +1,19 @@
 import { it, expect } from 'vitest';
+import { describeBars } from '@core/alignment/barLabels';
 import { buildRequest } from '@core/alignment/request';
 import { makeProposal } from '@core/alignment/proposal';
 import type { Match } from '@core/alignment/guide';
 import { TempoMap } from '@core/tempo/tempoMap';
 import { useProjectStore } from '@renderer/store/projectStore';
+
+it('同一原谱小节展开后按遍次标注，编号相同的不同小节不误算为反复', async () => {
+  await useProjectStore.getState().loadDemoScore();
+  const { sequence } = useProjectStore.getState().scoreBundle!;
+  const labels = describeBars([...sequence, { ...sequence[0], sourceBarIndex: 100 }]);
+  expect(labels[0].title).toBe('演奏第 1 小节 · 原谱第 1 小节 · 第 1 遍');
+  expect(labels[3].title).toBe('演奏第 4 小节 · 原谱第 1 小节 · 第 2 遍');
+  expect(labels.at(-1)?.occurrence).toBe('');
+});
 
 function at(start: number, end = start + 2): Match {
   return { start, end, missing: false, gap: 0, quality: .9 };
@@ -42,7 +52,11 @@ it('从带空白的录音拟合渐快曲线，保留锚点、录音原始裁剪�
   expect(withWait.beatToTimeSec(16)).toBeCloseTo(map.beatToTimeSec(16), 7);
   expect(withWait.getScoreEndTimeSec()).toBeCloseTo(map.getScoreEndTimeSec(), 7);
   expect(() => makeProposal(fitted, protectedRange, rows, pins, [{ beat: 16, durationSec: 8 }])).toThrow();
-  expect(() => buildRequest(useProjectStore.getState().scoreBundle!, fitted, protectedRange, { 5: .3 })).toThrow();
+  const score = useProjectStore.getState().scoreBundle!;
+  expect(() => buildRequest(score, fitted, protectedRange, { 5: .3 })).toThrow(/演奏第 6 小节.*晚于演奏第 5 小节/);
+  const short = { ...fitted, externalAudio: { ...fitted.externalAudio!, clipEndSec: 12 } };
+  expect(() => buildRequest(score, short, protectedRange, {})).toThrow(/第 9 小节结束.*00:13.000.*取消/);
+  expect(() => buildRequest(score, short, { ...protectedRange, protect: false }, {})).not.toThrow();
   const subset = rows.slice(3, 6);
   subset[1] = at(subset[1].start + .08);
   const local = makeProposal(fitted, { from: 3, to: 6, protect: false }, subset, {});

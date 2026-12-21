@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { describeBars, playedBar } from '@core/alignment/barLabels';
 import type { Match } from '@core/alignment/guide';
 import { buildRequest } from '@core/alignment/request';
 import { makeProposal, type AnalysisRange } from '@core/alignment/proposal';
@@ -15,6 +16,7 @@ export function useAlignment(state: ProjectStoreState) {
   const base = state.snapshot;
   const [snapshot, setSnapshot] = useState(base);
   const [score, setScore] = useState(state.scoreBundle!);
+  const labels = useMemo(() => describeBars(score.sequence), [score]);
   const [range, setRange] = useState<AnalysisRange>({ from: 0, to: base.measures.length,
     protect: base.keyframes.length > 2 || !!base.holds?.length });
   const [progress, setProgress] = useState<number | null>(null);
@@ -23,6 +25,8 @@ export function useAlignment(state: ProjectStoreState) {
   const [waits, setWaits] = useState<Times>({});
   const [results, setResults] = useState<Results>();
   const [selected, select] = useState(0);
+  const [instrument, setInstrument] = useState<number>();
+  const [onlyIssues, filter] = useState(false);
   const session = useMemo(() => new AlignmentSession(state.audioAsset!.audioBuffer), [state]);
   const counter = useRef(0);
   useEffect(() => () => { counter.current++; session.close(); }, [session]);
@@ -111,7 +115,7 @@ export function useAlignment(state: ProjectStoreState) {
         if (!m.gap) continue;
         const bar = i + range.from;
         const duration = waits[bar];
-        if (duration === undefined) throw new Error('请先处理 M' + (bar + 1) + ' 前多出的录音。');
+        if (duration === undefined) throw new Error('请先处理' + playedBar(bar) + '前多出的录音。');
         if (!duration) continue;
         const beat = snapshot.measures[bar].startBeat;
         const prior = holds.findIndex(h => Math.abs(h.beat - beat) < 1e-8);
@@ -124,6 +128,6 @@ export function useAlignment(state: ProjectStoreState) {
     } catch (e) { return { problem: e instanceof Error ? e.message : String(e) }; }
   }, [snapshot, range, results, waits]);
 
-  return { range, resize, score, snapshot, anchors, pin, waits, setWaits, selected, select,
-    results, progress, error, analyze, cancel, arrange, keepIntro, reset, preview };
+  return { range, resize, score, labels, snapshot, anchors, pin, waits, setWaits, selected, select, instrument, setInstrument,
+    onlyIssues, filter, results, progress, error, analyze, cancel, arrange, keepIntro, reset, preview };
 }

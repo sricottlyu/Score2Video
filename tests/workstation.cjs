@@ -163,7 +163,7 @@ app.once('browser-window-created', (_, win) => {
       await click(metronome);
       await key('s');
       await wait('!document.title.startsWith("*")');
-      await require('./desktop/alignment.cjs').checkAlignment({ run, click, wait, key });
+      await require('./desktop/alignment.cjs').checkAlignment({ run, click, wait, key, win });
       const saved = JSON.parse(readFileSync(target(1), 'utf8')).snapshot;
       assert.equal(saved.sound.songMode, 'both');
       assert.equal(saved.sound.enabled, true);

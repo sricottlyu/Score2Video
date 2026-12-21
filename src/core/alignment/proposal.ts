@@ -2,6 +2,7 @@ import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import { TempoMap, type TempoKeyframe } from '../tempo/tempoMap';
 import { MAX_BPM, MIN_BPM } from '../tempo/tempoSegment';
 import type { Match } from './guide';
+import { playedBar } from './barLabels';
 
 export interface AnalysisRange {
   from: number;
@@ -58,7 +59,8 @@ function fit(points: Point[]): Ramp[] {
 export function makeProposal(base: EditableProjectSnapshot, range: AnalysisRange, matches: Match[],
   pins: Record<number, number>, holds = base.holds): EditableProjectSnapshot {
   if (!base.externalAudio || matches.length !== range.to - range.from || !matches.length) throw new Error('没有可用的对轨结果。');
-  if (matches.some(m => m.missing)) throw new Error('有小节没有匹配到录音。可调整范围、跳过漏奏段或指定锚点后重算。');
+  const missing = matches.findIndex(m => m.missing);
+  if (missing >= 0) throw new Error(playedBar(range.from + missing) + '尚未定位。选中未匹配的小节，对照曲谱点选录音起点，再锁定重算。');
   const map = new TempoMap(base).forEditing();
   // 保护的是原来在录音上的时刻。新增停留要从可走谱的时间里扣除，不能推迟后面的锚点。
   const waits = holds === base.holds ? map.holds : new TempoMap({ ...base, holds }).holds;

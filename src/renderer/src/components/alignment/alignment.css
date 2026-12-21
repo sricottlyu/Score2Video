@@ -1,7 +1,7 @@
 .align-dialog {
-  width: min(990px, 94vw);
-  max-height: 92vh;
-  padding: 20px;
+  width: min(1160px, 96vw);
+  max-height: 96vh;
+  padding: 16px 20px;
   color: var(--text-primary);
   background: var(--bg-panel);
   border: 1px solid #384152;
@@ -9,18 +9,22 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
+.align-dialog:not(:has(.alignment-review)) { width: min(900px, 96vw); }
 .align-dialog::backdrop { background: rgb(7 10 15 / 62%); }
 .align-dialog h2 { margin: 0; font-size: 17px; }
-.align-dialog small { font-size: 12px; color: var(--text-secondary); }
+.align-dialog small, .align-help { font-size: 12px; color: var(--text-secondary); }
 .align-dialog strong, .align-dialog header svg { color: #7dd3fc; }
 .align-dialog .issue { color: #fbbf70; }
+.align-dialog p { margin: 8px 0; line-height: 1.6; }
+.align-dialog label { display: inline-flex; align-items: center; gap: 5px; }
+.align-dialog input[type=checkbox] { margin: 0; accent-color: var(--accent-primary); }
 .alignment-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   border: none;
-  margin: 12px 0 8px;
+  margin: 8px 0;
   padding: 0;
 }
 .alignment-row input[type=number], .alignment-row select {
@@ -28,38 +32,115 @@
   background: var(--bg-root);
   border: 1px solid #384152;
   border-radius: 5px;
-  padding: 6px;
-  font: 13px Consolas, monospace;
+  padding: 5px;
+  font: inherit;
 }
-.alignment-row input[type=number] { width: 68px; }
+.alignment-row input[type=number] { width: 66px; font-family: Consolas, monospace; }
 .alignment-row input.wide { width: 94px; }
 .alignment-row input[type=range], .alignment-row progress { flex: 1; }
 .align-dialog header { margin-top: 0; }
-.align-dialog footer { justify-content: flex-end; border-top: 1px solid #384152; padding-top: 14px; }
+.align-dialog footer { justify-content: flex-end; border-top: 1px solid #384152; padding-top: 12px; margin-bottom: 0; }
 .align-dialog footer strong, .align-dialog header small { margin-right: auto; }
 .align-dialog fieldset .btn-primary { margin-left: auto; }
-.alignment-review { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; margin: 18px 0; }
-.alignment-list { overflow: auto; max-height: 245px; margin-top: 6px; }
+.arrange-options summary { cursor: pointer; color: #bac6d8; width: fit-content; }
+.arrange-options summary:hover { color: #fff; }
+
+.alignment-review {
+  display: grid;
+  grid-template-columns: 218px minmax(0, 1fr);
+  gap: 16px;
+  margin: 12px 0;
+  padding-top: 10px;
+  border-top: 1px solid #313845;
+}
+.alignment-sidebar { position: relative; min-height: 120px; }
+.alignment-sidebar label { min-height: 30px; }
+.alignment-list {
+  position: absolute;
+  inset: 36px 0 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #48546a transparent;
+}
 .alignment-list button {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 5px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 6px;
+  text-align: left;
+  padding: 8px 10px;
   width: 100%;
   color: #c8d0e2;
   background: transparent;
   border: 0;
   border-bottom: 1px solid #303745;
   cursor: pointer;
+  font-size: 13px;
+}
+.alignment-list button > :nth-child(even) { text-align: right; }
+.alignment-list button:hover { background: #263546; }
+.alignment-list button[aria-pressed=true] {
+  background: #234360;
+  box-shadow: inset 3px 0 #72caff;
+  border-radius: 5px;
+  color: #fff;
+}
+.alignment-list button[aria-pressed=true] small:not(.issue) { color: #bbdcf9; }
+
+.excerpt-controls { margin-top: 0; }
+.excerpt-controls strong { min-width: 74px; text-align: center; font-size: 14px; }
+.excerpt-controls select { max-width: 230px; }
+.alignment-sheet {
+  height: clamp(152px, 26vh, 280px);
+  overflow: auto;
+  position: relative;
+  background: #fafaf8;
+  color: #152337;
+  border-radius: 7px;
+  scrollbar-width: thin;
+  color-scheme: light;
+}
+.excerpt-page { position: relative; overflow: hidden; min-width: 100%; min-height: 100%; }
+.excerpt-layer { position: absolute; width: 100%; transform-origin: 0 0; pointer-events: none; }
+.excerpt-error { position: absolute; inset: 38% 0 auto; text-align: center; }
+.excerpt-page button {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  border: none;
+  color: #52647c;
+  background: transparent;
+  cursor: pointer;
+  font-weight: 600;
   font-size: 12px;
 }
-.alignment-list button:hover { background: #263546; }
-.alignment-list button[aria-pressed=true] { background: #234360; color: #fff; }
+.excerpt-page button span { width: 100%; line-height: 22px; white-space: nowrap; overflow: hidden; }
+.excerpt-page button:hover:not(:disabled) { background: #44abf016; }
+.excerpt-page button[aria-pressed=true] {
+  color: #0b5498;
+  background: #2296ed1c;
+  box-shadow: inset 0 3px #208ef0, inset 0 0 0 1px #208ef05e;
+}
+.excerpt-page button:focus-visible { outline: 2px solid #208ef0; outline-offset: -2px; }
 .alignment-wave { position: relative; overflow: hidden; background: #111c27; border-radius: 7px; }
-.alignment-wave canvas { width: 100%; height: 128px; display: block; cursor: crosshair; }
+.alignment-wave canvas { width: 100%; height: clamp(86px, 14vh, 154px); display: block; cursor: crosshair; }
 .alignment-head { position: absolute; top: 0; bottom: 0; width: 2px; background: white; pointer-events: none; }
+.wave-actions small { margin-left: auto; }
+.wave-pin { margin-bottom: 0; }
+.wave-pin small { color: #ffbf70; }
 .alignment-row.extra { background: #28233b; border-radius: 6px; padding: 8px; }
-@media (max-width: 760px) {
+@media (max-height: 760px) {
+  .align-dialog { padding: 10px 14px; }
+  .alignment-review { padding-top: 7px; margin: 7px 0; }
+  .alignment-row { margin-block: 5px; }
+  .excerpt-controls { margin-top: 0; }
+  .alignment-sheet { height: 23vh; }
+  .align-dialog footer { padding-top: 7px; }
+}
+@media (max-width: 850px) {
   .alignment-review { grid-template-columns: minmax(0, 1fr); }
-  .alignment-list { max-height: 108px; }
+  .alignment-sidebar { height: 136px; }
 }

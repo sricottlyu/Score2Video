@@ -44,7 +44,9 @@
 
 在「工程」导入曲谱与录音，暂停并点击「自动对轨」。小节按展开后的顺序编号。可选整曲或连续谱段。保留已有关键帧时锁住它们的时间与录音偏移，所选区间内的速度曲线会重新拟合。关闭保护且从首小节开始分析时，录音允许整体平移。拟合成功后列表显示每小节的平均 BPM，按走谱时间计算。请检查谱前录音保留开关和谱尾剩余时长。
 
-- 分析在本机运行。选一条候选线可定位、缩放和试听，橙线表示手动取点。点击波形或输入录音文件内的秒数，再点「锁定并重算」。局部分析固定与相邻区间相接的位置。
+- 分析在本机运行。列表、谱面与波形统一按演奏顺序编号。悬停在列表或谱面的小节号上可查看原谱号和反复遍次。蓝色区域标出当前小节，点击相邻小节或用箭头按钮翻谱。
+- 选中要核对的小节，点击「听本小节曲谱」单独听所选乐器。默认自动找有音符的乐器，也可以手动切换。未绑定音色时仍可看谱。
+- 点击「听这段录音」，在波形上点出本小节的第一拍，再点「从橙线听」核对。也可以输入录音文件内的秒数。确认后点击「锁定起点并重算」。未匹配的小节不会预填起点，仍可看谱取点。局部分析固定与相邻区间相接的位置。
 - 检查「未匹配」「多出录音」「疑似重复」和「需核对」。保留多出的声音可选停留或变速。确实重复或漏奏时，填写首尾小节，选择「再演一遍」或「跳过这段」，重新分析。只改变工程里的演奏顺序，原始文件不变。起止都包含在所选小节内。
 - 有完整方案后可同时试听录音和候选节拍。确认前检查连音、首尾、拍号、偏移和待处理区间。取消会放弃草稿，确认后可整体撤销。遇到编曲差异、自由速度、长尾音、短片段或全曲速度相差很大时，建议缩小范围、设锚点或使用手动对轨。当前以小节线为主，不能自动识别任意小节内的删节或重复。
 
@@ -152,7 +154,9 @@ The recording continues while notation waits. New notes sound on resumption. Opt
 
 Import the score and recording in Project, pause, then open Automatic Alignment. Measure numbers refer to the expanded sequence. Choose the whole piece or a contiguous range. Protection fixes existing keyframe times and the recording offset. Curves inside the range are refitted. With protection off, analysis starting at the first measure may shift the recording. The fitted list shows the average BPM of each measure excluding holds. Review the option to keep audio before zero and check any remaining audio at the end.
 
-- Analysis runs locally. Select a candidate to navigate, zoom and audition. The orange line is the manual pick. Click the waveform or enter seconds within the recording, then lock and recalculate. Local alignment fixes boundaries shared with adjacent ranges.
+- Analysis runs locally. The list, notation and waveform all use performance order. Hover over a measure in the list or excerpt to see the original number and repeat pass. The current measure is highlighted in blue. Click a neighboring measure or use the arrow buttons to navigate.
+- Select a measure and audition its notation to hear the chosen instrument alone. Automatic selection favors instruments with notes in that measure. You can also select a part manually. Tracks without a voice assignment still show notation.
+- Listen to the recording, click the waveform at the first beat of the measure and audition from the orange line. You can also enter seconds within the recording. Once satisfied, lock the start and recalculate. Unmatched measures have a blank start field and remain available for review and manual placement. Local alignment fixes boundaries shared with adjacent ranges.
 - Review missing measures, extra audio, possible repeats and uncertain matches. Handle extra audio with a hold or tempo change. For repeats or omissions, enter the inclusive first and last measures, repeat or skip the range, then reanalyze. Only the project playback order changes. Original files stay intact.
 - Audition the complete proposal with its click track. Check ties, boundaries, meters, offset and unresolved regions before applying. Cancel drops the draft. Undo reverts a confirmed proposal in one step. For arrangement differences, free timing, long releases, fragments or large tempo changes, narrow the range, add anchors or align manually. Detection focuses on barlines and cannot infer arbitrary cuts or repeats inside a bar.
 

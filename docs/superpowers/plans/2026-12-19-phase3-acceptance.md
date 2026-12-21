@@ -44,6 +44,7 @@
 - [x] 检查全曲与局部拟合、录音偏移和原始裁剪、手动锚点、受保护的关键帧与尾端、停留挤占走谱时间、静音及不可行约束。重复与跳过同步检查谱面、合成、撤销、重做和重开。
 - [x] 桌面端用带 0.5 秒前奏空白的独立测试录音，核对后台分析、每小节平均速度、谱前保留、波形试听、锚点重算、局部末小节跳过、取消、应用与撤销。确认前工程保持未修改。
 - [x] 本次运行 32 个文件共 270 项测试、类型检查、生产构建、开发窗口、生产窗口和两轮 30 秒自动恢复。测试窗口静音，声音验证读取输出节点。
+- [x] 看谱核对更新后 32 个文件共 271 项测试通过。最小窗口验证单一编号、悬停提示、反复遍次、三小节排版、点击相邻小节、切轨、独立试听和点选锁定。截短测试录音，验证未匹配时仍能看谱试听，选点前不能锁定。核对试听不移动主游标、不修改工程。
 - [ ] 用乐手实际录音人工标注后，分曲风核对误差、漏检及误报。重点检查重复和声、自由速度、弱起、长尾音、噪声和小节内剪辑。以上合成样例仅用作回归检查，无法证明真实录音的识别率。
 
 ## 第四阶段待验收的导出同步
@@ -100,6 +101,7 @@ Measurements are machine-specific. The heap figure covers only the timing and ev
 - [x] Check full and local fitting, offset and original trims, manual anchors, protected keyframes and end time, holds reducing available moving time, silence and infeasible constraints. Validate repeat and skip against notation, synthesis, undo, redo and reopening.
 - [x] Use an independent desktop fixture with 0.5 seconds of leading silence. Verify background analysis, average tempo per measure, leading audio retention, waveform audition, anchor recalculation, skipping the last measure of a subrange, cancellation, application and undo. The document stays clean before confirmation.
 - [x] This run covered 270 tests across 32 files, type checking, a production build, development and production windows and two 30-second recovery cycles. Audio was measured at the output node with test windows muted.
+- [x] After adding notation review, 271 tests passed across 32 files. The minimum window size was tested for performance numbering, tooltip content, repeat passes, three-measure layout, neighboring measure selection, track switching, isolated audition and locking a chosen position. With a shortened recording, unmatched measures still showed notation and allowed audition, with locking disabled until a position was chosen. Audition preserved the project cursor and document state.
 - [ ] Annotate real performances and measure errors, missed detections and false positives by genre. Focus on recurring harmonies, free timing, pickups, long releases, noise and edits inside measures. Synthetic regression examples do not establish accuracy on real recordings.
 
 ## Pending phase 4 export synchronization checks
