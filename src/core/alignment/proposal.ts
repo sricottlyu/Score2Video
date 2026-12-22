@@ -80,7 +80,9 @@ export function makeProposal(base: EditableProjectSnapshot, range: AnalysisRange
     const fixed = i === 0 || (i === matches.length && (range.to < map.measureCount || range.protect));
     const time = fixed ? fixedTime(beat)
       : (matches[i]?.start ?? matches.at(-1)!.end) + offset - waits.offset(beat, bar === map.measureCount);
-    points.push({ beat, time, fixed: fixed || pins[bar] !== undefined });
+    // 推算段与识别段独立拟合，避免简化速度曲线时把接缝移开或将匀速段拉成渐变。
+    const seam = matches[i - 1]?.inferred !== matches[i]?.inferred;
+    points.push({ beat, time, fixed: fixed || seam || pins[bar] !== undefined });
   }
   if (range.protect) {
     for (const frame of frames.slice(left + 1, right)) {

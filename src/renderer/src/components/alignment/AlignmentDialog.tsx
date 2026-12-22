@@ -89,7 +89,8 @@ function AlignmentDialog({ state, close }: { state: ProjectStoreState; close: ()
       <button className="btn-primary" onClick={() => void editor.analyze()}>{results ? '重新分析' : '开始分析'}</button>
     </fieldset>
     {!results && <p className="align-help">先分析，再选小节对照曲谱和录音。确认应用前不会修改工程。局部分析固定与前后段相接的时刻，取消保护且从第一小节开始时可移动录音。</p>}
-    {changed && <p className="issue">顺序已临时调整，时间保护以新顺序为准。请核对接缝处的连音、音色和拍号。</p>}
+    {editor.fills.length ? <small>确认后才改工程。重新分析会重新识别推算段，已跳过的小节仍跳过。</small> :
+      changed && <p className="issue">顺序已临时调整，时间保护以新顺序为准。请核对接缝处的连音、音色和拍号。</p>}
     {audio && !disabled && (intro > .0005 || outro > .25) && <div className="alignment-row">
       {intro > .0005 && <label className={audio.keepPreZeroAudio ? '' : 'issue'}>
         <input type="checkbox" aria-label="保留谱前录音" checked={audio.keepPreZeroAudio}

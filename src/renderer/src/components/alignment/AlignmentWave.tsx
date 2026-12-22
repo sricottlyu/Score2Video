@@ -144,6 +144,7 @@ export function AlignmentWave({ state, editor, audio }: {
       {valid && <button className="return-orange" title="回到橙线" onClick={() => pan(cursor)}>橙线 {formatTimeMs(cursor)}</button>}
       <small>{localStart ? '选段起点接着前一小节，需向前扩大范围才能修改。' :
         protectedFrame ? '取消上方的关键帧保护后可修改。' :
+        m.inferred && sec === m.start.toFixed(3) && !valid ? '起点在录音之前，已保留这段谱。' :
         sec && !valid ? '请在未裁剪的录音范围内选点' : !sec ? '点波形标出第一拍' : ''}</small>
     </div>
   </>;

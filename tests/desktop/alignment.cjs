@@ -33,6 +33,20 @@ async function checkAlignment({ click, run, wait, key, win }) {
   const apply = '.align-dialog footer .btn-primary';
   await click(open);
   await wait('document.querySelector(".align-dialog[open]")');
+  // 生产页使用本地文件协议，需实际验证已启动后台排版，避免悄悄退回主线程。
+  await run(`window.originalWorker = window.Worker; window.layoutWorkers = 0;
+    window.Worker = class extends Worker {
+      constructor(url, options) {
+        super(url, options);
+        if (String(url).includes('alphaTab.worker')) window.layoutWorkers++;
+      }
+      postMessage(...args) {
+        if (window.delayLayout && args[0]?.cmd === 'alphaTab.renderScore') {
+          window.delayLayout = false;
+          setTimeout(() => super.postMessage(...args), 300);
+        } else super.postMessage(...args);
+      }
+    }; true`);
   await click(analyze);
   await wait('document.querySelectorAll(".alignment-list button").length === 9');
   assert(await run('document.querySelector(".align-dialog footer strong")?.innerText.includes("-0.500")'));
@@ -63,6 +77,8 @@ async function checkAlignment({ click, run, wait, key, win }) {
   const fourth = '.alignment-list button:nth-child(4)';
   const time = await run('document.querySelector(".timeline-timecode strong").innerText');
   await wait('document.querySelector(".alignment-sheet svg") && document.querySelectorAll(".review-page button").length === 9');
+  const workers = await run('window.layoutWorkers');
+  assert(workers > 0, '核对谱面应启用后台排版');
   await click(fourth);
   await wait(`document.querySelector('${active}')?.innerText.includes('第 4 小节')`);
   assert.equal(await run('document.querySelectorAll(".alignment-wave canvas").length'), 1);
@@ -72,8 +88,17 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await capture('alignment-review');
   assert(await run('document.querySelector(".alignment-sheet").scrollHeight <= document.querySelector(".alignment-sheet").clientHeight + 1'));
   await click(track);
+  await run('document.querySelector(".review-options input:not(:checked)").click()');
+  await wait('document.querySelectorAll(".review-badges span").length === 2 && document.querySelector(".alignment-sheet[aria-busy=false] svg")');
+  // 模拟耗时排版，任务尚未返回便再次勾选。只渲染最后的选择，线程数量不增加。
+  await run('window.delayLayout = true; document.querySelector(".review-options input:checked").click()');
+  await wait('!window.delayLayout');
+  await run(`{ const input = document.querySelector('.review-options input:not(:checked)');
+    for (let i = 0; i < 20; i++) input.click(); }`);
   await click('.review-options button:nth-child(2)');
-  await wait('document.querySelectorAll(".review-options input:checked").length >= 2 && document.querySelector(".alignment-sheet svg")');
+  await wait('document.querySelectorAll(".review-badges span").length === 3 && document.querySelector(".alignment-sheet[aria-busy=false] svg")');
+  assert.equal(await run('window.layoutWorkers'), workers);
+  await run('window.Worker = window.originalWorker; delete window.originalWorker; true');
   await click(track);
   await click(maximize);
   await wait('document.querySelector(".align-dialog").dataset.expanded === "true"');
@@ -103,7 +128,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await wait('!window.audible()');
   await click(track);
   await run(`[...document.querySelectorAll('.review-options input')].forEach((e,i) => { if (i !== 1 && e.checked) e.click(); })`);
-  await wait('document.querySelectorAll(".review-options input:checked").length === 1 && document.querySelector(".alignment-sheet svg")');
+  await wait('document.querySelectorAll(".review-options input:checked").length === 1 && document.querySelector(".alignment-sheet[aria-busy=false] svg")');
   await click(track);
   await click('.review-page button[aria-label="第 3 小节"]');
   await wait(`document.querySelector('.alignment-list button:nth-child(3)').ariaPressed === 'true'`);
@@ -209,8 +234,31 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await wait('document.querySelector(".review-position strong")?.innerText.includes("暂无匹配")');
   await wait('document.querySelector(".review-position strong")?.innerText.includes("估计")');
   await click(pause);
+  // 末尾只有不足一小节录音。保留跨界小节，草稿切谱不应复用旧的九小节布局。
+  const tail = '[data-edge=end]';
+  const previewTail = async () => {
+    await click(tail);
+    await wait('document.querySelector(".edge-fill input")?.valueAsNumber > 0');
+    await enter('.edge-fill input', 0);
+    assert(await run('document.querySelector(".preview-fill").disabled'));
+    await enter('.edge-fill input', 120);
+    await wait('document.querySelector(".edge-fill")?.innerText.includes("跳过第 7–9 小节")');
+    await click('.preview-fill');
+    await wait('document.querySelectorAll(".review-page button").length === 6 && document.querySelector(".alignment-sheet[aria-busy=false] svg")');
+    assert(await run('document.querySelector(".fill-summary").innerText.includes("只走谱")'));
+    assert(await run('document.querySelector(".alignment-list button:last-child").innerText.includes("匀速推算")'));
+    assert(await run('document.body.innerText.includes("展开后 9 小节")'));
+    assert(!await run(`document.querySelector('${apply}').disabled`));
+  };
+  await previewTail();
+  await capture('alignment-fill');
+  await click('.listen-fill');
+  await wait('window.activeOutputs() === 1 && document.querySelector(".review-position strong")?.innerText.includes("第 6 小节")');
+  await click('.undo-fill');
+  await wait('!window.audible() && document.querySelectorAll(".review-page button").length === 9 && document.querySelector("[data-edge=end]")');
   await click('.alignment-sidebar input');
-  await run(`[...document.querySelectorAll('.alignment-list button')].find(el => el.innerText.includes('未匹配')).click()`);
+  await click('.review-filter button');
+  await wait('document.querySelector(".alignment-list button[aria-pressed=true]")?.innerText.includes("未匹配")');
   await wait(`document.querySelector('.wave-pin input')?.value === '' && document.querySelector('${active}') && document.querySelector('.alignment-sheet svg')`);
   assert(await run(`document.querySelector('.wave-pin button').disabled && document.querySelector('${apply}').disabled`));
   assert.equal(await run(`document.querySelector('${active}').title`),
@@ -253,8 +301,18 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await wait('window.activeOutputs() === 1');
   await click('.align-dialog header [aria-label="关闭"]');
   await wait('!window.audible() && !document.querySelector(".align-dialog")');
+  await click(open);
+  await wait('document.querySelector(".align-dialog[open]")');
+  await click(analyze);
+  await wait('document.querySelector("[data-edge=end]")');
+  await previewTail();
+  await click(apply);
+  await wait('!document.querySelector(".align-dialog") && document.body.innerText.includes("展开后 6 小节")');
+  await key('z');
+  await wait('document.body.innerText.includes("展开后 9 小节")');
   await key('z');
   await wait('!document.title.startsWith("*")');
+  console.log('后台排版、连续切轨、结尾补齐试听、撤回和整步应用撤销通过');
   console.log('对轨放大、多轨滚动谱、分路试听、跨屏续播、平移缩放、定位、取点、重算、局部跳过和撤销通过');
 }
 

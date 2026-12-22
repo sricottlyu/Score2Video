@@ -3,7 +3,7 @@ import { formatTimeMs } from '../timeline/timecode';
 import { playedBar } from './barLabels';
 import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import type { LoadedScoreBundle } from '../score/scoreLoader';
-import { scoreGuide, type MatchRequest } from './guide';
+import { recordingBounds, scoreGuide, type MatchRequest } from './guide';
 import type { AnalysisRange } from './proposal';
 
 // 用户锚点和匹配结果使用录音文件秒数，编辑器的关键帧仍使用工程秒数。
@@ -15,8 +15,7 @@ export function buildRequest(score: LoadedScoreBundle, snapshot: EditableProject
       to <= from || to > snapshot.measures.length) throw new Error('请检查分析的起止小节。');
   const tempo = new TempoMap(snapshot);
   const pins: Record<number, number> = {};
-  let startSec = Math.max(0, audio.clipStartSec - audio.offsetSec);
-  let endSec = Math.min(audio.durationSec, audio.clipEndSec - audio.offsetSec);
+  let { start: startSec, end: endSec } = recordingBounds(audio);
   let previous: { name: string; time: number } | undefined;
   for (let i = from; i <= to; i++) {
     const beat = tempo.getBarStartBeat(i);

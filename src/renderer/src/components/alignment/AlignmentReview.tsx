@@ -4,13 +4,14 @@ import { formatTimeMs } from '@core/timeline/timecode';
 import type { Match } from '@core/alignment/guide';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 import type { Editor } from './useAlignment';
+import { EdgeFill } from './EdgeFill';
 import { AlignmentWave } from './AlignmentWave';
 import { ReviewScore } from './ReviewScore';
 import { ReviewTracks, useReviewTracks } from './ReviewTracks';
 import { useReviewAudio } from './useReviewAudio';
 
 function label(m: Match) {
-  return m.missing ? '未匹配' : m.repeatFrom !== undefined ? '疑似重复' : m.gap ? '多出录音' :
+  return m.missing ? '未匹配' : m.inferred ? '匀速推算' : m.repeatFrom !== undefined ? '疑似重复' : m.gap ? '多出录音' :
     m.quality < .55 ? '需核对' : '候选';
 }
 
@@ -18,7 +19,9 @@ function MeasureList({ editor, select }: { editor: Editor; select: (index: numbe
   const { snapshot, range, results, selected, preview, labels } = editor;
   const { onlyIssues, filter } = editor;
   const list = useRef<HTMLDivElement>(null);
-  const issues = results!.rows.filter(m => label(m) !== '候选').length;
+  const issues = results!.rows.filter(m => !m.inferred && label(m) !== '候选').length;
+  const unmatched = results!.rows.flatMap((m, i) => m.missing ? [range.from + i] : []);
+  const next = unmatched.find(index => index > selected) ?? unmatched[0];
   useEffect(() => {
     const el = list.current!;
     const active = el.querySelector<HTMLElement>('[aria-pressed=true]');
@@ -29,18 +32,23 @@ function MeasureList({ editor, select }: { editor: Editor; select: (index: numbe
     }
   }, [selected, onlyIssues, results]);
   return <aside className="alignment-sidebar">
-    <label><input type="checkbox" disabled={!issues && !onlyIssues} checked={onlyIssues} onChange={e => filter(e.target.checked)}/> 只看需核对的 {issues} 处</label>
+    <div className="review-filter">
+      <label><input type="checkbox" disabled={!issues && !onlyIssues} checked={onlyIssues}
+        onChange={e => filter(e.target.checked)}/> 需核对 {issues}</label>
+      {!!unmatched.length && <button className="btn-secondary btn-xs" title="跳到下一个未匹配小节"
+        onClick={() => select(next)}>未匹配 {unmatched.length} ↓</button>}
+    </div>
     <div className="alignment-list" ref={list}>{results!.rows.map((m, i) => {
       const index = i + range.from;
       const status = label(m);
-      if (onlyIssues && status === '候选' && index !== selected) return null;
+      if (onlyIssues && (status === '候选' || m.inferred) && index !== selected) return null;
       const { startBeat, durationBeats } = snapshot.measures[index];
       const tempo = preview?.tempo;
       const seconds = tempo && tempo.movingTimeAtBeat(startBeat + durationBeats) - tempo.movingTimeAtBeat(startBeat);
       return <button key={index} aria-pressed={selected === index} title={labels[index].title} onClick={() => select(index)}>
         <b>第 {index + 1} 小节</b>
         <span>{m.missing ? '待定位' : formatTimeMs(m.start)}</span>
-        <small className={status !== '候选' ? 'issue' : ''}>
+        <small className={m.inferred ? 'inferred' : status !== '候选' ? 'issue' : ''}>
           {results!.pins[index] !== undefined ? status === '候选' ? '已锁定' : status + ' · 已锁定' : status}
         </small>
         {!!seconds && <small>平均 {(60 * durationBeats / seconds).toFixed(1)} BPM</small>}
@@ -80,6 +88,7 @@ export function AlignmentReview({ state, editor }: { state: ProjectStoreState; e
   return <div className="alignment-review">
     <MeasureList editor={editor} select={select}/>
     <section className="alignment-detail">
+      <EdgeFill editor={editor} audio={audio}/>
       <div className="alignment-row review-controls">
         <button aria-label="上一小节" disabled={selected <= range.from} className="icon-btn"
           onClick={() => select(selected - 1)}><ChevronLeft size={16}/></button>

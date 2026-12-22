@@ -8,12 +8,12 @@ interface TrackBadgeLayout {
   yCenter: number;
 }
 
-export function createScoreApi(hostEl: HTMLElement) {
+export function createScoreApi(hostEl: HTMLElement, options: { useWorkers?: boolean; lazy?: boolean } = {}) {
   const settings = new alphaTab.Settings();
   settings.core.engine = 'svg';
   settings.core.fontDirectory = './font/';
-  settings.core.enableLazyLoading = false;
-  settings.core.useWorkers = false;
+  settings.core.enableLazyLoading = options.lazy ?? false;
+  settings.core.useWorkers = options.useWorkers ?? false;
   settings.display.layoutMode = alphaTab.LayoutMode.Horizontal;
   settings.display.scale = 1.0;
   settings.display.padding = [28, 40, 28, 40];

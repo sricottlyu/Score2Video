@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { describeBars, playedBar } from '@core/alignment/barLabels';
-import type { Match } from '@core/alignment/guide';
+import { extendDraft, type AlignmentResults, type EdgePlan } from '@core/alignment/edgeFill';
 import { buildRequest } from '@core/alignment/request';
 import { makeProposal, type AnalysisRange } from '@core/alignment/proposal';
 import { arrangeBars, playbackScore } from '@core/score/playOrder';
@@ -9,7 +9,8 @@ import { AlignmentSession } from '@renderer/audio/alignmentSession';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 
 type Times = Record<number, number>;
-interface Results { rows: Match[]; pins: Times }
+type FillDraft = ReturnType<typeof extendDraft>;
+interface FillStep { plan: EdgePlan; before: FillDraft }
 export type Editor = ReturnType<typeof useAlignment>;
 
 export function useAlignment(state: ProjectStoreState) {
@@ -23,7 +24,8 @@ export function useAlignment(state: ProjectStoreState) {
   const [error, setError] = useState('');
   const [anchors, setAnchors] = useState<Times>({});
   const [waits, setWaits] = useState<Times>({});
-  const [results, setResults] = useState<Results>();
+  const [results, setResults] = useState<AlignmentResults>();
+  const [fills, setFills] = useState<FillStep[]>([]);
   const [selected, select] = useState(0);
   const [instruments, setInstruments] = useState<number[]>();
   // 重算会卸载核对区，保留用户的缩放偏好，逐帧浏览不触发整个弹窗更新。
@@ -39,6 +41,7 @@ export function useAlignment(state: ProjectStoreState) {
     setProgress(null);
   }
   function clear() {
+    setFills([]);
     setResults(undefined);
     setWaits({});
     setError('');
@@ -59,6 +62,7 @@ export function useAlignment(state: ProjectStoreState) {
         const gap = rows[index]?.gap;
         return gap && gap === results?.rows[index]?.gap;
       })));
+      setFills([]);
       setResults({ rows, pins: fullPins });
       setAnchors(pins);
     } catch (e) {
@@ -99,6 +103,34 @@ export function useAlignment(state: ProjectStoreState) {
       select(Math.min(from, range.to + delta - 1));
     } catch (e) { setError(String(e)); }
   }
+  // 最多两次补齐。只保存轻量的草稿数据，换序时才从原谱重建排版输入。
+  function loadDraft(draft: FillDraft) {
+    if (draft.snapshot.playOrder !== snapshot.playOrder) setScore(playbackScore(score, draft.snapshot.playOrder));
+    setSnapshot(draft.snapshot);
+    setRange(draft.range);
+    setResults(draft.results);
+    setAnchors(draft.anchors);
+    setWaits(draft.waits);
+    select(draft.selected);
+    setError('');
+  }
+  function fillEdge(plan: EdgePlan) {
+    if (!results) return;
+    try {
+      loadDraft(extendDraft(snapshot, range, results, anchors, waits, plan));
+      setFills([...fills, { plan, before: { snapshot, range, results, anchors, waits, selected } }]);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }
+  function undoFill() {
+    const step = fills.at(-1);
+    if (!step) return;
+    const { before, plan } = step;
+    const shift = plan.side === 'start' ? plan.skipped : 0;
+    // 撤回补齐时，保留期间对多余录音做的选择。
+    const restored = Object.fromEntries(Object.entries(waits).map(([i, value]) => [+i + shift, value]));
+    loadDraft({ ...before, waits: restored, snapshot: { ...before.snapshot, externalAudio: snapshot.externalAudio } });
+    setFills(fills.slice(0, -1));
+  }
   function keepIntro(keepPreZeroAudio: boolean) {
     setSnapshot({ ...snapshot, externalAudio: { ...snapshot.externalAudio!, keepPreZeroAudio } });
   }
@@ -131,5 +163,5 @@ export function useAlignment(state: ProjectStoreState) {
   }, [snapshot, range, results, waits]);
 
   return { range, resize, score, labels, snapshot, anchors, pin, waits, setWaits, selected, select, instruments, setInstruments,
-    waveSpan, onlyIssues, filter, results, progress, error, analyze, cancel, arrange, keepIntro, reset, preview };
+    fills, fillEdge, undoFill, waveSpan, onlyIssues, filter, results, progress, error, analyze, cancel, arrange, keepIntro, reset, preview };
 }

@@ -1,6 +1,13 @@
+import type { ExternalAudioSnapshot } from '../project/s2vProjectFile';
 import { performanceEvents } from '../audio/performancePlan';
 import type { LoadedScoreBundle } from '../score/scoreLoader';
 import { TempoMap } from '../tempo/tempoMap';
+
+// 全部以录音文件秒数表示。工程偏移只在试听、读取拟合结果时换算一次。
+export function recordingBounds(audio: ExternalAudioSnapshot) {
+  return { start: Math.max(0, audio.clipStartSec - audio.offsetSec),
+    end: Math.min(audio.durationSec, audio.clipEndSec - audio.offsetSec) };
+}
 
 export interface GuideHit {
   at: number;
@@ -21,6 +28,8 @@ export interface Match {
   missing: boolean;
   gap: number;
   repeatFrom?: number;
+  // 仅用于核对草稿，不能把等速推算当作音频识别结果。
+  inferred?: 'start' | 'end';
 }
 
 export interface MatchRequest {

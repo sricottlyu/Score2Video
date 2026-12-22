@@ -1,17 +1,10 @@
 import type { Match } from '@core/alignment/guide';
 import { floorIndex } from '@core/floorIndex';
-import type { ExternalAudioSnapshot } from '@core/project/s2vProjectFile';
 import { pulseCount, pulseLength } from '@core/tempo/measureTiming';
 import type { TempoMap } from '@core/tempo/tempoMap';
 
 export interface WaveView { start: number; span: number }
 export const MIN_SPAN = .25;
-
-// 全部以录音文件秒数表示。工程偏移只在试听、读取拟合结果时换算一次。
-export function recordingBounds(audio: ExternalAudioSnapshot) {
-  return { start: Math.max(0, audio.clipStartSec - audio.offsetSec),
-    end: Math.min(audio.durationSec, audio.clipEndSec - audio.offsetSec) };
-}
 
 export function waveView(duration: number, span: number, time: number, fraction = .5): WaveView {
   span = Math.min(duration, Math.max(MIN_SPAN, span));
@@ -56,7 +49,7 @@ export function reviewTimeline(rows: Match[], from: number, tempo: TempoMap, off
       const t = tempo.beatToTimeSec(m.startBeat + (k + 1) * pulseLength(m.denominator));
       return start + (t - startTime) / rate;
     });
-    return [{ index, start, end, startTime, rate, pulses, quality: row.quality,
+    return [{ index, start, end, startTime, rate, pulses, quality: row.quality, inferred: row.inferred,
       holdStart: start - hold, gap: offset === undefined ? row.gap : 0 }];
   });
   function locate(seconds: number): ScoreLocation | undefined {

@@ -70,7 +70,8 @@
   border-top: 1px solid #313845;
 }
 .alignment-sidebar { position: relative; min-height: 120px; }
-.alignment-sidebar label { min-height: 30px; }
+.review-filter { display: flex; align-items: center; justify-content: space-between; min-height: 30px; }
+.review-filter .btn-secondary { padding: 4px 6px; font-size: 12px; color: #fbbf70; }
 .alignment-list {
   position: absolute;
   inset: 36px 0 0;
@@ -102,7 +103,17 @@
 }
 .alignment-list button[aria-pressed=true] small:not(.issue) { color: #bbdcf9; }
 
+.alignment-list button small.inferred { color: #c4adff; }
 .alignment-detail { min-width: 0; display: flex; flex-direction: column; }
+.edge-hint, .edge-fill { margin-bottom: 8px; }
+.edge-fill { background: #172838; border: 1px solid #2a485e; padding: 6px 8px; border-radius: 7px; }
+.edge-fill .alignment-row { margin: 0; }
+.edge-fill .alignment-row + .alignment-row { margin-top: 6px; }
+.edge-fill [data-edge] { color: #89d8ff; border-color: #376b86; }
+.edge-fill [data-edge][aria-pressed=true] { background: #145178; color: white; }
+.edge-fill .undo-fill { margin-left: auto; }
+.edge-fill .fill-summary { font-size: 12px; }
+.edge-fill .fill-summary button { padding: 5px 7px; }
 .review-controls { margin-top: 0; }
 .review-controls strong { min-width: 74px; text-align: center; font-size: 14px; }
 .review-controls .fit-tracks { margin-left: auto; }

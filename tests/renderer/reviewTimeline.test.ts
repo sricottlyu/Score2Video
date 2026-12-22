@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { TempoMap } from '@core/tempo/tempoMap';
-import { recordingBounds, reviewTimeline, visibleMarkers, waveView, zoomAt } from '@renderer/components/alignment/reviewTimeline';
+import { recordingBounds } from '@core/alignment/guide';
+import { reviewTimeline, visibleMarkers, waveView, zoomAt } from '@renderer/components/alignment/reviewTimeline';
 
 const at = (start: number) => ({ start, end: start + 2, quality: .9, gap: 0, missing: false });
 function map(n: number, holds: { beat: number; durationSec: number }[] = []) {

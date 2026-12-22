@@ -1,23 +1,17 @@
-import { NotationElement } from '@coderline/alphatab';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { createScoreApi, readScoreLayout } from '../scoreLayout';
+import { useReviewLayout } from './useReviewLayout';
 import type { Editor } from './useAlignment';
 import type { ReviewAudio } from './useReviewAudio';
-
-type Layout = NonNullable<ReturnType<typeof readScoreLayout>> & {
-  bars: { index: number; x: number; w: number }[];
-};
 
 export function ReviewScore({ editor, tracks, progress, select, fit }: {
   editor: Editor; tracks: number[]; progress: ReviewAudio['progress']; select: (index: number) => void; fit: boolean;
 }) {
-  const { selected, score, snapshot, labels, range } = editor;
+  const { selected, labels, range } = editor;
   const host = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const cursor = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [layout, setLayout] = useState<Layout>();
-  const [failed, setFailed] = useState(false);
+  const { layout, failed, retry } = useReviewLayout(host, editor, tracks);
 
   useLayoutEffect(() => {
     const el = viewport.current!;
@@ -26,32 +20,6 @@ export function ReviewScore({ editor, tracks, progress, select, fit }: {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-
-  // 只在谱或轨道变化时排版。沿用主预览的拍位映射，由 alphaTab 按可见范围加载横向分片。
-  useLayoutEffect(() => {
-    const element = host.current!;
-    const api = createScoreApi(element);
-    let active = true;
-    setLayout(undefined);
-    setFailed(false);
-    api.settings.core.enableLazyLoading = true;
-    api.settings.notation.elements.set(NotationElement.BarNumber, false);
-    api.settings.display.padding = [10, 10, 10, 10];
-    api.error.on(() => { if (active) setFailed(true); });
-    api.postRenderFinished.on(() => {
-      if (!active) return;
-      const line = api.boundsLookup?.staffSystems[0];
-      const info = readScoreLayout(api, element, score, snapshot);
-      if (!line?.bars.length || !info?.band) return setFailed(true);
-      const bars = line.bars.map(({ index, realBounds: { x, w } }) => ({ index, x, w }));
-      setLayout({ ...info, bars });
-    });
-    try {
-      api.updateSettings();
-      api.renderScore(score.unrolledScore, tracks);
-    } catch { setFailed(true); }
-    return () => { active = false; api.destroy(); };
-  }, [score, snapshot, tracks]);
 
   const top = (layout?.band?.top ?? 0) - 6;
   const height = (layout?.band?.bottom ?? 0) - top + 6;
@@ -90,7 +58,7 @@ export function ReviewScore({ editor, tracks, progress, select, fit }: {
     };
   }, [layout, scale, left, size.width, selected, progress]);
 
-  return <div className="alignment-sheet" ref={viewport} aria-label="滚动核对曲谱">
+  return <div className="alignment-sheet" aria-busy={!layout && !failed} ref={viewport} aria-label="滚动核对曲谱">
     <div className="review-page" style={{ width: width + left, height: height * scale + 24 }}>
       <div className="review-layer" style={{ left, top: 24 - top * scale,
         visibility: layout && !failed ? 'visible' : 'hidden', transform: 'scale(' + scale + ')' }}>
@@ -109,6 +77,8 @@ export function ReviewScore({ editor, tracks, progress, select, fit }: {
           <span key={i} style={{ top: 24 + (yCenter - top) * scale }}>{shortName || tracks[i] + 1}</span>)}
       </div>}
     </div>
-    {failed && <span className="review-error">这段谱暂时无法显示，请切换音轨。</span>}
+    {!layout && <span className="review-error" role="status">{failed
+      ? <>这组音轨排版失败，可减少音轨或 <button type="button" onClick={retry}>重试</button></>
+      : '正在排版…'}</span>}
   </div>;
 }

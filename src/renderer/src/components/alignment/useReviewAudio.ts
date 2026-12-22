@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fillAuditionTempo } from '@core/alignment/edgeFill';
 import { trackMix } from '@core/audio/mixSettings';
 import { TempoMap } from '@core/tempo/tempoMap';
 import { PlaybackClock } from '@renderer/audio/playbackClock';
@@ -6,7 +7,8 @@ import { deriveTiming } from '@renderer/store/projectEdits';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 import type { Editor } from './useAlignment';
-import { recordingBounds, reviewTimeline, scoreLocation, type ScoreLocation } from './reviewTimeline';
+import { recordingBounds } from '@core/alignment/guide';
+import { reviewTimeline, scoreLocation, type ScoreLocation } from './reviewTimeline';
 
 type Mode = 'score' | 'recording' | 'paused';
 type Frame = { seconds?: number; location?: ScoreLocation } | null;
@@ -31,11 +33,14 @@ function createProgress() {
 }
 
 export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks: number[]) {
-  const { score, preview, selected, results, range } = editor;
+  const { score, preview, selected, results, range, fills } = editor;
   const draft = preview?.next ?? editor.snapshot;
   const audio = draft.externalAudio!;
-  const tempo = useMemo(() => preview?.tempo ?? (draft === state.snapshot
-    ? state.tempoEngine : new TempoMap(draft)), [draft, preview, state]);
+  const tempo = useMemo(() => {
+    if (preview?.tempo) return preview.tempo;
+    if (fills.length) return fillAuditionTempo(draft, fills.map(step => step.plan));
+    return draft === state.snapshot ? state.tempoEngine : new TempoMap(draft);
+  }, [draft, preview, state, fills]);
   const timeline = useMemo(() => reviewTimeline(results!.rows, range.from, tempo, preview?.next?.externalAudio?.offsetSec),
     [results, range.from, tempo, preview]);
   const [playing, setPlaying] = useState<Mode>();

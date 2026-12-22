@@ -65,8 +65,8 @@ export function drawReviewWave(canvas: HTMLCanvasElement, asset: DecodedExternal
     for (const pulse of bar.pulses) ctx.fillRect(x(pulse), header, 1, height - header);
   }
   for (const mark of visibleMarkers(timeline.bars, view, width, labelWidth, selected)) {
-    const { index, quality } = mark.bar;
-    ctx.fillStyle = selected === index ? '#9bd5ff' : quality < .55 ? '#fbbf24' : '#64efc6';
+    const { index, quality, inferred } = mark.bar;
+    ctx.fillStyle = selected === index ? '#9bd5ff' : inferred ? '#c4adff' : quality < .55 ? '#fbbf24' : '#64efc6';
     ctx.fillText('第 ' + (index + 1) + ' 小节', mark.labelX, 16);
     ctx.fillRect(mark.x, header, 1, height - header);
   }
