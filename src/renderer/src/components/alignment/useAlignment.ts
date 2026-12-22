@@ -25,7 +25,9 @@ export function useAlignment(state: ProjectStoreState) {
   const [waits, setWaits] = useState<Times>({});
   const [results, setResults] = useState<Results>();
   const [selected, select] = useState(0);
-  const [instrument, setInstrument] = useState<number>();
+  const [instruments, setInstruments] = useState<number[]>();
+  // 重算会卸载核对区，保留用户的缩放偏好，逐帧浏览不触发整个弹窗更新。
+  const waveSpan = useRef(10);
   const [onlyIssues, filter] = useState(false);
   const session = useMemo(() => new AlignmentSession(state.audioAsset!.audioBuffer), [state]);
   const counter = useRef(0);
@@ -128,6 +130,6 @@ export function useAlignment(state: ProjectStoreState) {
     } catch (e) { return { problem: e instanceof Error ? e.message : String(e) }; }
   }, [snapshot, range, results, waits]);
 
-  return { range, resize, score, labels, snapshot, anchors, pin, waits, setWaits, selected, select, instrument, setInstrument,
-    onlyIssues, filter, results, progress, error, analyze, cancel, arrange, keepIntro, reset, preview };
+  return { range, resize, score, labels, snapshot, anchors, pin, waits, setWaits, selected, select, instruments, setInstruments,
+    waveSpan, onlyIssues, filter, results, progress, error, analyze, cancel, arrange, keepIntro, reset, preview };
 }

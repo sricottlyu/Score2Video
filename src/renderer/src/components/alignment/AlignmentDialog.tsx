@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AudioLines, X } from 'lucide-react';
+import { AudioLines, Maximize2, Minimize2, X } from 'lucide-react';
 import { stopVoicePreview } from '@renderer/audio/previewVoice';
 import { useProjectStore, type ProjectStoreState } from '@renderer/store/projectStore';
 import { useAlignment, type Editor } from './useAlignment';
@@ -53,6 +53,7 @@ function AlignmentDialog({ state, close }: { state: ProjectStoreState; close: ()
   const editor = useAlignment(state);
   const { snapshot, range, resize, results, selected, progress, preview, error } = editor;
   const n = snapshot.measures.length;
+  const [expanded, setExpanded] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const node = dialog.current!;
@@ -68,10 +69,13 @@ function AlignmentDialog({ state, close }: { state: ProjectStoreState; close: ()
   const disabled = progress !== null;
   const row = results?.rows[selected - range.from];
 
-  return <dialog className="align-dialog" ref={dialog} aria-label="自动对轨"
+  return <dialog className="align-dialog" data-expanded={expanded && !disabled && !!row} ref={dialog} aria-label="自动对轨"
     onCancel={e => { e.preventDefault(); close(); }} onKeyDown={e => e.stopPropagation()}>
     <header className="alignment-row">
       <AudioLines size={19}/><h2>自动对轨</h2><small>按演奏顺序编号，反复已展开。悬停小节号可查看原谱位置。</small>
+      {!disabled && row && <button className="btn-secondary btn-xs" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? <><Minimize2 size={14}/>恢复布局</> : <><Maximize2 size={14}/>放大核对</>}
+      </button>}
       <button className="icon-btn-sm" aria-label="关闭" onClick={close}><X size={15}/></button>
     </header>
     <fieldset disabled={disabled} className="alignment-row">

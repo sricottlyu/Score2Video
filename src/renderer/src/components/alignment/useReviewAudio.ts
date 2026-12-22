@@ -1,44 +1,66 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { trackMix } from '@core/audio/mixSettings';
-import { voiceRoutes } from '@core/audio/performancePlan';
 import { TempoMap } from '@core/tempo/tempoMap';
 import { PlaybackClock } from '@renderer/audio/playbackClock';
 import { deriveTiming } from '@renderer/store/projectEdits';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 import type { Editor } from './useAlignment';
+import { recordingBounds, reviewTimeline, scoreLocation, type ScoreLocation } from './reviewTimeline';
 
-type Mode = 'score' | 'wave' | 'point';
+type Mode = 'score' | 'recording' | 'paused';
+type Frame = { seconds?: number; location?: ScoreLocation } | null;
 export type ReviewAudio = ReturnType<typeof useReviewAudio>;
 
-// 一次只有一路试听。沿用工程音色、时钟与设备补偿，独奏和谱前录音开关只作用于试听副本。
-export function useReviewAudio(state: ProjectStoreState, editor: Editor, track: number) {
-  const { score, preview, selected } = editor;
+// 只通知需要逐帧移动的游标和读数，避免每帧重绘整列小节与谱面。
+function createProgress() {
+  const listeners = new Set<(frame: Frame) => void>();
+  let current: Frame = null;
+  return {
+    read: () => current,
+    publish(frame: Frame) {
+      current = frame;
+      for (const update of listeners) update(frame);
+    },
+    subscribe(update: (frame: Frame) => void) {
+      listeners.add(update);
+      update(current);
+      return () => { listeners.delete(update); };
+    }
+  };
+}
+
+export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks: number[]) {
+  const { score, preview, selected, results, range } = editor;
   const draft = preview?.next ?? editor.snapshot;
+  const audio = draft.externalAudio!;
   const tempo = useMemo(() => preview?.tempo ?? (draft === state.snapshot
     ? state.tempoEngine : new TempoMap(draft)), [draft, preview, state]);
+  const timeline = useMemo(() => reviewTimeline(results!.rows, range.from, tempo, preview?.next?.externalAudio?.offsetSec),
+    [results, range.from, tempo, preview]);
   const [playing, setPlaying] = useState<Mode>();
   const [warning, setWarning] = useState('');
   const session = useRef(state);
   const clock = useMemo(() => new PlaybackClock(() => session.current, setWarning), []);
+  const progress = useMemo(createProgress, []);
   const frame = useRef(0);
+  const bounds = recordingBounds(audio);
 
   const stop = useCallback(() => {
     cancelAnimationFrame(frame.current);
     clock.stop();
+    progress.publish(null);
     setPlaying(undefined);
-  }, [clock]);
+  }, [clock, progress]);
   useEffect(() => {
     stop();
     setWarning('');
-  }, [stop, selected, track, draft]);
+  }, [stop, draft]);
   useEffect(() => () => { cancelAnimationFrame(frame.current); clock.release(); }, [clock]);
 
-  function play(mode: Mode, snapshot: EditableProjectSnapshot, start: number, end: number,
-    progress?: (t: number) => void) {
+  function play(mode: 'recording' | 'score', snapshot: EditableProjectSnapshot, start: number, end: number) {
     stop();
     setWarning('');
-    if (playing === mode) return;
     if (end <= start) return setWarning('这段位置在录音裁剪范围外，请换一个位置。');
     session.current = { ...state, ...deriveTiming(snapshot, undefined, tempo), scoreBundle: score, snapshot };
     clock.start(start, end);
@@ -46,38 +68,46 @@ export function useReviewAudio(state: ProjectStoreState, editor: Editor, track: 
     const tick = () => {
       const now = clock.read();
       if (now >= end) return stop();
-      progress?.(now);
+      if (mode === 'score') progress.publish({ location: scoreLocation(tempo, now) });
+      else {
+        const seconds = now - audio.offsetSec;
+        progress.publish({ seconds, location: timeline.locate(seconds) });
+      }
       frame.current = requestAnimationFrame(tick);
     };
     tick();
   }
 
-  const solo = useMemo(() => {
-    const tracks = { ...draft.sound.tracks };
-    for (const { index } of score.tracks) {
-      const mix = trackMix(draft.sound, index);
-      tracks[index] = index === track ? { ...mix, mute: false, solo: true }
-        : { ...mix, binding: { mode: 'none' } };
-    }
-    return { ...draft.sound, tracks, enabled: true, songMode: 'off' as const };
-  }, [draft.sound, score, track]);
-  const bound = voiceRoutes(score.tracks, solo).length > 0;
-
   function listenScore() {
+    if (playing === 'score') return stop();
+    // 仅在试听副本中独奏勾选的轨道，保留原绑定和增益。未绑定的轨道不会被分配默认音色。
+    const mix = { ...draft.sound.tracks };
+    for (const { index } of score.tracks) {
+      const track = trackMix(draft.sound, index);
+      mix[index] = tracks.includes(index) ? { ...track, mute: false, solo: true }
+        : { ...track, binding: { mode: 'none' } };
+    }
+    const sound = { ...draft.sound, tracks: mix, enabled: true, songMode: 'off' as const };
     const start = tempo.beatToTimeSec(tempo.getBarStartBeat(selected));
     const end = tempo.beatToTimeSec(tempo.getBarStartBeat(selected + 1), 'start');
-    play('score', { ...draft, countInEnabled: false, externalAudio: null, sound: solo }, start, end);
+    play('score', { ...draft, countInEnabled: false, externalAudio: null, sound }, start, end);
   }
 
-  function listenRecording(mode: 'wave' | 'point', start: number, end: number, clicks: boolean,
-    progress: (seconds: number) => void) {
-    const audio = draft.externalAudio!;
+  function listenRecording(start: number, clicks: boolean) {
     const snapshot: EditableProjectSnapshot = { ...draft, countInEnabled: false,
       externalAudio: { ...audio, enabled: true, keepPreZeroAudio: true },
       sound: { ...draft.sound, enabled: false, songMode: clicks && preview?.next ? 'audio' : 'off' } };
-    play(mode, snapshot, Math.max(start + audio.offsetSec, audio.clipStartSec),
-      Math.min(end + audio.offsetSec, audio.clipEndSec), t => progress(t - audio.offsetSec));
+    play('recording', snapshot, Math.max(start, bounds.start) + audio.offsetSec, bounds.end + audio.offsetSec);
   }
 
-  return { playing, warning, bound, listenScore, listenRecording, stop };
+  function pause() {
+    if (playing !== 'recording') return;
+    const seconds = clock.read() - audio.offsetSec;
+    cancelAnimationFrame(frame.current);
+    clock.stop();
+    progress.publish({ seconds, location: timeline.locate(seconds) });
+    setPlaying('paused');
+  }
+
+  return { playing, warning, timeline, progress, bounds, listenScore, listenRecording, stop, pause };
 }

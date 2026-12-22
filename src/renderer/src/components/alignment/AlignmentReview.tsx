@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatTimeMs } from '@core/timeline/timecode';
-import { voiceRoutes } from '@core/audio/performancePlan';
 import type { Match } from '@core/alignment/guide';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 import type { Editor } from './useAlignment';
 import { AlignmentWave } from './AlignmentWave';
-import { ScoreExcerpt } from './ScoreExcerpt';
+import { ReviewScore } from './ReviewScore';
+import { ReviewTracks, useReviewTracks } from './ReviewTracks';
 import { useReviewAudio } from './useReviewAudio';
 
 function label(m: Match) {
@@ -14,8 +14,8 @@ function label(m: Match) {
     m.quality < .55 ? '需核对' : '候选';
 }
 
-function MeasureList({ editor }: { editor: Editor }) {
-  const { snapshot, range, results, selected, select, preview, labels } = editor;
+function MeasureList({ editor, select }: { editor: Editor; select: (index: number) => void }) {
+  const { snapshot, range, results, selected, preview, labels } = editor;
   const { onlyIssues, filter } = editor;
   const list = useRef<HTMLDivElement>(null);
   const issues = results!.rows.filter(m => label(m) !== '候选').length;
@@ -67,43 +67,40 @@ function MatchAdvice({ editor, match }: { editor: Editor; match: Match }) {
 }
 
 export function AlignmentReview({ state, editor }: { state: ProjectStoreState; editor: Editor }) {
-  const { selected, select, score, snapshot, range, results, labels, instrument, setInstrument } = editor;
+  const { selected, range, results, labels } = editor;
   const match = results!.rows[selected - range.from];
-  // 自动选轨时优先看当前有谱、有音色的可见轨道。手动指定后，换小节也保留选择。
-  const voices = voiceRoutes(score.tracks, { ...snapshot.sound, enabled: true });
-  const sounding = score.tracks.filter(({ index }) => score.unrolledScore.tracks[index].staves.some(staff =>
-    staff.bars[selected]?.voices.some(v => v.beats.some(b => !b.isRest && b.notes.length))));
-  const visible = sounding.filter(t => snapshot.visibleTrackIndices.includes(t.index));
-  const available = visible.length ? visible : sounding;
-  const auto = available.find(t => voices.some(r => r.track === t.index)) ?? available[0]
-    ?? score.tracks[snapshot.visibleTrackIndices[0]] ?? score.tracks[0];
-  const track = instrument ?? auto.index;
-  const audio = useReviewAudio(state, editor, track);
-  const silent = !sounding.some(t => t.index === track);
-  const unavailable = silent ? '本小节休止，可切换乐器' : !audio.bound ? '该轨未绑定音色，可在「声音」中设置' : '';
+  const selection = useReviewTracks(editor);
+  const audio = useReviewAudio(state, editor, selection.tracks);
+  const [fit, setFit] = useState(false);
+
+  function select(index: number) {
+    audio.stop();
+    editor.select(index);
+  }
   return <div className="alignment-review">
-    <MeasureList editor={editor}/>
+    <MeasureList editor={editor} select={select}/>
     <section className="alignment-detail">
-      <div className="alignment-row excerpt-controls">
+      <div className="alignment-row review-controls">
         <button aria-label="上一小节" disabled={selected <= range.from} className="icon-btn"
           onClick={() => select(selected - 1)}><ChevronLeft size={16}/></button>
-        <strong title={labels[selected].title}>第 {selected + 1} 小节</strong>
+        <strong title={labels[selected].title}><small>编辑</small> 第 {selected + 1} 小节</strong>
         <button aria-label="下一小节" disabled={selected + 1 >= range.to} className="icon-btn"
           onClick={() => select(selected + 1)}><ChevronRight size={16}/></button>
-        <select aria-label="核对乐器" value={instrument ?? 'auto'}
-          onChange={e => setInstrument(e.target.value === 'auto' ? undefined : Number(e.target.value))}>
-          <option value="auto">自动 · {auto.name || '音轨 ' + (auto.index + 1)}</option>
-          {score.tracks.map(t => <option key={t.index} value={t.index}>{t.index + 1} · {t.name || '未命名音轨'}</option>)}
-        </select>
-        <button className="btn-secondary btn-xs" disabled={!!unavailable} onClick={audio.listenScore}>
+        <ReviewTracks editor={editor} selection={selection} onChange={tracks => {
+          if (audio.playing === 'score') audio.stop();
+          editor.setInstruments(tracks);
+        }}/>
+        <button className="btn-secondary btn-xs listen-score" disabled={!selection.audible} onClick={audio.listenScore}>
           {audio.playing === 'score' ? '停止试听' : '听本小节曲谱'}
         </button>
-        {unavailable && <small>{unavailable}</small>}
+        {selection.notice && <small>{selection.notice}</small>}
+        {selection.tracks.length > 1 && <button className="btn-secondary btn-xs fit-tracks" aria-pressed={fit}
+          onClick={() => setFit(!fit)}>{fit ? '恢复字号' : '适应高度'}</button>}
       </div>
-      <ScoreExcerpt editor={editor} track={track}/>
-      <AlignmentWave key={'wave-' + selected} editor={editor} state={state} audio={audio}/>
+      <ReviewScore editor={editor} tracks={selection.tracks} progress={audio.progress} select={select} fit={fit}/>
+      <AlignmentWave editor={editor} state={state} audio={audio}/>
       {audio.warning && <p className="issue">{audio.warning}</p>}
-      <MatchAdvice key={'advice-' + selected} editor={editor} match={match}/>
+      <MatchAdvice key={selected} editor={editor} match={match}/>
     </section>
   </div>;
 }

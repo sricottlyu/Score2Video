@@ -45,6 +45,9 @@
 - [x] 桌面端用带 0.5 秒前奏空白的独立测试录音，核对后台分析、每小节平均速度、谱前保留、波形试听、锚点重算、局部末小节跳过、取消、应用与撤销。确认前工程保持未修改。
 - [x] 本次运行 32 个文件共 270 项测试、类型检查、生产构建、开发窗口、生产窗口和两轮 30 秒自动恢复。测试窗口静音，声音验证读取输出节点。
 - [x] 看谱核对更新后 32 个文件共 271 项测试通过。最小窗口验证单一编号、悬停提示、反复遍次、三小节排版、点击相邻小节、切轨、独立试听和点选锁定。截短测试录音，验证未匹配时仍能看谱试听，选点前不能锁定。核对试听不移动主游标、不修改工程。
+- [x] 滚动核对更新后 33 个文件共 277 项测试通过。用 234 小节数据检查全曲标线间距及缩放中心，覆盖变速、录音偏移、漏奏、额外录音和停留边界的浮点误差。详见[核对时间映射测试](../../../tests/renderer/reviewTimeline.test.ts)。
+- [x] [桌面核对测试](../../../tests/desktop/alignment.cjs)使用独立合成录音。最小窗口检查单轨高度、放大、全选、切轨、临时合奏和 72 小节草稿跳至第 47 小节。可见范围缩到 0.62 秒，分别从左沿、橙线跨屏续播。检查暂停继续、平移、捏合、全曲总览、回到跟随、主动定位、锁定重算后保留缩放、裁剪处停播及关闭时收声。手势通过事件模拟，声音检查读取输出节点。
+- [ ] 在实体触控板上核对滑动和捏合手感，用长录音及实际多轨谱检查播放时的视听同步。
 - [ ] 用乐手实际录音人工标注后，分曲风核对误差、漏检及误报。重点检查重复和声、自由速度、弱起、长尾音、噪声和小节内剪辑。以上合成样例仅用作回归检查，无法证明真实录音的识别率。
 
 ## 第四阶段待验收的导出同步
@@ -102,6 +105,9 @@ Measurements are machine-specific. The heap figure covers only the timing and ev
 - [x] Use an independent desktop fixture with 0.5 seconds of leading silence. Verify background analysis, average tempo per measure, leading audio retention, waveform audition, anchor recalculation, skipping the last measure of a subrange, cancellation, application and undo. The document stays clean before confirmation.
 - [x] This run covered 270 tests across 32 files, type checking, a production build, development and production windows and two 30-second recovery cycles. Audio was measured at the output node with test windows muted.
 - [x] After adding notation review, 271 tests passed across 32 files. The minimum window size was tested for performance numbering, tooltip content, repeat passes, three-measure layout, neighboring measure selection, track switching, isolated audition and locking a chosen position. With a shortened recording, unmatched measures still showed notation and allowed audition, with locking disabled until a position was chosen. Audition preserved the project cursor and document state.
+- [x] After the scrolling review update, 277 tests passed across 33 files. A 234-measure case checks full-view marker spacing and zoom anchoring. Coverage includes tempo changes, recording offset, omissions, extra audio and floating-point error at hold boundaries. See [review timing tests](../../../tests/renderer/reviewTimeline.test.ts).
+- [x] The [desktop review tests](../../../tests/desktop/alignment.cjs) use an independently synthesized recording. At minimum size, check single-part height, expanded layout, selecting all, switching tracks, temporary ensemble audition and jumping to measure 47 in a 72-measure draft. With a 0.62-second view, play beyond the visible edge from both the left edge and orange marker. Check pause and resume, pan, pinch, overview navigation, returning to follow, explicit measure selection, retained zoom after reanalysis, stopping at the trim boundary and silence on close. Gestures use simulated events and audio checks read output nodes.
+- [ ] Check scrolling and pinching on a physical touchpad and verify audiovisual sync with a long real recording and multitrack score.
 - [ ] Annotate real performances and measure errors, missed detections and false positives by genre. Focus on recurring harmonies, free timing, pickups, long releases, noise and edits inside measures. Synthetic regression examples do not establish accuracy on real recordings.
 
 ## Pending phase 4 export synchronization checks

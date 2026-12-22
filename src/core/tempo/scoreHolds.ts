@@ -15,6 +15,8 @@ export interface HoldWindow extends ScoreHold {
 }
 
 export const HOLD_EPS = 1e-8;
+// 秒数经拍位或录音偏移往返会有浮点误差。统一在纳秒内视为到达边界，起点包含、终点不包含。
+const TIME_EPS = 1e-9;
 
 export function validateHolds(items: unknown, total: number): ScoreHold[] {
   if (!Array.isArray(items)) throw new Error('停留区间数据损坏。');
@@ -58,14 +60,20 @@ export class HoldMap {
     return h && h.beat <= limit ? h.elapsed : 0;
   }
 
+  private lastStarted(time: number) {
+    const limit = time + TIME_EPS;
+    const h = this.windows[floorIndex(this.windows, limit, w => w.start)];
+    return h && h.start <= limit ? h : undefined;
+  }
+
   atTime(time: number) {
-    const h = this.windows[floorIndex(this.windows, time, w => w.start)];
-    return h && time >= h.start && time < h.end ? h : undefined;
+    const h = this.lastStarted(time);
+    return h && time + TIME_EPS < h.end ? h : undefined;
   }
 
   movingTime(time: number) {
-    const h = this.windows[floorIndex(this.windows, time, w => w.start)];
-    if (!h || time < h.start) return time;
+    const h = this.lastStarted(time);
+    if (!h) return time;
     return time < h.end ? h.movingTime : time - h.elapsed;
   }
 
