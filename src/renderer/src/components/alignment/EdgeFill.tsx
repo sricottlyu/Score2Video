@@ -1,8 +1,36 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type PointerEvent } from 'react';
 import { edgeReference, type Edge, type EdgePlan } from '@core/alignment/edgeFill';
 import { MAX_BPM, MIN_BPM } from '@core/tempo/tempoSegment';
 import type { Editor } from './useAlignment';
 import type { ReviewAudio } from './useReviewAudio';
+
+function BpmSlider({ value, change }: { value: number; change: (bpm: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const active = useRef<number | null>(null);
+  function drag(e: PointerEvent<HTMLSpanElement>) {
+    const el = e.currentTarget;
+    if (active.current !== e.pointerId) return;
+    const box = el.getBoundingClientRect();
+    const inset = Math.min(8, box.width / 4);
+    const fraction = Math.max(0, Math.min(1, (e.clientX - box.left - inset) / (box.width - inset * 2)));
+    change(String(Math.round((MIN_BPM + fraction * (MAX_BPM - MIN_BPM)) * 10) / 10));
+  }
+  // 让外层接收指针；原生 range 继续提供滑块外观、键盘步进和无障碍语义。
+  return <span className="bpm-drag" onPointerDown={e => {
+    if (e.button !== 0 || active.current !== null) return;
+    e.preventDefault();
+    input.current?.focus({ preventScroll: true });
+    active.current = e.pointerId;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag(e);
+  }} onPointerMove={drag} onPointerUp={e => {
+    drag(e);
+    if (active.current === e.pointerId) active.current = null;
+  }} onLostPointerCapture={e => { if (active.current === e.pointerId) active.current = null; }}>
+    <input ref={input} type="range" className="bpm-range" aria-label="拖动调整参考 BPM"
+      min={MIN_BPM} max={MAX_BPM} step=".1" value={value} onChange={e => change(e.target.value)}/>
+  </span>;
+}
 
 function name(side: Edge) { return side === 'start' ? '开头' : '结尾'; }
 
@@ -19,15 +47,21 @@ function summary({ side, filled, first, last, skipped, partial }: EdgePlan) {
   ].filter(Boolean).join(' · ');
 }
 
-export function EdgeFill({ editor, audio }: { editor: Editor; audio: ReviewAudio }) {
-  const { snapshot, range, results, fills } = editor;
+export function useEdgePreview({ snapshot, range, results }: Editor) {
   const rows = results!.rows;
   const refs = useMemo(() => (['start', 'end'] as const)
     .map(side => edgeReference(snapshot, range, rows, side)).filter(r => r !== undefined), [snapshot, range, rows]);
   const [side, choose] = useState<Edge>();
   const [speed, setSpeed] = useState('');
   const ref = refs.find(r => r.side === side);
-  const plan = ref?.plan(Number(speed));
+  const plan = useMemo(() => ref?.plan(Number(speed)), [ref, speed]);
+  return { refs, ref, plan, speed, setSpeed, choose };
+}
+
+export function EdgeFill({ editor, audio, edge }: { editor: Editor; audio: ReviewAudio; edge: ReturnType<typeof useEdgePreview> }) {
+  const { range, results, fills } = editor;
+  const rows = results!.rows;
+  const { refs, ref, plan, speed, setSpeed, choose } = edge;
   const missing = rows[0].missing || rows.at(-1)!.missing;
   if (!refs.length && !fills.length) {
     if (!missing) return null;
@@ -48,6 +82,8 @@ export function EdgeFill({ editor, audio }: { editor: Editor; audio: ReviewAudio
           onClick={() => { audio.stop(); editor.select(ref.index); }}>参考第 {ref.index + 1} 小节</button>
         <label>参考 BPM <input type="number" className="wide" aria-label="参考 BPM" min={MIN_BPM} max={MAX_BPM} step="any"
           value={speed} onChange={e => setSpeed(e.target.value)}/></label>
+        <BpmSlider value={plan?.bpm ?? Math.min(MAX_BPM, Math.max(MIN_BPM, Number(speed) || ref.bpm || MIN_BPM))}
+          change={setSpeed}/>
         <button className="btn-primary btn-xs preview-fill" disabled={!plan}
           onClick={() => { if (plan) { audio.stop(); editor.fillEdge(plan); choose(undefined); } }}>预览补齐</button>
       </>}
@@ -55,6 +91,8 @@ export function EdgeFill({ editor, audio }: { editor: Editor; audio: ReviewAudio
     </div>}
     {ref && <div className="alignment-row">
       <strong>{plan ? summary(plan) : '请输入 ' + MIN_BPM + '–' + MAX_BPM + ' BPM'}</strong>
+      {plan && <small className="ghost-legend">{plan.filled.length
+        ? '紫色虚线：试算小节线，尚未写入草稿' : '试算小节均在有效录音外，没有可显示的小节线'}</small>}
       {ref.quality < .55 && <small className="issue">参考小节也需核对，请试听。</small>}
     </div>}
     {fills.map(({ plan: p }) => <div className="alignment-row fill-summary" key={p.side}>

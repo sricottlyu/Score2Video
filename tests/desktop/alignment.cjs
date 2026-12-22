@@ -106,6 +106,13 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await click('.fit-tracks');
   await click(score);
   await wait('window.activeOutputs() === 1 && document.querySelector(".score-head:not([hidden])")');
+  // 显示选择不应停止正在播放的乐谱试听或令整个核对窗口消失。
+  await click(track);
+  await run('document.querySelector(".review-options input:checked").click()');
+  await wait('document.querySelectorAll(".review-badges span").length === 2');
+  assert(await run('document.querySelector(".listen-score").innerText.includes("停止") && window.activeOutputs() === 1'), '切换显示轨道后，当前曲谱试听应继续发声');
+  await click('.review-options button:nth-child(2)');
+  await click(track);
   await click(score);
   await wait('!window.audible()');
   await click(point);
@@ -113,6 +120,13 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await wait('document.querySelectorAll(".review-badges span").length === 3');
   await wait('document.querySelector(".review-position strong").innerText.includes("第 2 拍")');
   await capture('alignment-expanded');
+  const beforeSwitch = await run('document.querySelector(".review-position time").textContent');
+  await click(track);
+  await run('document.querySelector(".review-options input:checked").click()');
+  await wait('document.querySelectorAll(".review-badges span").length === 2 && window.activeOutputs() === 1');
+  await wait('document.querySelector(".review-position time")?.textContent !== '+JSON.stringify(beforeSwitch));
+  await click('.review-options button:nth-child(2)');
+  await click(track);
   await click(pause);
   await click('.wave-range > .btn-secondary');
   await wait('document.querySelector(".wave-range > input").valueAsNumber === 0');
@@ -241,6 +255,40 @@ async function checkAlignment({ click, run, wait, key, win }) {
     await wait('document.querySelector(".edge-fill input")?.valueAsNumber > 0');
     await enter('.edge-fill input', 0);
     assert(await run('document.querySelector(".preview-fill").disabled'));
+    assert.equal(await run('document.querySelectorAll(".edge-ghost line").length'), 0);
+    await enter('.edge-fill input', 460);
+    await wait('document.querySelector(".wave-overview .edge-ghost line")');
+    const ghost = () => run('[...document.querySelectorAll(".wave-overview .edge-ghost line")].map(l => l.getAttribute("x1")).join(",")');
+    const previous = await ghost();
+    assert(await run('document.querySelectorAll(".alignment-wave .edge-ghost line").length > 0'), '打开试算时波形应定位到可见小节线');
+    const slider = await run(`(() => {
+      const el = document.querySelector('.edge-fill input[type=range]');
+      el.scrollIntoView({block:'nearest'});
+      const r = el.getBoundingClientRect();
+      return { start: Math.round(r.left + r.width * .4),
+        end: Math.round(r.right - 9), y: Math.round(r.top+r.height/2) };
+    })()`);
+    assert(await run('document.elementFromPoint('+slider.start+','+slider.y+')?.matches(".edge-fill .bpm-drag")'), 'BPM 滑块被遮挡');
+    const samples = [];
+    const mouse = win.webContents.debugger;
+    mouse.attach('1.3');
+    try {
+      const move = (type, x, buttons) => mouse.sendCommand('Input.dispatchMouseEvent',
+        { type, x, y: slider.y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: 1 });
+      await move('mouseMoved', slider.start, 0);
+      await move('mousePressed', slider.start, 1);
+      for (const fraction of [.25, .5, .75, 1]) {
+        await move('mouseMoved', Math.round(slider.start + fraction * (slider.end-slider.start)), 1);
+        const bpm = await run('new Promise(resolve => requestAnimationFrame(() => resolve(document.querySelector(".edge-fill input[type=number]").valueAsNumber)))');
+        samples.push({ bpm, lines: await ghost() });
+      }
+      await move('mouseReleased', slider.end, 0);
+    } finally { mouse.detach(); }
+    assert(new Set(samples.map(s => s.bpm)).size >= 3 && new Set(samples.map(s => s.lines)).size >= 2,
+      "尚未松开滑块时，参考 BPM 和试算小节线就应连续变化：" + JSON.stringify(samples));
+    await wait('document.querySelector(".edge-fill input[type=number]").valueAsNumber > 460 && document.querySelector(".edge-fill input[type=number]").value === document.querySelector(".edge-fill input[type=range]").value');
+    assert.notEqual(await ghost(), previous, '拖动速度后草稿小节边界须变化');
+    assert.equal(await run('document.querySelectorAll(".alignment-list button").length'),9);
     await enter('.edge-fill input', 120);
     await wait('document.querySelector(".edge-fill")?.innerText.includes("跳过第 7–9 小节")');
     await click('.preview-fill');
@@ -269,6 +317,8 @@ async function checkAlignment({ click, run, wait, key, win }) {
     const rect = el.getBoundingClientRect();
     for (const type of ['pointerdown','pointerup']) el.dispatchEvent(new PointerEvent(type, {clientX:rect.left + rect.width * .4, bubbles:true})); }`);
   await wait('!window.audible() && !document.querySelector(".wave-pin button").disabled');
+  await click('.clear-orange');
+  assert(await run('document.querySelector(".wave-pin input").value === "" && document.querySelector(".wave-pin button").disabled && !document.querySelector(".orange-line")'), '清除误点只移除橙线');
   // 缩短录音后即使波形还有内容，试听也要在裁剪线收声，不能越界播到文件尾。
   await enter('.wave-pin input', 9.5);
   await click(point);
@@ -278,15 +328,21 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await click('.align-dialog footer button:first-of-type');
   await wait('!document.querySelector(".alignment-review")');
   await click('.arrange-options summary');
-  for (const last of [9, 18, 36]) {
+  for (const last of [9, 18, 36, 72]) {
     await enter('[aria-label="调整结束小节"]', last);
     await click('.arrange-options button');
     await wait('document.querySelector(".align-dialog fieldset label:nth-child(2) input").valueAsNumber === ' + last * 2);
   }
   await click('.arrange-options summary');
   await click(analyze);
-  await wait('document.querySelectorAll(".review-page button").length === 72');
-  await click('.review-page button[aria-label="第 47 小节"]');
+  await wait('document.querySelector(".review-pages small")?.innerText.includes("/ 144") && document.querySelectorAll(".review-page button").length === 24');
+  await run('if(document.querySelector(".review-filter input").checked) document.querySelector(".review-filter input").click()');
+  await click('.alignment-list button:nth-child(47)');
+  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 47 小节'");
+  await click('.review-pages button:last-child');
+  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 49 小节'");
+  await click('.review-pages button:first-child');
+  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 48 小节'");
   await wait('document.querySelector(".alignment-sheet").scrollLeft > 1000');
   await wait(`[...document.querySelectorAll('.review-layer svg')].some(svg => {
     const frame = document.querySelector('.alignment-sheet').getBoundingClientRect();
@@ -313,6 +369,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await key('z');
   await wait('!document.title.startsWith("*")');
   console.log('后台排版、连续切轨、结尾补齐试听、撤回和整步应用撤销通过');
+  console.log('试听切轨音频采样、长谱分段跳转、参考 BPM 实时预览、删除未匹配橙线通过');
   console.log('对轨放大、多轨滚动谱、分路试听、跨屏续播、平移缩放、定位、取点、重算、局部跳过和撤销通过');
 }
 

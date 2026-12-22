@@ -283,3 +283,10 @@
   .alignment-review { grid-template-columns: minmax(0, 1fr); }
   .alignment-sidebar { height: 136px; }
 }
+
+.edge-ghost { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.edge-ghost line { stroke: #dfa9ff; stroke-width: 2; stroke-dasharray: 5 3; }
+.ghost-legend { color: #dfa9ff; }
+.edge-fill .bpm-drag { display: inline-flex; align-items: center; width: clamp(75px, 10vw, 140px); min-height: 24px; cursor: ew-resize; touch-action: none; }
+.edge-fill .bpm-range { width: 100%; margin: 0; accent-color: #b485de; pointer-events: none; }
+.review-updating { position: sticky; left: 5px; bottom: 4px; padding: 2px 6px; color: #173759; background: #e6f1fc; border-radius: 4px; pointer-events: none; }

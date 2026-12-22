@@ -1,26 +1,30 @@
 import { NotationElement } from '@coderline/alphatab';
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createScoreApi, readScoreLayout } from '../scoreLayout';
+import { reviewScoreSection } from './reviewScoreSection';
 import type { Editor } from './useAlignment';
 
 type Layout = NonNullable<ReturnType<typeof readScoreLayout>> & {
   score: Editor['score'];
   tracks: number[];
+  first: number;
   bars: { index: number; x: number; w: number }[];
 };
 
 // 一个谱面只保留一个后台排版器和一个待处理选择。连续勾选时，
 // 即使上一次排版尚未完成，也无需重启线程或逐一处理所有中间状态。
-export function useReviewLayout(host: RefObject<HTMLDivElement | null>, { score, snapshot }: Editor, tracks: number[]) {
-  const request = useRef<(selection: number[]) => void>(null);
+export function useReviewLayout(host: RefObject<HTMLDivElement | null>, { score, snapshot }: Editor, tracks: number[], first: number, count: number) {
+  type Request = { tracks: number[]; first: number; count: number };
+  const request = useRef<(selection: Request) => void>(null);
   const [layout, setLayout] = useState<Layout>();
   const [failed, setFailed] = useState(false);
 
   useLayoutEffect(() => {
     const element = host.current!;
     let api: ReturnType<typeof createScoreApi> | undefined;
-    let pending: number[] | undefined;
-    let queued: number[] | undefined;
+    let pending: Request | undefined;
+    let queued: Request | undefined;
+    let section: { first: number; count: number; model: Editor['score']['unrolledScore'] } | undefined;
     let timer: number | undefined;
     let timeout: number;
     const off: (() => void)[] = [];
@@ -50,10 +54,11 @@ export function useReviewLayout(host: RefObject<HTMLDivElement | null>, { score,
       }
       try {
         const line = api.boundsLookup?.staffSystems[0];
-        const info = readScoreLayout(api, element, score, snapshot);
+        const info = readScoreLayout(api, element, score, snapshot,
+          snapshot.measures.slice(selection.first, selection.first + selection.count));
         if (!line?.bars.length || !info?.band) return fail();
-        const bars = line.bars.map(({ index, realBounds: { x, w } }) => ({ index, x, w }));
-        setLayout({ ...info, bars, score, tracks: selection });
+        const bars = line.bars.map(({ index, realBounds: { x, w } }) => ({ index: selection.first + index, x, w }));
+        setLayout({ ...info, bars, score, tracks: selection.tracks, first: selection.first });
       } catch { fail(); }
     }
     function render() {
@@ -69,12 +74,15 @@ export function useReviewLayout(host: RefObject<HTMLDivElement | null>, { score,
           off.push(api.error.on(fail), api.postRenderFinished.on(finished));
           api.updateSettings();
         }
+        if (!section || section.first !== pending.first || section.count !== pending.count) {
+          section = { first: pending.first, count: pending.count,
+            model: reviewScoreSection(score.unrolledScore, pending.first, pending.count) };
+        }
         timeout = window.setTimeout(fail, 12000);
-        api.renderScore(score.unrolledScore, pending);
+        api.renderScore(section.model, pending.tracks);
       } catch { fail(); }
     }
     request.current = selection => {
-      setLayout(undefined);
       setFailed(false);
       queued = selection;
       clearTimeout(timer);
@@ -86,9 +94,9 @@ export function useReviewLayout(host: RefObject<HTMLDivElement | null>, { score,
     };
   }, [host, score, snapshot]);
 
-  useLayoutEffect(() => { request.current?.(tracks); }, [host, score, snapshot, tracks]);
+  useLayoutEffect(() => { request.current?.({ tracks, first, count }); }, [host, score, snapshot, tracks, first, count]);
 
-  // React 会先用新编号渲染，再清理旧排版。切谱和换轨的这一帧也不能复用旧索引。
-  const current = layout?.score === score && layout.tracks === tracks ? layout : undefined;
-  return { layout: current, failed, retry: () => request.current?.(tracks) };
+  // 同一页切换音轨时保留旧谱直至新谱就绪；换曲、翻段或重排草稿则不能沿用旧小节编号。
+  const current = layout?.score === score && layout.first === first ? layout : undefined;
+  return { layout: current, ready: current?.tracks === tracks, failed, retry: () => request.current?.({ tracks, first, count }) };
 }

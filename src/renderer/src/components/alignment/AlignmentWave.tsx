@@ -1,4 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import type { EdgePlan } from '@core/alignment/edgeFill';
+import { EdgeGhost } from './EdgeGhost';
 import { Crosshair, Pause, Play, ZoomIn, ZoomOut } from 'lucide-react';
 import { formatTimeMs } from '@core/timeline/timecode';
 import type { DecodedExternalAudio } from '@renderer/audio/externalAudioPlayer';
@@ -45,7 +47,8 @@ function useCanvas(canvas: RefObject<HTMLCanvasElement | null>, draw: (c: HTMLCa
   }, [canvas, draw]);
 }
 
-function Overview({ asset, progress, view, pan, cursor }: {
+function Overview({ asset, progress, view, pan, cursor, plan }: {
+  plan?: EdgePlan;
   asset: DecodedExternalAudio; progress: ReviewAudio['progress']; view: WaveView; pan: (time: number) => void; cursor: number;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -53,6 +56,7 @@ function Overview({ asset, progress, view, pan, cursor }: {
   useCanvas(canvas, useCallback(c => drawReviewWave(c, asset, { start: 0, span: duration }), [asset, duration]));
   return <div className="wave-overview" title="全曲总览 · 点击或拖动浏览录音">
     <canvas ref={canvas}/>
+    <EdgeGhost plan={plan} view={{ start: 0, span: duration }}/>
     <div className="wave-window" style={{ left: view.start / duration * 100 + '%', width: view.span / duration * 100 + '%' }}/>
     {Number.isFinite(cursor) && <div className="orange-line" style={{ left: cursor / duration * 100 + '%' }}/>}
     <Head progress={progress} view={{ start: 0, span: duration }}/>
@@ -61,8 +65,8 @@ function Overview({ asset, progress, view, pan, cursor }: {
   </div>;
 }
 
-export function AlignmentWave({ state, editor, audio }: {
-  state: ProjectStoreState; editor: Editor; audio: ReviewAudio;
+export function AlignmentWave({ state, editor, audio, plan }: {
+  plan?: EdgePlan; state: ProjectStoreState; editor: Editor; audio: ReviewAudio;
 }) {
   const { preview, range, selected, results, anchors, pin } = editor;
   const m = results!.rows[selected - range.from];
@@ -78,8 +82,16 @@ export function AlignmentWave({ state, editor, audio }: {
     stop();
     setSec(time.toFixed(3));
   }, [stop]);
-  const { canvas, view, follow, setFollow, pan, zoom } =
+  const { canvas, view, follow, setFollow, pan, zoom, frameRange } =
     useWaveView(duration, editor.waveSpan, selected, m.start, progress, pick);
+  const shown = useRef<EdgePlan['side']>(undefined);
+  useLayoutEffect(() => {
+    if (!plan) { shown.current = undefined; return; }
+    if (shown.current !== plan.side && plan.filled.length) {
+      shown.current = plan.side;
+      frameRange(plan.filled[0].start, plan.filled.at(-1)!.end);
+    }
+  }, [frameRange, plan]);
   const { start, span } = view;
   const localStart = selected === range.from && selected > 0;
   const protectedFrame = range.protect && editor.snapshot.keyframes.some(k =>
@@ -113,6 +125,7 @@ export function AlignmentWave({ state, editor, audio }: {
     </div>
     <div className="alignment-wave">
       <canvas ref={canvas} aria-label="候选小节线与录音波形" title="点击修改橙线 · 拖动或双指滑动平移 · 捏合或 Ctrl + 滚轮缩放"/>
+      <EdgeGhost plan={plan} view={view}/>
       {valid && <div className="orange-line" style={{ left: (cursor - start) / span * 100 + '%' }}/>}
       <span className="wave-start">{formatTimeMs(start)}</span>
       <span className="wave-end">{formatTimeMs(start + span)}</span>
@@ -120,7 +133,7 @@ export function AlignmentWave({ state, editor, audio }: {
     </div>
     <div className="alignment-row wave-range">
       <small>全曲总览</small>
-      <Overview asset={asset} progress={progress} view={view} pan={pan} cursor={valid ? cursor : NaN}/>
+      <Overview asset={asset} progress={progress} view={view} pan={pan} cursor={valid ? cursor : NaN} plan={plan}/>
       <small>{formatTimeMs(duration)}</small>
       <button className="icon-btn" aria-label="缩小波形" onClick={() => zoom(span * 1.5, cursor)}><ZoomOut size={15}/></button>
       <input aria-label="波形缩放" type="range" min="0" max={Math.max(0, Math.log(duration / MIN_SPAN))}
@@ -139,6 +152,9 @@ export function AlignmentWave({ state, editor, audio }: {
       </label>
       <button className="btn-secondary btn-xs" disabled={locked || !valid}
         onClick={() => pin(cursor)}>{locked ? '已保护' : '锁定起点并重算'}</button>
+      {m.missing && anchors[selected] === undefined && results!.pins[selected] === undefined && sec !== '' &&
+        <button className="btn-secondary btn-xs clear-orange" title="清除本小节的临时起点，不更改锁定或匹配结果"
+          onClick={() => setSec('')}>删除橙线</button>}
       {!locked && anchors[selected] !== undefined &&
         <button className="btn-secondary btn-xs" onClick={() => pin(null)}>解除锁定</button>}
       {valid && <button className="return-orange" title="回到橙线" onClick={() => pan(cursor)}>橙线 {formatTimeMs(cursor)}</button>}

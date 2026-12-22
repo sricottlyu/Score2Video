@@ -104,6 +104,13 @@ export function useWaveView(duration: number, preferred: RefObject<number>, inde
     show(waveView(duration, view.span >= duration ? Math.min(10, duration / 3) : view.span, time));
   }
 
+  const frameRange = useCallback((a: number, b: number) => {
+    const left = Math.max(0, a), right = Math.min(duration, b);
+    if (right <= left) return;
+    setFollow(false);
+    show(waveView(duration, Math.max((right - left) * 1.15, 2), (left + right) / 2, .5));
+  }, [duration, show]);
+
   function zoom(span: number, cursor: number) {
     const head = progress.read()?.seconds;
     const focus = follow && head !== undefined ? head : cursor;
@@ -111,5 +118,5 @@ export function useWaveView(duration: number, preferred: RefObject<number>, inde
     show(zoomAt(view, duration, span, fraction >= 0 && fraction <= 1 ? fraction : .5));
   }
 
-  return { canvas, view, follow, setFollow, pan, zoom };
+  return { canvas, view, follow, setFollow, pan, zoom, frameRange };
 }

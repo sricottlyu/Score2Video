@@ -4,7 +4,7 @@ module.exports = async function monitorOutput(page) {
     window.meters = [];
     const connect = AudioNode.prototype.connect;
     AudioNode.prototype.connect = function (destination, ...args) {
-      if (destination === this.context.destination) {
+      if (this.context instanceof AudioContext && destination === this.context.destination) {
         const meter = this.context.createAnalyser();
         meter.fftSize = 4096;
         connect.call(this, meter);
@@ -13,6 +13,7 @@ module.exports = async function monitorOutput(page) {
       return connect.call(this, destination, ...args);
     };
     window.activeOutputs = () => meters.filter(m => {
+      if (m.context.state !== 'running') return false;
       const data = new Float32Array(m.fftSize);
       m.getFloatTimeDomainData(data);
       return data.some(x => Math.abs(x) > 0.0001);

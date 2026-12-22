@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatTimeMs } from '@core/timeline/timecode';
 import type { Match } from '@core/alignment/guide';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 import type { Editor } from './useAlignment';
-import { EdgeFill } from './EdgeFill';
+import { EdgeFill, useEdgePreview } from './EdgeFill';
 import { AlignmentWave } from './AlignmentWave';
 import { ReviewScore } from './ReviewScore';
 import { ReviewTracks, useReviewTracks } from './ReviewTracks';
@@ -15,7 +15,7 @@ function label(m: Match) {
     m.quality < .55 ? '需核对' : '候选';
 }
 
-function MeasureList({ editor, select }: { editor: Editor; select: (index: number) => void }) {
+const MeasureList = memo(function MeasureList({ editor, select }: { editor: Editor; select: (index: number) => void }) {
   const { snapshot, range, results, selected, preview, labels } = editor;
   const { onlyIssues, filter } = editor;
   const list = useRef<HTMLDivElement>(null);
@@ -55,7 +55,7 @@ function MeasureList({ editor, select }: { editor: Editor; select: (index: numbe
       </button>;
     })}</div>
   </aside>;
-}
+});
 
 function MatchAdvice({ editor, match }: { editor: Editor; match: Match }) {
   const { range, selected, waits, setWaits } = editor;
@@ -79,27 +79,27 @@ export function AlignmentReview({ state, editor }: { state: ProjectStoreState; e
   const match = results!.rows[selected - range.from];
   const selection = useReviewTracks(editor);
   const audio = useReviewAudio(state, editor, selection.tracks);
+  const edge = useEdgePreview(editor);
   const [fit, setFit] = useState(false);
 
-  function select(index: number) {
-    audio.stop();
-    editor.select(index);
-  }
+  const { stop } = audio;
+  const { select: changeTarget } = editor;
+  const select = useCallback((index: number) => {
+    stop();
+    changeTarget(index);
+  }, [stop, changeTarget]);
   return <div className="alignment-review">
     <MeasureList editor={editor} select={select}/>
     <section className="alignment-detail">
-      <EdgeFill editor={editor} audio={audio}/>
+      <EdgeFill editor={editor} audio={audio} edge={edge}/>
       <div className="alignment-row review-controls">
         <button aria-label="上一小节" disabled={selected <= range.from} className="icon-btn"
           onClick={() => select(selected - 1)}><ChevronLeft size={16}/></button>
         <strong title={labels[selected].title}><small>编辑</small> 第 {selected + 1} 小节</strong>
         <button aria-label="下一小节" disabled={selected + 1 >= range.to} className="icon-btn"
           onClick={() => select(selected + 1)}><ChevronRight size={16}/></button>
-        <ReviewTracks editor={editor} selection={selection} onChange={tracks => {
-          if (audio.playing === 'score') audio.stop();
-          editor.setInstruments(tracks);
-        }}/>
-        <button className="btn-secondary btn-xs listen-score" disabled={!selection.audible} onClick={audio.listenScore}>
+        <ReviewTracks editor={editor} selection={selection} onChange={editor.setInstruments}/>
+        <button className="btn-secondary btn-xs listen-score" disabled={!selection.audible && audio.playing !== 'score'} title="当前试听不中断，下次听谱使用新选轨" onClick={audio.listenScore}>
           {audio.playing === 'score' ? '停止试听' : '听本小节曲谱'}
         </button>
         {selection.notice && <small>{selection.notice}</small>}
@@ -107,7 +107,7 @@ export function AlignmentReview({ state, editor }: { state: ProjectStoreState; e
           onClick={() => setFit(!fit)}>{fit ? '恢复字号' : '适应高度'}</button>}
       </div>
       <ReviewScore editor={editor} tracks={selection.tracks} progress={audio.progress} select={select} fit={fit}/>
-      <AlignmentWave editor={editor} state={state} audio={audio}/>
+      <AlignmentWave editor={editor} state={state} audio={audio} plan={edge.plan}/>
       {audio.warning && <p className="issue">{audio.warning}</p>}
       <MatchAdvice key={selected} editor={editor} match={match}/>
     </section>
