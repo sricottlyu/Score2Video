@@ -38,6 +38,13 @@ async function checkAlignment({ click, run, wait, key, win }) {
     window.Worker = class extends Worker {
       constructor(url, options) {
         super(url, options);
+        if (window.middleFixture) this.addEventListener('message', e => {
+          const rows = e.data?.matches;
+          if (window.middleFixture && Array.isArray(rows) && rows.length === 9) {
+            window.middleFixture = false; window.middleTimes = rows.map(m => m.start);
+            for (const i of [2,3,4,6]) rows[i] = { ...rows[i], missing:true, quality:0, gap:0 };
+          }
+        });
         if (String(url).includes('alphaTab.worker')) window.layoutWorkers++;
       }
       postMessage(...args) {
@@ -47,6 +54,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
         } else super.postMessage(...args);
       }
     }; true`);
+  await require('./middleFill.cjs')({run,wait,click,key,open,analyze,apply});
   await click(analyze);
   await wait('document.querySelectorAll(".alignment-list button").length === 9');
   assert(await run('document.querySelector(".align-dialog footer strong")?.innerText.includes("-0.500")'));

@@ -82,7 +82,9 @@ export function makeProposal(base: EditableProjectSnapshot, range: AnalysisRange
       : (matches[i]?.start ?? matches.at(-1)!.end) + offset - waits.offset(beat, bar === map.measureCount);
     // 推算段与识别段独立拟合，避免简化速度曲线时把接缝移开或将匀速段拉成渐变。
     const seam = matches[i - 1]?.inferred !== matches[i]?.inferred;
-    points.push({ beat, time, fixed: fixed || seam || pins[bar] !== undefined });
+    // 中段按明确的录音时刻插线，两侧匹配起点和每根插线都不能随 25 ms 拟合容差漂移。
+    points.push({ beat, time, fixed: fixed || seam || pins[bar] !== undefined ||
+      matches[i]?.inferred === 'middle' || matches[i + 1]?.inferred === 'middle' });
   }
   if (range.protect) {
     for (const frame of frames.slice(left + 1, right)) {

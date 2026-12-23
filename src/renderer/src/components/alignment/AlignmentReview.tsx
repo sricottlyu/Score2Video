@@ -11,7 +11,7 @@ import { ReviewTracks, useReviewTracks } from './ReviewTracks';
 import { useReviewAudio } from './useReviewAudio';
 
 function label(m: Match) {
-  return m.missing ? '未匹配' : m.inferred ? '匀速推算' : m.repeatFrom !== undefined ? '疑似重复' : m.gap ? '多出录音' :
+  return m.missing ? '未匹配' : m.reference ? '中段参考' : m.inferred === 'middle' ? '中段插线' : m.inferred ? '匀速推算' : m.repeatFrom !== undefined ? '疑似重复' : m.gap ? '多出录音' :
     m.quality < .55 ? '需核对' : '候选';
 }
 
@@ -107,7 +107,7 @@ export function AlignmentReview({ state, editor }: { state: ProjectStoreState; e
           onClick={() => setFit(!fit)}>{fit ? '恢复字号' : '适应高度'}</button>}
       </div>
       <ReviewScore editor={editor} tracks={selection.tracks} progress={audio.progress} select={select} fit={fit}/>
-      <AlignmentWave editor={editor} state={state} audio={audio} plan={edge.plan}/>
+      <AlignmentWave editor={editor} state={state} audio={audio} plan={edge.plan} closeEdge={() => edge.choose(undefined)}/>
       {audio.warning && <p className="issue">{audio.warning}</p>}
       <MatchAdvice key={selected} editor={editor} match={match}/>
     </section>

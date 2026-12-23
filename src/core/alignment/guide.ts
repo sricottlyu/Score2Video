@@ -28,8 +28,9 @@ export interface Match {
   missing: boolean;
   gap: number;
   repeatFrom?: number;
-  // 仅用于核对草稿，不能把等速推算当作音频识别结果。
-  inferred?: 'start' | 'end';
+  // 仅用于核对草稿，不能把补齐推算当作音频识别结果。
+  inferred?: 'start' | 'end' | 'middle';
+  reference?: true; // 中段试算中固定的橙线或受保护起点，不等于新建用户锁定。
 }
 
 export interface MatchRequest {

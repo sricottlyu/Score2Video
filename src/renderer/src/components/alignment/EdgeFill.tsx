@@ -100,7 +100,7 @@ export function EdgeFill({ editor, audio, edge }: { editor: Editor; audio: Revie
       <span>补齐前 · {summary(p)}</span>
       {!!p.filled.length && <button className="btn-secondary btn-xs listen-fill"
         onClick={() => audio.listenRecording(p.filled[0].start, false)}>试听补齐{name(p.side)}</button>}
-      {p === fills.at(-1)?.plan && <button className="btn-secondary btn-xs undo-fill" onClick={() => {
+      {p === editor.lastFill && <button className="btn-secondary btn-xs undo-fill" onClick={() => {
         audio.stop(); editor.undoFill(); choose(undefined);
       }}>撤回上次补齐</button>}
     </div>)}
