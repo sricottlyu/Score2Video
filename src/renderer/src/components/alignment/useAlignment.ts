@@ -1,17 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { describeBars, playedBar } from '@core/alignment/barLabels';
-import { extendDraft, type AlignmentResults, type EdgePlan } from '@core/alignment/edgeFill';
-import { middlePlan, type MiddlePlan, type Marks } from '@core/alignment/middleFill';
+import { describeBars } from '@core/alignment/barLabels';
+import { applyFill, revertFill, type FillDraft, type FillPlan, type FillStep } from '@core/alignment/fillDraft';
+import type { AlignmentResults, BarTimes, Match } from '@core/alignment/guide';
 import { buildRequest } from '@core/alignment/request';
-import { makeProposal, type AnalysisRange } from '@core/alignment/proposal';
+import { previewAlignment, type AnalysisRange } from '@core/alignment/proposal';
 import { arrangeBars, playbackScore } from '@core/score/playOrder';
-import { TempoMap } from '@core/tempo/tempoMap';
 import { AlignmentSession } from '@renderer/audio/alignmentSession';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 
-type Times = Record<number, number>;
-type FillDraft = ReturnType<typeof extendDraft>;
-interface FillStep { plan: EdgePlan | MiddlePlan; before: FillDraft }
 export type Editor = ReturnType<typeof useAlignment>;
 
 export function useAlignment(state: ProjectStoreState) {
@@ -23,16 +19,18 @@ export function useAlignment(state: ProjectStoreState) {
     protect: base.keyframes.length > 2 || !!base.holds?.length });
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const [anchors, setAnchors] = useState<Times>({});
-  const [waits, setWaits] = useState<Times>({});
+  const [anchors, setAnchors] = useState<BarTimes>({});
+  const [waits, setWaits] = useState<BarTimes>({});
   const [results, setResults] = useState<AlignmentResults>();
   const [history, setHistory] = useState<FillStep[]>([]);
-  const fills = useMemo(() => history.flatMap(step => step.plan.side === 'middle' ? [] : [{ plan: step.plan }]), [history]);
+  const edgeFills = useMemo(() => history.flatMap(step => step.plan.side === 'middle' ? [] : [step.plan]), [history]);
   const lastFill = history.at(-1)?.plan;
   const [selected, select] = useState(0);
   const [instruments, setInstruments] = useState<number[]>();
   // 重算会卸载核对区，保留用户的缩放偏好，逐帧浏览不触发整个弹窗更新。
   const waveSpan = useRef(10);
+  // 临时橙线跟随缺失行，取消重算、换序和撤回仍能取回原值。成功识别新行后再清空。
+  const [marks, setMarks] = useState(() => new Map<Match, string>());
   const [onlyIssues, filter] = useState(false);
   const session = useMemo(() => new AlignmentSession(state.audioAsset!.audioBuffer), [state]);
   const counter = useRef(0);
@@ -46,6 +44,7 @@ export function useAlignment(state: ProjectStoreState) {
   function clear() {
     setHistory([]);
     setResults(undefined);
+    setMarks(new Map());
     setWaits({});
     setError('');
   }
@@ -67,6 +66,7 @@ export function useAlignment(state: ProjectStoreState) {
       })));
       setHistory([]);
       setResults({ rows, pins: fullPins });
+      setMarks(new Map());
       setAnchors(pins);
     } catch (e) {
       if (ticket === counter.current) {
@@ -92,7 +92,7 @@ export function useAlignment(state: ProjectStoreState) {
     try {
       const next = arrangeBars(snapshot, from, to, mode);
       const ordered = playbackScore(score, next.playOrder);
-      const moved: Times = {};
+      const moved: BarTimes = {};
       for (const [key, time] of Object.entries(anchors)) {
         const i = Number(key);
         if (mode === 'skip' && i >= from && i < to) continue;
@@ -117,32 +117,21 @@ export function useAlignment(state: ProjectStoreState) {
     select(draft.selected);
     setError('');
   }
-  function fillEdge(plan: EdgePlan) {
-    if (!results) return;
-    try {
-      loadDraft(extendDraft(snapshot, range, results, anchors, waits, plan));
-      setHistory([...history, { plan, before: { snapshot, range, results, anchors, waits, selected } }]);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  function currentDraft(): FillDraft {
+    return { snapshot, range, results: results!, anchors, waits, selected };
   }
-  function fillMiddle(marks: Marks) {
+  function fill(plan: FillPlan) {
     if (!results) return;
     try {
-      const plan = middlePlan(snapshot, range, results, selected, marks, waits);
-      const rows = results.rows.slice();
-      rows.splice(plan.left + 1 - range.from, plan.filled.length, ...plan.filled);
-      setHistory([...history, { plan, before: { snapshot, range, results, anchors, waits, selected } }]);
-      setResults({ ...results, rows });
-      setError('');
+      const { next, step } = applyFill(currentDraft(), plan);
+      loadDraft(next);
+      setHistory([...history, step]);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
   function undoFill() {
     const step = history.at(-1);
-    if (!step) return;
-    const { before, plan } = step;
-    const shift = plan.side === 'start' ? plan.skipped : 0;
-    // 撤回补齐时，保留期间对多余录音做的选择。
-    const restored = Object.fromEntries(Object.entries(waits).map(([i, value]) => [+i + shift, value]));
-    loadDraft({ ...before, waits: restored, snapshot: { ...before.snapshot, externalAudio: snapshot.externalAudio } });
+    if (!results || !step) return;
+    loadDraft(revertFill(currentDraft(), step));
     setHistory(history.slice(0, -1));
   }
   function keepIntro(keepPreZeroAudio: boolean) {
@@ -155,27 +144,9 @@ export function useAlignment(state: ProjectStoreState) {
     resize({ from: 0, to: base.measures.length, protect: base.keyframes.length > 2 || !!base.holds?.length });
   }
 
-  const preview = useMemo(() => {
-    if (!results) return null;
-    try {
-      const holds = [...(snapshot.holds ?? [])];
-      for (const [i, m] of results.rows.entries()) {
-        if (!m.gap) continue;
-        const bar = i + range.from;
-        const duration = waits[bar];
-        if (duration === undefined) throw new Error('请先处理' + playedBar(bar) + '前多出的录音。');
-        if (!duration) continue;
-        const beat = snapshot.measures[bar].startBeat;
-        const prior = holds.findIndex(h => Math.abs(h.beat - beat) < 1e-8);
-        if (prior < 0) holds.push({ beat, durationSec: duration });
-        else holds[prior] = { ...holds[prior], durationSec: holds[prior].durationSec + duration };
-      }
-      const next = makeProposal(snapshot, range, results.rows, results.pins,
-        holds.length ? holds.sort((a, b) => a.beat - b.beat) : undefined);
-      return { next, tempo: new TempoMap(next) };
-    } catch (e) { return { problem: e instanceof Error ? e.message : String(e) }; }
-  }, [snapshot, range, results, waits]);
+  const preview = useMemo(() => results ? previewAlignment(snapshot, range, results, waits) : null,
+    [snapshot, range, results, waits]);
 
   return { range, resize, score, labels, snapshot, anchors, pin, waits, setWaits, selected, select, instruments, setInstruments,
-    fills, lastFill, fillMiddle, fillEdge, undoFill, waveSpan, onlyIssues, filter, results, progress, error, analyze, cancel, arrange, keepIntro, reset, preview };
+    edgeFills, lastFill, fill, undoFill, waveSpan, marks, setMarks, onlyIssues, filter, results, progress, error, analyze, cancel, arrange, keepIntro, reset, preview };
 }

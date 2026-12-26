@@ -1,33 +1,69 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useReviewLayout } from './useReviewLayout';
+import { reviewPageSize } from './reviewScoreSection';
 import type { Editor } from './useAlignment';
 import type { ReviewAudio } from './useReviewAudio';
 
-const PAGE = 24;
+const LOOKAHEAD = 3;
 
-export const ReviewScore = memo(function ReviewScore({ editor, tracks, progress, select, fit }: {
-  editor: Editor; tracks: number[]; progress: ReviewAudio['progress']; select: (index: number) => void; fit: boolean;
+interface ScoreProps {
+  editor: Editor;
+  tracks: number[];
+  progress: ReviewAudio['progress'];
+  select: (index: number) => void;
+  fit: boolean;
+}
+
+export const ReviewScore = memo(function ReviewScore({ recording, ...props }: ScoreProps & { recording: boolean }) {
+  const { editor: { selected, labels, range }, progress, select } = props;
+  const total = labels.length;
+  const count = reviewPageSize(total, props.editor.score.tracks.length);
+  const [page, setPage] = useState(() => ({ first: Math.floor(selected / count) * count, ahead: false }));
+  const first = Math.min(page.first, Math.floor((total - 1) / count) * count);
+  const scrollTop = useRef(0);
+
+  // 长谱只在接近边界时预排下一段。到界复用同一个组件和谱面，暂停、跳转或翻过后即释放多余页。
+  useLayoutEffect(() => {
+    let lastIndex: number | undefined;
+    return progress.subscribe(frame => {
+      const index = frame ? frame.location?.index : selected;
+      if (index === lastIndex && index !== undefined) return;
+      lastIndex = index;
+      if (index === undefined) {
+        // 未匹配的空档保留刚才的谱面，不随空白拍来回翻段。
+        if (!recording) setPage(p => p.ahead ? { first: p.first, ahead: false } : p);
+        return;
+      }
+      const first = Math.floor(index / count) * count;
+      const ahead = recording && first + count < range.to && index >= first + count - LOOKAHEAD;
+      setPage(p => p.first === first && p.ahead === ahead ? p : { first, ahead });
+    });
+  }, [progress, count, selected, recording, range.to]);
+
+  const pages = page.ahead && first + count < range.to ? [first, first + count] : [first];
+  return <>
+    {count < total && <div className="alignment-row review-pages" aria-label="长曲谱分页">
+      <button className="btn-secondary btn-xs" disabled={first <= range.from}
+        onClick={() => select(Math.max(range.from, first - 1))}>上一段谱面</button>
+      <small>谱面 {first + 1}–{Math.min(total, first + count)} / {total} 小节 · 播放时自动翻段</small>
+      <button className="btn-secondary btn-xs" disabled={first + count >= range.to}
+        onClick={() => select(first + count)}>下一段谱面</button>
+    </div>}
+    <div className="review-book">
+      {pages.map(start => <ReviewPage key={start} {...props} first={start} count={count}
+        visible={start === first} scrollTop={scrollTop}/>)}
+    </div>
+  </>;
+});
+
+function ReviewPage({ editor, tracks, progress, select, fit, first, count, visible, scrollTop }: ScoreProps & {
+  first: number; count: number; visible: boolean; scrollTop: RefObject<number>;
 }) {
   const { selected, labels, range } = editor;
   const host = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const cursor = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const total = labels.length;
-  const count = total > 80 ? PAGE : total;
-  const pageOf = (index: number) => Math.floor(index / count) * count;
-  const [page, setPage] = useState(() => pageOf(selected));
-  const first = Math.min(page, pageOf(total - 1));
-  // RAF 不驱动整个乐谱更新。只在跨页、停止或切换编辑目标时切换排版窗口。
-  useLayoutEffect(() => {
-    let previous: number | undefined;
-    return progress.subscribe(frame => {
-      const index = frame ? frame.location?.index : selected;
-      if (index === undefined) return; // 未匹配的空档不来回翻段。
-      const next = Math.floor(index / count) * count;
-      if (previous !== next) { previous = next; setPage(next); }
-    });
-  }, [progress, count, selected]);
   const { layout, ready, failed, retry } = useReviewLayout(host, editor, tracks, first, count);
 
   useLayoutEffect(() => {
@@ -40,14 +76,16 @@ export const ReviewScore = memo(function ReviewScore({ editor, tracks, progress,
 
   const top = (layout?.band?.top ?? 0) - 6;
   const height = (layout?.band?.bottom ?? 0) - top + 6;
-  const minScale = tracks.length === 1 ? .45 : fit ? .12 : .75;
+  const shownTracks = layout?.tracks ?? tracks;
+  const minScale = shownTracks.length === 1 ? .45 : fit ? .12 : .75;
   const scale = Math.max(minScale, Math.min(1.25, (size.height - 25) / height));
   const width = layout ? layout.spatial.totalWidth * scale + 10 : 0;
   const left = Math.max(0, (size.width - width) / 2);
 
   useLayoutEffect(() => {
-    if (!layout) return;
+    if (!visible || !layout) return;
     const el = viewport.current!;
+    el.scrollTop = scrollTop.current;
     const head = cursor.current!;
     const target = layout.bars.find(b => b.index === selected);
     const buttons = el.querySelectorAll('.review-page button');
@@ -73,23 +111,17 @@ export const ReviewScore = memo(function ReviewScore({ editor, tracks, progress,
       unsubscribe();
       active?.removeAttribute('aria-current');
     };
-  }, [layout, scale, left, size.width, selected, progress]);
+  }, [layout, scale, left, size.width, selected, progress, visible, scrollTop]);
 
-  return <>
-    {count < total && <div className="alignment-row review-pages" aria-label="长曲谱分页">
-      <button className="btn-secondary btn-xs" disabled={first <= range.from}
-        onClick={() => select(Math.max(range.from, first - 1))}>上一段谱面</button>
-      <small>谱面 {first + 1}–{Math.min(total, first + count)} / {total} 小节 · 播放时自动翻段</small>
-      <button className="btn-secondary btn-xs" disabled={first + count >= range.to}
-        onClick={() => select(first + count)}>下一段谱面</button>
-    </div>}
-    <div className="alignment-sheet" aria-busy={!ready && !failed} ref={viewport} aria-label="滚动核对曲谱">
+  return <div className={visible ? 'alignment-sheet' : 'review-standby'} ref={viewport}
+    aria-busy={!ready && !failed} aria-label="滚动核对曲谱" aria-hidden={!visible} tabIndex={visible ? undefined : -1}
+    onScroll={e => { if (visible) scrollTop.current = e.currentTarget.scrollTop; }}>
     <div className="review-page" style={{ width: width + left, height: height * scale + 24 }}>
       <div className="review-layer" style={{ left, top: 24 - top * scale,
         visibility: layout && !failed ? 'visible' : 'hidden', transform: 'scale(' + scale + ')' }}>
         <div ref={host}/>
       </div>
-      {!failed && layout?.bars.map(({ index, x, w }) => <button key={index}
+      {visible && !failed && layout?.bars.map(({ index, x, w }) => <button key={index}
         type="button" aria-pressed={selected === index} title={labels[index].title}
         aria-label={'第 ' + (index + 1) + ' 小节'} tabIndex={index === selected ? 0 : -1}
         disabled={index < range.from || index >= range.to} onClick={() => select(index)}
@@ -97,14 +129,14 @@ export const ReviewScore = memo(function ReviewScore({ editor, tracks, progress,
         <span>{w * scale > 72 ? '第 ' + (index + 1) + ' 小节' : index + 1}</span>
       </button>)}
       <div className="score-head" hidden ref={cursor}/>
-      {tracks.length > 1 && <div className="review-badges" aria-hidden="true">
+      {visible && shownTracks.length > 1 && <div className="review-badges" aria-hidden="true">
         {layout?.badges.map(({ shortName, yCenter }, i) =>
-          <span key={i} style={{ top: 24 + (yCenter - top) * scale }}>{shortName || tracks[i] + 1}</span>)}
+          <span key={i} style={{ top: 24 + (yCenter - top) * scale }}>{shortName || shownTracks[i] + 1}</span>)}
       </div>}
     </div>
-    {layout && !ready && <small className="review-updating" role="status">正在更新音轨…</small>}
-    {!layout && <span className="review-error" role="status">{failed
+    {visible && layout && !ready && <small className="review-updating" role="status">正在更新音轨…</small>}
+    {visible && !layout && <span className="review-error" role="status">{failed
       ? <>这组音轨排版失败，可减少音轨或 <button type="button" onClick={retry}>重试</button></>
       : '正在排版…'}</span>}
-  </div></>;
-});
+  </div>;
+}

@@ -34,20 +34,49 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await click(open);
   await wait('document.querySelector(".align-dialog[open]")');
   // 生产页使用本地文件协议，需实际验证已启动后台排版，避免悄悄退回主线程。
-  await run(`window.originalWorker = window.Worker; window.layoutWorkers = 0;
+  await run(`window.originalWorker = window.Worker; window.layoutWorkers = 0; window.activeLayouts = new Set();
     window.Worker = class extends Worker {
       constructor(url, options) {
         super(url, options);
-        if (window.middleFixture) this.addEventListener('message', e => {
+        this.addEventListener('message', e => {
           const rows = e.data?.matches;
-          if (window.middleFixture && Array.isArray(rows) && rows.length === 9) {
+          if (!Array.isArray(rows)) return;
+          // 只固定边界附近的录音时间，滚动、排版、混音和翻段全部使用真实实现。
+          if (window.pageFixture && rows.length === 144) {
+            window.pageFixture = false;
+            for (let i = 0; i < rows.length; i++) {
+              const start = .5 + (i - 46) * 2;
+              rows[i] = { start, end: start + 2, missing: i < 46 || i > 49, quality: 1, gap: 0 };
+            }
+          }
+          if (window.middleFixture && rows.length === 9) {
             window.middleFixture = false; window.middleTimes = rows.map(m => m.start);
             for (const i of [2,3,4,6]) rows[i] = { ...rows[i], missing:true, quality:0, gap:0 };
+            rows[5] = { ...rows[5], gap: .4, quality: .9 };
           }
         });
-        if (String(url).includes('alphaTab.worker')) window.layoutWorkers++;
+        if (String(url).includes('alphaTab.worker')) {
+          window.layoutWorkers++;
+          window.activeLayouts.add(this);
+        }
+      }
+      terminate() {
+        window.activeLayouts.delete(this);
+        super.terminate();
       }
       postMessage(...args) {
+        if (window.holdAnalysis && args[0]?.request) {
+          window.holdAnalysis = false;
+          return; // 模拟尚未收到结果时主动停止重算
+        }
+        if (window.failLayout && args[0]?.cmd === 'alphaTab.renderScore') {
+          window.failLayout = false;
+          // 按排版线程实际的异步错误协议返回，重试后恢复正常。
+          queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
+            data: { cmd: 'alphaTab.error', error: new Error('测试注入的排版错误') }
+          })));
+          return;
+        }
         if (window.delayLayout && args[0]?.cmd === 'alphaTab.renderScore') {
           window.delayLayout = false;
           setTimeout(() => super.postMessage(...args), 300);
@@ -60,6 +89,8 @@ async function checkAlignment({ click, run, wait, key, win }) {
   assert(await run('document.querySelector(".align-dialog footer strong")?.innerText.includes("-0.500")'));
   assert(!await run('document.title.startsWith("*")'));
   assert(await run('document.querySelector(".alignment-list button").innerText.includes("BPM")'));
+  await wait('document.querySelector(".alignment-sheet[aria-busy=false] svg")');
+  const beforeIntro = await run('window.layoutWorkers');
   await click('[aria-label="保留谱前录音"]');
   await wait('document.querySelector(\'[aria-label="保留谱前录音"]\').checked');
   assert(!await run('document.title.startsWith("*")'));
@@ -87,6 +118,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await wait('document.querySelector(".alignment-sheet svg") && document.querySelectorAll(".review-page button").length === 9');
   const workers = await run('window.layoutWorkers');
   assert(workers > 0, '核对谱面应启用后台排版');
+  assert.equal(workers, beforeIntro, '保留谱前录音不应重启排版器');
   await click(fourth);
   await wait(`document.querySelector('${active}')?.innerText.includes('第 4 小节')`);
   assert.equal(await run('document.querySelectorAll(".alignment-wave canvas").length'), 1);
@@ -106,7 +138,6 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await click('.review-options button:nth-child(2)');
   await wait('document.querySelectorAll(".review-badges span").length === 3 && document.querySelector(".alignment-sheet[aria-busy=false] svg")');
   assert.equal(await run('window.layoutWorkers'), workers);
-  await run('window.Worker = window.originalWorker; delete window.originalWorker; true');
   await click(track);
   await click(maximize);
   await wait('document.querySelector(".align-dialog").dataset.expanded === "true"');
@@ -259,6 +290,13 @@ async function checkAlignment({ click, run, wait, key, win }) {
   // 末尾只有不足一小节录音。保留跨界小节，草稿切谱不应复用旧的九小节布局。
   const tail = '[data-edge=end]';
   const previewTail = async () => {
+    const view = () => run('[document.querySelector(".wave-start").innerText, document.querySelector(".wave-end").innerText, document.querySelector(".wave-range label input").checked]');
+    const before = await view();
+    await click(tail);
+    await click('button[aria-label="放大波形"]');
+    await enter('.edge-fill input', 0);
+    await click('.cancel-fill');
+    assert.deepEqual(await view(), before, '取消首尾试算后还原位置、缩放和跟随');
     await click(tail);
     await wait('document.querySelector(".edge-fill input")?.valueAsNumber > 0');
     await enter('.edge-fill input', 0);
@@ -276,13 +314,14 @@ async function checkAlignment({ click, run, wait, key, win }) {
       return { start: Math.round(r.left + r.width * .4),
         end: Math.round(r.right - 9), y: Math.round(r.top+r.height/2) };
     })()`);
-    assert(await run('document.elementFromPoint('+slider.start+','+slider.y+')?.matches(".edge-fill .bpm-drag")'), 'BPM 滑块被遮挡');
+    assert(await run('document.elementFromPoint('+slider.start+','+slider.y+')?.matches(".edge-fill .bpm-range")'), 'BPM 滑块被遮挡');
     const samples = [];
     const mouse = win.webContents.debugger;
     mouse.attach('1.3');
     try {
+      // Chromium 拖动时 button 和 buttons 都要报告左键，否则原生滑块会提前失去指针捕获。
       const move = (type, x, buttons) => mouse.sendCommand('Input.dispatchMouseEvent',
-        { type, x, y: slider.y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: 1 });
+        { type, x, y: slider.y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount: 1 });
       await move('mouseMoved', slider.start, 0);
       await move('mousePressed', slider.start, 1);
       for (const fraction of [.25, .5, .75, 1]) {
@@ -332,39 +371,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await click(point);
   await wait('window.activeOutputs() === 1');
   await wait('!window.audible() && !document.querySelector(".review-position")', 2500);
-  // 用扩展草稿检查远处的谱面分片。留在草稿内，不向测试工程写入演奏顺序。
-  await click('.align-dialog footer button:first-of-type');
-  await wait('!document.querySelector(".alignment-review")');
-  await click('.arrange-options summary');
-  for (const last of [9, 18, 36, 72]) {
-    await enter('[aria-label="调整结束小节"]', last);
-    await click('.arrange-options button');
-    await wait('document.querySelector(".align-dialog fieldset label:nth-child(2) input").valueAsNumber === ' + last * 2);
-  }
-  await click('.arrange-options summary');
-  await click(analyze);
-  await wait('document.querySelector(".review-pages small")?.innerText.includes("/ 144") && document.querySelectorAll(".review-page button").length === 24');
-  await run('if(document.querySelector(".review-filter input").checked) document.querySelector(".review-filter input").click()');
-  await click('.alignment-list button:nth-child(47)');
-  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 47 小节'");
-  await click('.review-pages button:last-child');
-  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 49 小节'");
-  await click('.review-pages button:first-child');
-  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 48 小节'");
-  await wait('document.querySelector(".alignment-sheet").scrollLeft > 1000');
-  await wait(`[...document.querySelectorAll('.review-layer svg')].some(svg => {
-    const frame = document.querySelector('.alignment-sheet').getBoundingClientRect();
-    const rect = svg.getBoundingClientRect();
-    return rect.right > frame.left && rect.left < frame.right;
-  })`);
-  await click(track);
-  await click('.review-options button:nth-child(2)');
-  await click(track);
-  await wait('document.querySelectorAll(".review-badges span").length === 3 && document.querySelector(".review-layer svg")');
-  await click(recording);
-  await wait('window.activeOutputs() === 1');
-  await click('.align-dialog header [aria-label="关闭"]');
-  await wait('!window.audible() && !document.querySelector(".align-dialog")');
+  await require('./reviewPages.cjs')({ click, run, wait, enter, analyze, track, point, pause });
   await click(open);
   await wait('document.querySelector(".align-dialog[open]")');
   await click(analyze);

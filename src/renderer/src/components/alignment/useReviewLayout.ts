@@ -14,17 +14,17 @@ type Layout = NonNullable<ReturnType<typeof readScoreLayout>> & {
 // 一个谱面只保留一个后台排版器和一个待处理选择。连续勾选时，
 // 即使上一次排版尚未完成，也无需重启线程或逐一处理所有中间状态。
 export function useReviewLayout(host: RefObject<HTMLDivElement | null>, { score, snapshot }: Editor, tracks: number[], first: number, count: number) {
-  type Request = { tracks: number[]; first: number; count: number };
-  const request = useRef<(selection: Request) => void>(null);
+  const { measures, visual } = snapshot;
+  const request = useRef<(tracks: number[]) => void>(null);
   const [layout, setLayout] = useState<Layout>();
   const [failed, setFailed] = useState(false);
 
   useLayoutEffect(() => {
     const element = host.current!;
     let api: ReturnType<typeof createScoreApi> | undefined;
-    let pending: Request | undefined;
-    let queued: Request | undefined;
-    let section: { first: number; count: number; model: Editor['score']['unrolledScore'] } | undefined;
+    let pending: number[] | undefined;
+    let queued: number[] | undefined;
+    let section: Editor['score']['unrolledScore'] | undefined;
     let timer: number | undefined;
     let timeout: number;
     const off: (() => void)[] = [];
@@ -54,11 +54,10 @@ export function useReviewLayout(host: RefObject<HTMLDivElement | null>, { score,
       }
       try {
         const line = api.boundsLookup?.staffSystems[0];
-        const info = readScoreLayout(api, element, score, snapshot,
-          snapshot.measures.slice(selection.first, selection.first + selection.count));
+        const info = readScoreLayout(api, element, score, { measures: measures.slice(first, first + count), visual });
         if (!line?.bars.length || !info?.band) return fail();
-        const bars = line.bars.map(({ index, realBounds: { x, w } }) => ({ index: selection.first + index, x, w }));
-        setLayout({ ...info, bars, score, tracks: selection.tracks, first: selection.first });
+        const bars = line.bars.map(({ index, realBounds: { x, w } }) => ({ index: first + index, x, w }));
+        setLayout({ ...info, bars, score, tracks: selection, first });
       } catch { fail(); }
     }
     function render() {
@@ -74,12 +73,9 @@ export function useReviewLayout(host: RefObject<HTMLDivElement | null>, { score,
           off.push(api.error.on(fail), api.postRenderFinished.on(finished));
           api.updateSettings();
         }
-        if (!section || section.first !== pending.first || section.count !== pending.count) {
-          section = { first: pending.first, count: pending.count,
-            model: reviewScoreSection(score.unrolledScore, pending.first, pending.count) };
-        }
+        section ??= reviewScoreSection(score.unrolledScore, first, count);
         timeout = window.setTimeout(fail, 12000);
-        api.renderScore(section.model, pending.tracks);
+        api.renderScore(section, pending);
       } catch { fail(); }
     }
     request.current = selection => {
@@ -92,11 +88,11 @@ export function useReviewLayout(host: RefObject<HTMLDivElement | null>, { score,
       request.current = null;
       dispose();
     };
-  }, [host, score, snapshot]);
+  }, [host, score, measures, visual, first, count]);
 
-  useLayoutEffect(() => { request.current?.({ tracks, first, count }); }, [host, score, snapshot, tracks, first, count]);
+  useLayoutEffect(() => { request.current?.(tracks); }, [host, score, measures, visual, first, count, tracks]);
 
   // 同一页切换音轨时保留旧谱直至新谱就绪；换曲、翻段或重排草稿则不能沿用旧小节编号。
   const current = layout?.score === score && layout.first === first ? layout : undefined;
-  return { layout: current, ready: current?.tracks === tracks, failed, retry: () => request.current?.({ tracks, first, count }) };
+  return { layout: current, ready: current?.tracks === tracks, failed, retry: () => request.current?.(tracks) };
 }

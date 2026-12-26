@@ -1,9 +1,8 @@
-import type { EdgePlan } from '@core/alignment/edgeFill';
-import type { MiddlePlan } from '@core/alignment/middleFill';
+import type { FillPlan } from '@core/alignment/fillDraft';
 import type { WaveView } from './reviewTimeline';
 
 // 只显示落在窗口内的边界，不会把录音外的时间钳到波形边缘，也不修改候选或锁定点。
-export function EdgeGhost({ plan, view }: { plan?: EdgePlan | MiddlePlan; view: WaveView }) {
+export function EdgeGhost({ plan, view }: { plan?: FillPlan; view: WaveView }) {
   if (!plan?.filled.length || view.span <= 0) return null;
   const times = plan.filled.map(row => row.start);
   if (plan.side !== 'middle') times.push(plan.filled.at(-1)!.end);

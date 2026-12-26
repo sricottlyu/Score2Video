@@ -24,14 +24,14 @@ export function createScoreApi(hostEl: HTMLElement, options: { useWorkers?: bool
 
 // 排版完成时采集一次分片范围和轨道位置，播放和翻谱直接读取。
 export function readScoreLayout(
-  api: alphaTab.AlphaTabApi, hostEl: HTMLElement, scoreBundle: LoadedScoreBundle, snapshot: EditableProjectSnapshot,
-  measures = snapshot.measures
+  api: alphaTab.AlphaTabApi, hostEl: HTMLElement, scoreBundle: LoadedScoreBundle,
+  { measures, visual }: Pick<EditableProjectSnapshot, 'measures' | 'visual'>
 ) {
   if (!api.boundsLookup) return null;
   const spatial = buildSpatialMap(
     api.boundsLookup,
     measures,
-    snapshot.visual.scrollMappingMode
+    visual.scrollMappingMode
   );
 
   let minSysTop = Number.POSITIVE_INFINITY;

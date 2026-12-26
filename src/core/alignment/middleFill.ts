@@ -1,12 +1,10 @@
 import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import { TempoMap } from '../tempo/tempoMap';
 import { MIN_BPM, MAX_BPM } from '../tempo/tempoSegment';
-import { recordingBounds, type Match } from './guide';
-import type { AlignmentResults } from './edgeFill';
+import { recordingBounds, type AlignmentResults, type BarTimes, type Match } from './guide';
 import type { AnalysisRange } from './proposal';
 
 export type Marks = Record<number, string>;
-type Times = Record<number, number>;
 export function middleGap(results: AlignmentResults, from: number, selected: number) {
   const { rows } = results;
   let lo = selected - from, hi = lo;
@@ -23,7 +21,7 @@ export interface MiddlePlan {
 
 // 起点是录音文件秒数，按小节编号（不是拍数）分段线性插值；第19到30小节共有11个间隔。
 export function middlePlan(snapshot: EditableProjectSnapshot, range: AnalysisRange, results: AlignmentResults,
-  selected: number, marks: Marks, waits: Times = {}): MiddlePlan {
+  selected: number, marks: Marks, waits: BarTimes = {}): MiddlePlan {
   const gap = middleGap(results, range.from, selected);
   if (!gap || !snapshot.externalAudio) throw Error('只可在分析区间内两侧均已定位的连续缺口插线。');
   const { left, right } = gap;

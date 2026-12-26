@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fillAuditionTempo } from '@core/alignment/edgeFill';
 import { trackMix } from '@core/audio/mixSettings';
-import { TempoMap } from '@core/tempo/tempoMap';
 import { PlaybackClock } from '@renderer/audio/playbackClock';
 import { deriveTiming } from '@renderer/store/projectEdits';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
@@ -33,16 +31,13 @@ function createProgress() {
 }
 
 export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks: number[]) {
-  const { score, preview, selected, results, range, fills } = editor;
-  const draft = preview?.next ?? editor.snapshot;
+  const { score, selected, range } = editor;
+  const preview = editor.preview!;
+  const draft = preview.next ?? editor.snapshot;
   const audio = draft.externalAudio!;
-  const tempo = useMemo(() => {
-    if (preview?.tempo) return preview.tempo;
-    if (fills.length) return fillAuditionTempo(draft, fills.map(step => step.plan));
-    return draft === state.snapshot ? state.tempoEngine : new TempoMap(draft);
-  }, [draft, preview, state, fills]);
-  const timeline = useMemo(() => reviewTimeline(results!.rows, range.from, tempo, preview?.next?.externalAudio?.offsetSec),
-    [results, range.from, tempo, preview]);
+  const { tempo, rows, next } = preview;
+  const timeline = useMemo(() => reviewTimeline(rows, range.from, tempo, next?.externalAudio?.offsetSec),
+    [rows, range.from, tempo, next]);
   const [playing, setPlaying] = useState<Mode>();
   const [warning, setWarning] = useState('');
   const session = useRef(state);
@@ -60,7 +55,7 @@ export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks:
   useEffect(() => {
     stop();
     setWarning('');
-  }, [stop, draft]);
+  }, [stop, draft, tempo]);
   useEffect(() => () => { cancelAnimationFrame(frame.current); clock.release(); }, [clock]);
 
   function play(mode: 'recording' | 'score', snapshot: EditableProjectSnapshot, start: number, end: number) {
@@ -101,7 +96,7 @@ export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks:
   function listenRecording(start: number, clicks: boolean) {
     const snapshot: EditableProjectSnapshot = { ...draft, countInEnabled: false,
       externalAudio: { ...audio, enabled: true, keepPreZeroAudio: true },
-      sound: { ...draft.sound, enabled: false, songMode: clicks && preview?.next ? 'audio' : 'off' } };
+      sound: { ...draft.sound, enabled: false, songMode: clicks && preview.next ? 'audio' : 'off' } };
     play('recording', snapshot, Math.max(start, bounds.start) + audio.offsetSec, bounds.end + audio.offsetSec);
   }
 

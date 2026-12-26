@@ -1,7 +1,6 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { middleGap, middlePlan, type Marks, type MiddlePlan } from '@core/alignment/middleFill';
-import type { Match } from '@core/alignment/guide';
-import type { EdgePlan } from '@core/alignment/edgeFill';
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import type { FillPlan } from '@core/alignment/fillDraft';
+import type { FillPreview } from './useFillPreview';
 import { EdgeGhost } from './EdgeGhost';
 import { Crosshair, Pause, Play, ZoomIn, ZoomOut } from 'lucide-react';
 import { formatTimeMs } from '@core/timeline/timecode';
@@ -50,7 +49,7 @@ function useCanvas(canvas: RefObject<HTMLCanvasElement | null>, draw: (c: HTMLCa
 }
 
 function Overview({ asset, progress, view, pan, cursor, plan }: {
-  plan?: EdgePlan | MiddlePlan;
+  plan?: FillPlan;
   asset: DecodedExternalAudio; progress: ReviewAudio['progress']; view: WaveView; pan: (time: number) => void; cursor: number;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -67,70 +66,23 @@ function Overview({ asset, progress, view, pan, cursor, plan }: {
   </div>;
 }
 
-export function AlignmentWave({ state, editor, audio, plan, closeEdge }: {
-  plan?: EdgePlan; closeEdge: () => void; state: ProjectStoreState; editor: Editor; audio: ReviewAudio;
+export function AlignmentWave({ state, editor, audio, trial: fill }: {
+  trial: FillPreview; state: ProjectStoreState; editor: Editor; audio: ReviewAudio;
 }) {
   const { preview, range, selected, results, anchors, pin } = editor;
   const m = results!.rows[selected - range.from];
   const asset = state.audioAsset!;
   const duration = asset.peaks.durationSec;
   const [clicks, setClicks] = useState(false);
-  // 保存在缺失行本身上：换小节仍可分段参考，重算不复用旧行，撤回后原行可恢复。
-  const [points, setPoints] = useState(() => new Map<Match, string>());
-  const gap = useMemo(() => middleGap(results!, range.from, selected), [results, range.from, selected]);
-  const marks = useMemo(() => {
-    const out: Marks = {};
-    if (gap) for (let i = gap.left + 1; i < gap.right; i++) {
-      const text = points.get(results!.rows[i - range.from]);
-      if (text !== undefined) out[i] = text;
-    }
-    return out;
-  }, [points, gap, range.from, results]);
-  const [opened, open] = useState<Match>();
-  useLayoutEffect(() => { if (plan) open(undefined); }, [plan]);
-  const leftRow = gap && results!.rows[gap.left - range.from];
-  const trial = useMemo(() => {
-    if (!gap || opened !== leftRow) return;
-    try { return { plan: middlePlan(editor.snapshot, range, results!, selected, marks, editor.waits) }; }
-    catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
-  }, [gap, opened, leftRow, editor.snapshot, range, results, selected, marks, editor.waits]);
-  const overlay = trial ? trial.plan : plan;
-  const [raw, setRaw] = useState('');
-  const sec = gap ? (points.get(m) ?? '') : raw;
-  useLayoutEffect(() => setRaw(m.missing ? '' : m.start.toFixed(3)), [selected, m]);
-  const setSec = useCallback((value: string) => {
-    if (!gap) return setRaw(value);
-    setPoints(prev => { const next = new Map(prev); if (value) next.set(m, value); else next.delete(m); return next; });
-  }, [gap, m]);
-  const cursor = sec === '' ? NaN : Number(sec);
+  const { gap, insertion: trial, plan: overlay, sec, setSec, cursor, guideTime, focus } = fill;
   const { progress, timeline, playing, stop, bounds } = audio;
   const valid = cursor >= bounds.start - .0005 && cursor < bounds.end;
   const pick = useCallback((time: number) => {
     stop();
     setSec(time.toFixed(3));
   }, [stop, setSec]);
-  const guideTime = gap ? results!.rows[gap.left - range.from].start +
-    (results!.rows[gap.right - range.from].start - results!.rows[gap.left - range.from].start) *
-      (selected - gap.left) / (gap.right - gap.left) : m.start;
-  const { canvas, view, follow, setFollow, pan, zoom, frameRange } =
-    useWaveView(duration, editor.waveSpan, selected, guideTime, progress, pick);
-  const shown = useRef<EdgePlan['side']>(undefined);
-  useLayoutEffect(() => {
-    if (!plan) { shown.current = undefined; return; }
-    if (shown.current !== plan.side && plan.filled.length) {
-      shown.current = plan.side;
-      frameRange(plan.filled[0].start, plan.filled.at(-1)!.end);
-    }
-  }, [frameRange, plan]);
-  const rangeKey = trial && gap ? gap.left + ':' + gap.right : undefined;
-  const seen = useRef<string>(undefined);
-  useLayoutEffect(() => {
-    if (!rangeKey) { seen.current = undefined; return; }
-    if (trial?.plan && seen.current !== rangeKey) {
-      seen.current = rangeKey;
-      frameRange(trial.plan.start, trial.plan.end);
-    }
-  }, [rangeKey, trial, frameRange]);
+  const { canvas, view, follow, setFollow, pan, zoom } =
+    useWaveView(duration, editor.waveSpan, m, guideTime, progress, pick, focus);
   const { start, span } = view;
   const localStart = selected === range.from && selected > 0;
   const protectedFrame = range.protect && editor.snapshot.keyframes.some(k =>
@@ -149,18 +101,18 @@ export function AlignmentWave({ state, editor, audio, plan, closeEdge }: {
   return <>
     {gap && <div className="alignment-row middle-fill">
       <button type="button" className="btn-secondary btn-xs try-middle" aria-pressed={!!trial}
-        onClick={() => { closeEdge(); open(trial ? undefined : leftRow); }}>{trial ? '取消插线预览' : '预览中段插线'}</button>
+        onClick={fill.toggleMiddle}>{trial ? '取消插线预览' : '预览中段插线'}</button>
       <small>第 {gap.left + 1}、{gap.right + 1} 小节之间按小节数等分。可先给缺口内一个或多个小节标橙线。</small>
       {trial?.error && <small className="issue" role="alert">{trial.error}</small>}
       {trial?.plan && <>
         <small className="ghost-legend">固定内部参考 {trial.plan.references} 根 · 新插 {trial.plan.filled.length - trial.plan.references} 根 · 橙色虚线为参考，紫色为插线</small>
         <button type="button" className="btn-primary btn-xs use-middle"
-          onClick={() => { stop(); editor.fillMiddle(marks); open(undefined); }}>采用到草稿</button>
+          onClick={fill.adopt}>采用到草稿</button>
       </>}
     </div>}
     {editor.lastFill?.side === 'middle' && <div className="alignment-row">
       <small>中段插线草稿 · 第 {editor.lastFill.left + 2}–{editor.lastFill.right} 小节</small>
-      <button className="btn-secondary btn-xs undo-middle" onClick={() => { stop(); open(undefined); editor.undoFill(); }}>撤回上次插线</button>
+      <button className="btn-secondary btn-xs undo-middle" onClick={fill.undo}>撤回上次插线</button>
     </div>}
     <div className="alignment-row wave-actions">
       <button className="btn-secondary btn-xs" onClick={() => listen(start)}>从左沿听</button>

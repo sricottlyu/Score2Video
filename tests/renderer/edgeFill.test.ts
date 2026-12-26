@@ -1,7 +1,9 @@
 import { beforeAll, expect, it } from 'vitest';
-import { edgeReference, extendDraft, fillAuditionTempo } from '@core/alignment/edgeFill';
+import { applyFill, extendDraft, revertFill } from '@core/alignment/fillDraft';
+import { middlePlan } from '@core/alignment/middleFill';
+import { edgeReference } from '@core/alignment/edgeFill';
 import type { Match } from '@core/alignment/guide';
-import { makeProposal } from '@core/alignment/proposal';
+import { makeProposal, previewAlignment } from '@core/alignment/proposal';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import { TempoMap } from '@core/tempo/tempoMap';
 import { useProjectStore } from '@renderer/store/projectStore';
@@ -100,10 +102,41 @@ it('曲中有缺口时，试听仍按各自选择的首尾速度，保留中段�
   const rows = Array.from({ length: 7 }, (_, i) => bar(5 + 2 * i, i !== 2 && i !== 4));
   const start = edgeReference(snapshot, range, rows, 'start')!.plan(120)!;
   const end = edgeReference(snapshot, range, rows, 'end')!.plan(80)!;
-  const tempo = fillAuditionTempo(snapshot, [start, end]);
+  const a = extendDraft(snapshot, range, { rows, pins: {} }, {}, {}, start);
+  const b = extendDraft(a.snapshot, a.range, a.results, {}, {}, end);
+  const { tempo, next } = previewAlignment(b.snapshot, b.range, b.results, {});
+  expect(next).toBeUndefined();
   expect(tempo.bpmAtBeat(2)).toBeCloseTo(120);
   expect(tempo.beatToTimeSec(8)).toBeCloseTo(4.75);
   expect(tempo.bpmAtBeat(16)).toBeCloseTo(140);
   expect(tempo.bpmAtBeat(24)).toBeCloseTo(80);
   expect(snapshot.keyframes).toHaveLength(2);
+});
+
+it('先插线再跳过曲首，逆序撤回保留原行、手工锁定和后来编辑的停留', () => {
+  const { snapshot, range } = setup(10, 19);
+  const rows = Array.from({ length: 10 }, (_, i) => bar(2 * (i - 2), i < 3 || i === 6));
+  const anchors = { 4: 4 };
+  const draft = { snapshot, range, results: { rows, pins: anchors }, anchors, waits: {}, selected: 6 };
+  const mid = middlePlan(snapshot, range, draft.results, 6, { 6: '8.15' });
+  const a = applyFill(draft, mid);
+  expect(() => applyFill(a.next, mid)).toThrow(/已变化/);
+  const b = applyFill(a.next, edgeReference(snapshot, range, a.next.results.rows, 'start')!.plan(120)!);
+  expect(b.next.results.rows[4].start).toBe(8.15);
+  expect(b.next.anchors).toEqual({ 2: 4 });
+  const c = revertFill({ ...b.next, waits: { 5: .32 } }, b.step);
+  const original = revertFill(c, a.step);
+  expect(original.results.rows).toEqual(rows);
+  expect(original.results.rows[6]).toBe(rows[6]);
+  expect(original.selected).toBe(6);
+  expect(original.waits).toEqual({ 7: .32 });
+  expect(original.anchors).toEqual(anchors);
+});
+
+it('补齐不会把已经决定按变速吸收的额外录音再扣一遍', () => {
+  const { snapshot, range } = setup(5, 14);
+  const rows = [bar(0, true), bar(0, true), { ...bar(4), gap: 1 }, { ...bar(6), gap: .2 }, bar(8)];
+  const ref = edgeReference(snapshot, range, rows, 'start', { 2: 0, 3: 0 })!;
+  expect(ref.bpm).toBe(120);
+  expect(ref.plan(ref.bpm)!.filled.map(m => m.start)).toEqual([0, 2]);
 });

@@ -1,0 +1,61 @@
+const assert = require('node:assert/strict');
+
+module.exports = async function reviewPages({ click, run, wait, enter, analyze, track, point, pause }) {
+  // 用扩展草稿检查远处的谱面分片。留在草稿内，不向测试工程写入演奏顺序。
+  await click('.align-dialog footer button:first-of-type');
+  await wait('!document.querySelector(".alignment-review")');
+  await click('.arrange-options summary');
+  for (const last of [9, 18, 36, 72]) {
+    await enter('[aria-label="调整结束小节"]', last);
+    await click('.arrange-options button');
+    await wait('document.querySelector(".align-dialog fieldset label:nth-child(2) input").valueAsNumber === ' + last * 2);
+  }
+  await click('.arrange-options summary');
+  await click(analyze);
+  await wait('document.querySelector(".review-pages small")?.innerText.includes("/ 144") && document.querySelectorAll(".review-page button").length === 24');
+  await run('if(document.querySelector(".review-filter input").checked) document.querySelector(".review-filter input").click()');
+  await click('.alignment-list button:nth-child(47)');
+  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 47 小节'");
+  await run('window.failLayout = true');
+  await click('.review-pages button:last-child');
+  await wait('document.querySelector(".review-error button")');
+  await click('.review-error button');
+  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 49 小节'");
+  await click('.review-pages button:first-child');
+  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 48 小节'");
+  await wait('document.querySelector(".alignment-sheet").scrollLeft > 1000');
+  await wait(`[...document.querySelectorAll('.review-layer svg')].some(svg => {
+    const frame = document.querySelector('.alignment-sheet').getBoundingClientRect();
+    const rect = svg.getBoundingClientRect();
+    return rect.right > frame.left && rect.left < frame.right;
+  })`);
+  await click(track);
+  await click('.review-options button:nth-child(2)');
+  await click(track);
+  await wait('document.querySelectorAll(".review-badges span").length === 3 && document.querySelector(".review-layer svg")');
+  await run('window.pageFixture = true');
+  await click(analyze);
+  await wait('!window.pageFixture && document.querySelector(".alignment-sheet[aria-busy=false] svg")');
+  assert.equal(await run('window.activeLayouts.size'), 1, '重试、跳转和重算后只保留当前页的排版器');
+  await click(point);
+  await wait('window.activeOutputs() === 1 && document.querySelector(".review-standby svg")');
+  assert.equal(await run('window.activeLayouts.size'), 2, '仅在临近段末多准备一页');
+  await click(pause);
+  await wait('!document.querySelector(".review-standby") && !window.audible()');
+  assert.equal(await run('window.activeLayouts.size'), 1, '暂停时释放预排页面');
+  await click(point);
+  await wait('window.activeOutputs() === 1 && document.querySelector(".review-standby svg")');
+  await run('window.preparedPage = document.querySelector(".review-standby"); true');
+  await wait('document.querySelector(".review-position strong")?.innerText.includes("第 49 小节")');
+  assert(await run(`window.preparedPage === document.querySelector('.alignment-sheet') &&
+    window.preparedPage.querySelector('svg') && window.activeOutputs() === 1 &&
+    window.preparedPage.querySelector('[aria-current]')?.ariaLabel === '第 49 小节' &&
+    !document.querySelector('.review-standby')`), '翻段时应直接使用预排好的谱面并释放旧页');
+  assert(await run('document.querySelector(".review-controls").innerText.includes("第 48 小节")'), '播放翻页不改变编辑目标');
+  await run('delete window.preparedPage');
+  await click('.align-dialog header [aria-label="关闭"]');
+  await wait('!window.audible() && !document.querySelector(".align-dialog")');
+  assert.equal(await run('window.activeLayouts.size'), 0, '关闭弹窗释放所有排版器');
+  await run('window.Worker = window.originalWorker; delete window.originalWorker; delete window.activeLayouts; true');
+  console.log('长谱跳转、排版异常重试、跨段复用、暂停与释放备用页通过');
+};

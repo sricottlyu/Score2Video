@@ -33,6 +33,10 @@ export interface Match {
   reference?: true; // 中段试算中固定的橙线或受保护起点，不等于新建用户锁定。
 }
 
+// 行按选区排列，锁定、停留和用户输入始终以整首曲子的演奏小节索引为键。
+export type BarTimes = Record<number, number>;
+export interface AlignmentResults { rows: Match[]; pins: BarTimes }
+
 export interface MatchRequest {
   bars: GuideBar[];
   pins: Record<number, number>;

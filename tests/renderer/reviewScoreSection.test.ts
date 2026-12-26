@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { loadAndPrepareAlphaTex } from '@core/score/scoreLoader';
-import { reviewScoreSection } from '../../src/renderer/src/components/alignment/reviewScoreSection';
+import { reviewPageSize, reviewScoreSection } from '../../src/renderer/src/components/alignment/reviewScoreSection';
 
 describe('长曲谱只读显示副本', () => {
   const score = () => loadAndPrepareAlphaTex('0.6.1 | 0.6.1 | 0.6.1 | 0.6.1').unrolledScore;
   const notes = (s: ReturnType<typeof score>) => s.tracks[0].staves[0].bars.map(b => b.voices[0].beats[0].notes[0]);
+  it.each([
+    [9, 3, 9], [80, 3, 80], [81, 3, 24], [144, 3, 24], [228, 5, 12],
+    [228, 6, 8], [40, 6, 40], [41, 6, 8], [5, 50, 5]
+  ])('%i 小节、%i 轨的每段长度为 %i，不超过总长', (bars, tracks, size) => {
+    expect(reviewPageSize(bars, tracks)).toBe(size);
+  });
+
   it('短谱不克隆', () => {
     const s = score();
     expect(reviewScoreSection(s, 0, 24)).toBe(s);

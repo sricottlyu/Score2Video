@@ -1,25 +1,54 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import type { Match } from '@core/alignment/guide';
 import { waveView, zoomAt, type WaveView } from './reviewTimeline';
 import type { ReviewAudio } from './useReviewAudio';
 
-export function useWaveView(duration: number, preferred: RefObject<number>, index: number,
-  start: number, progress: ReviewAudio['progress'], pick: (time: number) => void) {
+interface TrialFocus { key: string; start?: number; end?: number }
+interface SavedView { row: Match; view: WaveView; follow: boolean; key?: string }
+
+export function useWaveView(duration: number, preferred: RefObject<number>, row: Match,
+  start: number, progress: ReviewAudio['progress'], pick: (time: number) => void, trial?: TrialFocus) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState(() => waveView(duration, preferred.current, start));
   const [follow, setFollow] = useState(true);
   // 同一帧可能收到多次触控板事件，以最近一次手势结果为基准。
   const latest = useRef(view);
+  const target = useRef(row);
+  const saved = useRef<SavedView>(undefined);
   const show = useCallback((next: WaveView) => {
     const current = latest.current;
     if (next.start === current.start && next.span === current.span) return;
     latest.current = next;
-    preferred.current = next.span;
+    if (!saved.current) preferred.current = next.span;
     setView(next);
   }, [preferred]);
 
+  // 试算只是临时查看。第一次可见时缩放一次，输入 BPM 或改橙线时尊重用户手动平移。
+  const key = trial?.key, a = trial?.start, b = trial?.end;
   useLayoutEffect(() => {
-    show(waveView(duration, latest.current.span, start));
-  }, [duration, index, start, show]);
+    const changed = target.current !== row;
+    if (key) {
+      saved.current ??= { row: target.current, view: latest.current, follow };
+      if (saved.current.key !== key && a !== undefined && b !== undefined) {
+        const left = Math.max(0, a), right = Math.min(duration, b);
+        if (right > left) {
+          setFollow(false);
+          show(waveView(duration, Math.max((right - left) * 1.15, 2), (left + right) / 2));
+          saved.current.key = key;
+        }
+      } else if (changed && (start < latest.current.start || start > latest.current.start + latest.current.span)) {
+        show(waveView(duration, latest.current.span, start));
+      }
+    } else if (saved.current) {
+      const before = saved.current;
+      saved.current = undefined;
+      setFollow(before.follow);
+      show(before.row === row ? before.view : waveView(duration, before.view.span, start));
+    } else if (changed) {
+      show(waveView(duration, latest.current.span, start));
+    }
+    target.current = row;
+  }, [duration, row, start, key, a, b, follow, show]);
 
   useLayoutEffect(() => {
     if (!follow) return;
@@ -104,13 +133,6 @@ export function useWaveView(duration: number, preferred: RefObject<number>, inde
     show(waveView(duration, view.span >= duration ? Math.min(10, duration / 3) : view.span, time));
   }
 
-  const frameRange = useCallback((a: number, b: number) => {
-    const left = Math.max(0, a), right = Math.min(duration, b);
-    if (right <= left) return;
-    setFollow(false);
-    show(waveView(duration, Math.max((right - left) * 1.15, 2), (left + right) / 2, .5));
-  }, [duration, show]);
-
   function zoom(span: number, cursor: number) {
     const head = progress.read()?.seconds;
     const focus = follow && head !== undefined ? head : cursor;
@@ -118,5 +140,5 @@ export function useWaveView(duration: number, preferred: RefObject<number>, inde
     show(zoomAt(view, duration, span, fraction >= 0 && fraction <= 1 ? fraction : .5));
   }
 
-  return { canvas, view, follow, setFollow, pan, zoom, frameRange };
+  return { canvas, view, follow, setFollow, pan, zoom };
 }

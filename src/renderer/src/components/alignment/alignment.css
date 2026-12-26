@@ -138,11 +138,13 @@
 .review-options label:hover { background: #314358; }
 .review-options small { white-space: nowrap; margin-left: auto; }
 
-.alignment-sheet {
-  flex: 1 0 132px;
-  height: 0;
+.review-book { flex: 1 0 132px; height: 0; min-width: 0; position: relative; }
+.review-standby { opacity: 0; pointer-events: none; }
+.alignment-sheet, .review-standby {
+  position: absolute;
+  inset: 0;
   overflow: auto;
-  position: relative;
+  contain: content;
   background: #fafaf8;
   color: #152337;
   border-radius: 7px;
@@ -288,6 +290,12 @@
 .edge-ghost line { stroke: #dfa9ff; stroke-width: 2; stroke-dasharray: 5 3; }
 .edge-ghost .ghost-reference { stroke: #ffb157; }
 .ghost-legend { color: #dfa9ff; }
-.edge-fill .bpm-drag { display: inline-flex; align-items: center; width: clamp(75px, 10vw, 140px); min-height: 24px; cursor: ew-resize; touch-action: none; }
-.edge-fill .bpm-range { width: 100%; margin: 0; accent-color: #b485de; pointer-events: none; }
+.edge-fill .bpm-range {
+  width: clamp(75px, 10vw, 140px);
+  min-height: 24px;
+  margin: 0;
+  accent-color: #b485de;
+  cursor: ew-resize;
+  touch-action: none;
+}
 .review-updating { position: sticky; left: 5px; bottom: 4px; padding: 2px 6px; color: #173759; background: #e6f1fc; border-radius: 4px; pointer-events: none; }
