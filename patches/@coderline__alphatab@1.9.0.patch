@@ -1,0 +1,39 @@
+diff --git a/dist/alphaTab.core.mjs b/dist/alphaTab.core.mjs
+index c02bd31c8de1f087c8f0071c57e21b661e3a05ae..f912b443f0d443c0df69c5f51a0102b10923abba 100644
+--- a/dist/alphaTab.core.mjs
++++ b/dist/alphaTab.core.mjs
+@@ -45384,6 +45384,7 @@ class BrowserUiFacade {
+ 	_barToElementLookup = /* @__PURE__ */ new Map();
+ 	_resultIdToElementLookup = /* @__PURE__ */ new Map();
+ 	_webFont;
++	_unsubscribeWebFont;
+ 	/**
+ 	* Detached partials are kept for fast scroll-back up to this many viewport areas; older ones are
+ 	* released and rendered again when they become visible.
+@@ -45515,6 +45516,8 @@ class BrowserUiFacade {
+ 	}
+ 	destroy() {
+ 		this._isDestroyed = true;
++		this._unsubscribeWebFont?.();
++		this._unsubscribeWebFont = void 0;
+ 		this._intersectionObserver.disconnect();
+ 		const element = this.rootContainer.element;
+ 		element.innerHTML = "";
+@@ -45639,7 +45642,7 @@ class BrowserUiFacade {
+ 		const registeredWebFonts = BrowserUiFacade._registeredWebFonts;
+ 		if (registeredWebFonts.has(hash)) {
+ 			const webFont = registeredWebFonts.get(hash);
+-			webFont.checker.fontLoaded.on(this._onFontLoaded.bind(this));
++			this._unsubscribeWebFont = webFont.checker.fontLoaded.on(this._onFontLoaded.bind(this));
+ 			this._createStyleElement(webFont, root);
+ 			this._webFont = webFont;
+ 			return;
+@@ -45669,7 +45672,7 @@ class BrowserUiFacade {
+                 overflow: visible !important;
+             }`;
+ 		const checker = new FontLoadingChecker([familyName]);
+-		checker.fontLoaded.on(this._onFontLoaded.bind(this));
++		this._unsubscribeWebFont = checker.fontLoaded.on(this._onFontLoaded.bind(this));
+ 		this._fontCheckers.set(familyName, checker);
+ 		checker.checkForFontAvailability();
+ 		const webFont = {

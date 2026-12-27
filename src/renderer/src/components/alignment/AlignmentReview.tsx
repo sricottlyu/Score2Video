@@ -104,6 +104,9 @@ export function AlignmentReview({ state, editor }: { state: ProjectStoreState; e
   const match = results!.rows[selected - range.from];
   const selection = useReviewTracks(editor);
   const audio = useReviewAudio(state, editor, selection.tracks);
+  useEffect(() => {
+    window.score2videoApi?.reportAlignment?.(audio.playing ?? 'review', selection.tracks.length);
+  }, [audio.playing, selection.tracks]);
   const trial = useFillPreview(editor, audio.stop);
   const [fit, setFit] = useState(false);
 

@@ -15,10 +15,14 @@ export const IPC_CHANNELS = {
   RECOVERY_WRITE: 'score2video:recovery-write',
   RECOVERY_READ: 'score2video:recovery-read',
   RECOVERY_DISCARD: 'score2video:recovery-discard',
+  ALIGNMENT_ACTIVITY: 'score2video:alignment-activity',
   CLOSE_READY: 'score2video:close-ready',
   CLOSE_REQUEST: 'score2video:close-request',
   CLOSE_RESPONSE: 'score2video:close-response'
 } as const;
+
+export const ALIGNMENT_ACTIVITIES = ['idle', 'alignment', 'analysis', 'review', 'recording', 'paused', 'score'] as const;
+export type AlignmentActivity = typeof ALIGNMENT_ACTIVITIES[number];
 
 export interface BinaryFilePayload {
   filePath: string;
@@ -88,6 +92,7 @@ export interface Score2VideoDesktopApi {
   writeRecovery: (request: RecoveryRequest) => Promise<void>;
   readRecovery: (copy: RecoveryCopy) => Promise<string>;
   discardRecovery: (projectId: string, throughId?: string) => Promise<void>;
+  reportAlignment: (activity: AlignmentActivity, trackCount?: number) => void;
   onClose: (confirm: () => Promise<boolean>) => () => void;
   // 解析拖拽进窗口的本地 File 对象磁盘路径
   getPathForFile: (file: File) => string;

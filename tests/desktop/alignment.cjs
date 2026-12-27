@@ -371,7 +371,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await click(point);
   await wait('window.activeOutputs() === 1');
   await wait('!window.audible() && !document.querySelector(".review-position")', 2500);
-  await require('./reviewPages.cjs')({ click, run, wait, enter, analyze, track, point, pause });
+  await require('./reviewPages.cjs')({ click, run, wait, enter, analyze, track, point, pause, win });
   await click(open);
   await wait('document.querySelector(".align-dialog[open]")');
   await click(analyze);

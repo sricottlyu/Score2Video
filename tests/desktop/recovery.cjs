@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 
 // 使用真实计时器和主进程。在副本落盘后重新载入工作站，模拟内存里的编辑全部丢失。
-module.exports = async function verifyRecovery({ page, run, click, wait, key, target }) {
+module.exports = async function verifyRecovery({ page, run, click, wait, key, target, unexpectedExit }) {
   const isOpen = 'document.querySelector(".project-recovery[open]")';
   const count = '(await window.score2videoApi.listProjects()).recoveries.length';
   const reload = () => new Promise(resolve => {
@@ -19,7 +19,7 @@ module.exports = async function verifyRecovery({ page, run, click, wait, key, ta
   }`);
   await wait('(await window.score2videoApi.listProjects()).interval === 30');
   await wait(count + ' === 1', 40000);
-  await reload();
+  await require('./rendererExit.cjs')({ page, run, unexpectedExit });
   await wait(isOpen);
   await click('.project-recovery .panel-section-header button');
   await wait('!' + isOpen);

@@ -4,13 +4,16 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@coderline/alphatab@1.9.0': 99aa60daee8b7f047c4c25910c5cb7b0cd9662f44f74248df36e661b51f56a1d
+
 importers:
 
   .:
     dependencies:
       '@coderline/alphatab':
         specifier: ^1.9.0
-        version: 1.9.0(@coderline/alphatab-vite@1.9.0(vite@6.4.6(@types/node@22.20.8)))
+        version: 1.9.0(patch_hash=99aa60daee8b7f047c4c25910c5cb7b0cd9662f44f74248df36e661b51f56a1d)(@coderline/alphatab-vite@1.9.0(vite@6.4.6(@types/node@22.20.8)))
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -1276,7 +1279,7 @@ snapshots:
       magic-string: 1.4.5
       vite: 6.4.6(@types/node@22.20.8)
 
-  '@coderline/alphatab@1.9.0(@coderline/alphatab-vite@1.9.0(vite@6.4.6(@types/node@22.20.8)))':
+  '@coderline/alphatab@1.9.0(patch_hash=99aa60daee8b7f047c4c25910c5cb7b0cd9662f44f74248df36e661b51f56a1d)(@coderline/alphatab-vite@1.9.0(vite@6.4.6(@types/node@22.20.8)))':
     optionalDependencies:
       '@coderline/alphatab-vite': 1.9.0(vite@6.4.6(@types/node@22.20.8))
 

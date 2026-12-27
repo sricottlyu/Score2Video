@@ -58,7 +58,10 @@ function AlignmentDialog({ state, close }: { state: ProjectStoreState; close: ()
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
-    return () => node.close();
+    return () => {
+      node.close();
+      window.score2videoApi?.reportAlignment?.('idle');
+    };
   }, []);
   const changed = snapshot.playOrder !== state.snapshot.playOrder;
   const status = preview?.next;
@@ -68,6 +71,9 @@ function AlignmentDialog({ state, close }: { state: ProjectStoreState; close: ()
     ? Math.min(audio.offsetSec + audio.durationSec, audio.clipEndSec) - preview.tempo.getScoreEndTimeSec() : 0;
   const disabled = progress !== null;
   const row = results?.rows[selected - range.from];
+  useEffect(() => {
+    if (disabled || !row) window.score2videoApi?.reportAlignment?.(disabled ? 'analysis' : 'alignment');
+  }, [disabled, row]);
 
   return <dialog className="align-dialog" data-expanded={expanded && !disabled && !!row} ref={dialog} aria-label="自动对轨"
     onCancel={e => { e.preventDefault(); close(); }} onKeyDown={e => e.stopPropagation()}>

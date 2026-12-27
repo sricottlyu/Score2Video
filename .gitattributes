@@ -1,0 +1,2 @@
+# 补丁的上下文行以空格和上游原始缩进开头，统一换行以保证锁文件摘要一致。
+patches/*.patch text eol=lf whitespace=-space-before-tab

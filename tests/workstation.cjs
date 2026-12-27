@@ -55,7 +55,8 @@ app.once('browser-window-created', (_, win) => {
   page.on('console-message', event => {
     if (event.level === 'error') console.error(event.message);
   });
-  page.once('render-process-gone', (_, info) => fail(info.reason));
+  const unexpectedExit = (_, info) => fail(info.reason);
+  page.on('render-process-gone', unexpectedExit);
   page.once('did-finish-load', async () => {
     const run = code => page.executeJavaScript(code, true);
     const wait = (code, timeout = 10000) => run(`(async () => {
@@ -88,7 +89,7 @@ app.once('browser-window-created', (_, win) => {
       await click('.empty-stage-actions .btn-secondary');
       await wait('document.querySelector(".alphatab-host svg") && document.title.startsWith("*")');
       if (recovery) {
-        await require('./desktop/recovery.cjs')({ page, run, click, wait, key, target });
+        await require('./desktop/recovery.cjs')({ page, run, click, wait, key, target, unexpectedExit });
         return app.exit(0);
       }
       await key('s');

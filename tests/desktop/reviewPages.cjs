@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 
-module.exports = async function reviewPages({ click, run, wait, enter, analyze, track, point, pause }) {
+module.exports = async function reviewPages({ click, run, wait, enter, analyze, track, point, pause, win }) {
   // 用扩展草稿检查远处的谱面分片。留在草稿内，不向测试工程写入演奏顺序。
   await click('.align-dialog footer button:first-of-type');
   await wait('!document.querySelector(".alignment-review")');
@@ -16,6 +16,8 @@ module.exports = async function reviewPages({ click, run, wait, enter, analyze, 
   await run('if(document.querySelector(".review-filter input").checked) document.querySelector(".review-filter input").click()');
   await click('.alignment-list button:nth-child(47)');
   await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 47 小节'");
+  // 记录旧页的容器，弱引用本身不阻止回收。仅终止线程还不足以释放已销毁的谱面。
+  await run('window.oldPage = new WeakRef(document.querySelector(".alignment-sheet .review-layer > div")); true');
   await run('window.failLayout = true');
   await click('.review-pages button:last-child');
   await wait('document.querySelector(".review-error button")');
@@ -56,6 +58,15 @@ module.exports = async function reviewPages({ click, run, wait, enter, analyze, 
   await click('.align-dialog header [aria-label="关闭"]');
   await wait('!window.audible() && !document.querySelector(".align-dialog")');
   assert.equal(await run('window.activeLayouts.size'), 0, '关闭弹窗释放所有排版器');
+  const devtools = win.webContents.debugger;
+  devtools.attach('1.3');
+  try {
+    await devtools.sendCommand('HeapProfiler.collectGarbage');
+    assert(await run('!window.oldPage.deref()'), '对轨旧页在关闭弹窗后仍被引用');
+  } finally {
+    devtools.detach();
+    await run('delete window.oldPage');
+  }
   await run('window.Worker = window.originalWorker; delete window.originalWorker; delete window.activeLayouts; true');
   console.log('长谱跳转、排版异常重试、跨段复用、暂停与释放备用页通过');
 };

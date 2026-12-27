@@ -20,6 +20,7 @@ const desktopApi: Score2VideoDesktopApi = {
   writeRecovery: request => ipcRenderer.invoke(IPC_CHANNELS.RECOVERY_WRITE, request),
   readRecovery: copy => ipcRenderer.invoke(IPC_CHANNELS.RECOVERY_READ, copy),
   discardRecovery: (id, through) => ipcRenderer.invoke(IPC_CHANNELS.RECOVERY_DISCARD, id, through),
+  reportAlignment: (activity, tracks = 0) => ipcRenderer.send(IPC_CHANNELS.ALIGNMENT_ACTIVITY, activity, tracks),
   onClose: confirm => {
     const respond = async () => {
       let allow = false;

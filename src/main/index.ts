@@ -3,6 +3,7 @@ import { app, BrowserWindow } from 'electron';
 import { IPC_CHANNELS } from '@shared/ipcTypes';
 import { registerBankHandlers } from './bankHandlers';
 import { registerIpcHandlers } from './ipcHandlers';
+import { monitorRenderer } from './rendererExit';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -54,6 +55,7 @@ function createMainWindow(): void {
   // 隐藏默认顶部英文菜单栏，保持工作区简洁
   mainWindow.removeMenu();
   protectClose(mainWindow);
+  monitorRenderer(mainWindow);
 
   const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
   if (rendererUrl) {
