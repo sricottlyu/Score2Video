@@ -49,12 +49,13 @@
 - 较长或音轨较多的曲谱分段显示。点列表或「上一段谱面」「下一段谱面」可跳转。播放接近段末时会提前准备下一段，切换显示音轨不会改变分段。
 - 从波形左沿或橙线开始试听，可暂停和继续。录音跨过画面右沿会继续播放，直到裁剪终点或文件结束。白线显示录音位置，谱面用绿色标出当前小节和拍位。蓝色是编辑目标，点「定位此节」才会把它切到正在听的小节。只有候选结果时，拍位标为估计。没有匹配的部分不显示推测的小节号。
 - 在波形上拖动、滚轮滚动或双指滑动平移，捏合、按住 Ctrl 滚动或拖动缩放条可连续缩放。全曲总览始终显示整段录音，点选或拖动可快速跳转视野。手动平移时录音继续播放，勾选「跟随」回到白线。全曲视图减少小节线，放大后显示细拍。
-- 点波形标出本小节第一拍，也可输入录音文件内的秒数。「从橙线听」核对后点「锁定起点并重算」。未匹配小节起点留空，仍可看谱取点。误点后选「删除橙线」可清空临时起点，不重算、不解锁。局部分析固定与相邻区间相接的位置。
+- 点波形标出本小节第一拍，也可输入录音文件内的秒数。「从橙线听」核对后点「锁定起点并重算」。未匹配小节起点留空，仍可看谱取点。误点后，未匹配的小节可用「删除橙线」清空临时起点，已匹配的小节可用「还原橙线」回到上次分析的位置。两种操作都不触发重算，也不解除锁定。局部分析固定与相邻区间相接的位置。
 - **开头或结尾**连续未匹配时，取消时间保护并分析到相应曲端。点「补齐开头」或「补齐结尾」，核对相邻参考小节，输入或拖动参考 BPM。波形和全曲总览的紫色虚线随之移动。核对位置和跳过范围后点「采用到草稿」即可试听。只有完全超出可用录音的整小节才会跳过，部分缺音的小节保留并标出缺少的秒数。
 - **中间缺口**由两侧已定位小节的起点限定。选中缺口内任意一节，点「预览中段插线」。例如第 20–29 小节未匹配，第 19 到第 30 小节之间等分成 11 段，插入 10 根线。若已为第 20 小节标橙线，则保留该位置，在第 20 到第 30 小节之间插 9 根。可标多个橙线分段等分。橙色虚线表示固定参考，紫色虚线表示推算。请先核对是否存在重复或漏奏，再决定是否插线。
 - 点列表上方的「缺口」按钮可跳到下一处，连续未匹配的小节算一处。取消试算可恢复之前的波形视野和跟随开关。点「采用到草稿」后，已补区间可按新速度试听，即使别处还有缺口。草稿可按操作顺序逐步撤回，摘要沿用补齐前的编号，列表按当前顺序编号。
-- 锁定起点或重新分析会替换推算结果，已跳过的小节仍跳过。中途停止分析可保留原来的橙线。多出的录音可按变速处理或设置停留。处理完所有缺口与多余录音后，点「确认应用」一次写入工程，可一次撤销。
-- 检查「未匹配」「多出录音」「疑似重复」和「需核对」。保留多出的声音可选停留或变速。确实重复或漏奏时，填写首尾小节，选择「再演一遍」或「跳过这段」，重新分析。只改变工程里的演奏顺序，原始文件不变。起止都包含在所选小节内。
+- 对照谱面和录音确认漏奏或重复后，展开下方的**调整演奏顺序**，按当前演奏编号填入首尾小节（含两端），点「跳过这段」或「再演一遍」。左栏和谱面立即更新。标有「待重算」时可继续看谱、选轨、听谱和调整其他段。全部改好后手动点一次「重新分析」，再核对录音。
+- 展开「调整演奏顺序」可查看本次草稿的调整记录。编号按操作当时的顺序显示，最新的在前，包含补齐首尾时跳过的小节。重新分析后记录仍在。「撤回上次调整」按相反顺序回到该次调整前的草稿，之后的分析与编辑也会撤回。「重置草稿」清除本次对轨的全部调整。
+- 锁定起点或重新分析会替换推算结果。中途停止分析可保留原来的橙线。多出的录音可按变速处理或设置停留。处理完所有缺口与多余录音后，点「确认应用」一次写入工程，可一次撤销。原始曲谱和录音文件不变。
 - 有完整方案后可同时试听录音和候选节拍。确认前检查连音、首尾、拍号、偏移和待处理区间。取消会放弃草稿，确认后可整体撤销。遇到编曲差异、自由速度、长尾音、短片段或全曲速度相差很大时，建议缩小范围、设锚点或使用手动对轨。当前以小节线为主，不能自动识别任意小节内的删节或重复。
 
 ## 工程保存与恢复
@@ -63,6 +64,7 @@
 - 第 5 版 `.s2v` 内嵌原谱，保存画面、轨道、速度、停留、演奏顺序、录音对齐和混音。录音和自定义音源只存路径与内容指纹。换电脑时请一并带上这些文件，缺失时可单独定位或选目录搜索。
 - 打开第 1 至 4 版会沿用原有计时和声音设置。旧版按拍计时的曲线可选择「转为按秒编辑」，保留两端时间和速度，段内拍点可能变化。无法等时转换时按钮置灰，原曲线仍可播放。首次覆盖旧工程时另留一份带旧版本号的文件。以后每次覆盖会把上次存档留在同目录的 `.s2v.bak` 中，需要时可复制并改名为新的 `.s2v`。
 - 在「工程」设置自动恢复间隔。默认每分钟为有变化的工程写一份恢复副本，每个工程最多五份，未命名工程也适用。异常退出后可选择版本、打开原件或稍后处理。恢复副本不会覆盖正式文件，恢复后首次保存会询问路径。
+- 如果编辑界面意外退出，点「重新载入」后可选择已有的自动恢复副本或最近工程。尚未应用的对轨草稿不会写入工程或恢复副本。提示框会显示本机诊断文件 `last-renderer-exit.json` 的位置。只保留最近一次的时间、原因、退出码、内存采样、对轨状态和选轨数，不记录曲谱名、录音名或文件内容，不上传。
 
 ## 声音与音源库
 
@@ -83,9 +85,11 @@
 
 ## 开发与验证指令
 
+首次安装或拉取依赖变更后，请先运行 `pnpm install --frozen-lockfile`，再重新启动开发窗口。项目为 alphaTab 1.9.0 固定了[谱页销毁时释放字体订阅的修复](patches/@coderline__alphatab@1.9.0.patch)。升级依赖时请用桌面测试重新验证旧页回收。
+
 ```powershell
 # 安装依赖（含 Electron 二进制）
-pnpm install
+pnpm install --frozen-lockfile
 
 # 启动本地桌面开发环境
 pnpm run dev
@@ -166,12 +170,13 @@ Import the score and recording in Project, pause, then open Automatic Alignment.
 - Longer scores and scores with many tracks are displayed in sections. Use the list or the previous and next section buttons to jump. Playback prepares the next section in advance. Switching visible tracks preserves section boundaries.
 - Listen from the left edge of the waveform or the orange marker. Pause and resume as needed. Playback continues across the visible edge until the trim point or file end. The white line tracks the recording. Green shows the current measure and beat on the score. The blue editing target stays put until you choose to edit the playing measure. Partial results label beat positions as estimates and leave unmatched regions unnumbered.
 - Pan by dragging, scrolling or swiping with two fingers. Pinch, use Ctrl with the wheel or adjust the continuous zoom slider. Click or drag in the persistent full recording overview to reposition the detail view. Manual panning leaves playback running. Enable follow to return to the white line. The full view thins out barlines and zooming in reveals individual beats.
-- Click the waveform at the first beat of the selected measure or enter seconds within the recording. Listen from the orange marker, then lock the start and recalculate. Unmatched measures start with a blank field. If you click the wrong position, use Delete orange marker to clear the temporary point without unlocking or recalculating. Local alignment fixes boundaries shared with adjacent ranges.
+- Click the waveform at the first beat of the selected measure or enter seconds within the recording. Listen from the orange marker, then lock the start and recalculate. Unmatched measures start with a blank field. Delete the orange marker to clear a temporary point in an unmatched measure, or restore it to the last analyzed position in a matched measure. Both actions preserve pins without recalculating. Local alignment fixes boundaries shared with adjacent ranges.
 - For **unmatched measures at either end**, turn off time protection and include that end in the analysis. Choose to fill the beginning or end. Check the adjacent reference measure, then type or drag the reference BPM. Both waveforms show the predicted barlines as dashed purple lines. Check positions and skipped measures, then accept the fill into the draft to audition it. Only entire measures outside the usable recording are skipped. Partly recorded measures remain with their missing duration shown in seconds.
 - An **interior gap** spans the starts of its two surrounding matches. Select any missing measure in the gap and preview interior barlines. If measures 20–29 are missing, starts 19 and 30 enclose eleven intervals and ten new lines. Mark start 20 in orange to keep it and insert only nine lines between 20 and 30. Add more orange markers to divide the gap into separate intervals. Orange dashed lines mark fixed references and purple dashed lines show estimates. Check for repeats or omissions before interpolating.
 - The gap button above the list jumps to the next group of consecutive missing measures. Cancel a trial to restore the previous waveform view and follow setting. Once accepted into the draft, filled passages play at their new tempos even if other gaps remain. Undo fills in reverse order. Summaries use the original numbers for each operation and the list uses the current draft order.
-- Locking a start or rerunning analysis replaces estimates and keeps skipped measures out of the sequence. Stopping an analysis preserves earlier orange markers. Treat extra audio as a tempo change or a hold. After resolving every gap and extra passage, confirm the draft as one undoable project edit.
-- Review missing measures, extra audio, possible repeats and uncertain matches. Handle extra audio with a hold or tempo change. For repeats or omissions, enter the inclusive first and last measures, repeat or skip the range, then reanalyze. Only the project playback order changes. Original files stay intact.
+- After checking the score and recording for a repeat or omission, expand **Adjust playback order**. Enter the inclusive first and last measure numbers in the current playback order, then repeat or skip the range. The list and score change immediately. While reanalysis is pending, you can still read the score, select parts, audition notation and adjust more passages. Run analysis once when ready to check the recording.
+- Expand the playback order panel to review edits in this draft, newest first. Each entry uses the numbering at the time of the edit. The list includes skips from edge fills and survives reanalysis. Undo the most recent change to return to the preceding draft, including its analysis. This also undoes later analysis and edits. Reset clears all changes in this alignment session.
+- Pinning a start or rerunning analysis replaces estimates. Stopping analysis preserves earlier orange markers. Treat extra audio as a tempo change or a hold. After resolving all gaps and extra passages, confirm the draft as one undoable project edit. Original score and audio files remain unchanged.
 - Audition the complete proposal with its click track. Check ties, boundaries, meters, offset and unresolved regions before applying. Cancel drops the draft. Undo reverts a confirmed proposal in one step. For arrangement differences, free timing, long releases, fragments or large tempo changes, narrow the range, add anchors or align manually. Detection focuses on barlines and cannot infer arbitrary cuts or repeats inside a bar.
 
 ## Projects and recovery
@@ -180,6 +185,7 @@ Import the score and recording in Project, pause, then open Automatic Alignment.
 - Version 5 embeds the score and saves appearance, tracks, tempo, holds, playback order, alignment and mix. Recordings and custom banks are referenced by path and content fingerprint. Take these files with you when moving computers. Relink a file or search a folder if an asset is missing.
 - Versions 1–4 keep their timing and audio behavior. Converting a legacy beat-based curve to elapsed time preserves both endpoint times and tempos. Interior beats may move. If the duration cannot be preserved, conversion is disabled and the original curve still plays. The first overwrite of an older project keeps a versioned copy. Subsequent saves keep the previous revision in a sibling `.s2v.bak` file. Copy it to a new `.s2v` filename to open it.
 - Set the recovery interval in Project. By default, changes are backed up once a minute, with up to five copies per project, including unnamed projects. After an interruption, pick a revision, open the original or defer. Recovery keeps the original intact and asks for a destination on the next save.
+- If the editor process exits unexpectedly, choose Reload to access existing recovery copies and recent projects. Unapplied alignment drafts are excluded from saves and recovery. The prompt shows the location of `last-renderer-exit.json`. Only the latest time, reason, exit code, memory sample, alignment state and selected track count are kept locally. No score names, recording names or file content are collected or uploaded.
 
 ## Sound and banks
 
@@ -200,9 +206,11 @@ See the [phase 3 design](docs/superpowers/specs/2026-12-19-phase3.md#english) an
 
 ## Development Commands
 
+On first setup or after pulling dependency changes, run `pnpm install --frozen-lockfile` and restart the development window. The project pins a [font subscription cleanup fix](patches/@coderline__alphatab@1.9.0.patch) for alphaTab 1.9.0. When upgrading, run the desktop tests to verify old pages are collectible.
+
 ```powershell
 # Install dependencies (including Electron binary)
-pnpm install
+pnpm install --frozen-lockfile
 
 # Launch local desktop dev environment
 pnpm run dev

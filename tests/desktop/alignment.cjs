@@ -34,7 +34,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await click(open);
   await wait('document.querySelector(".align-dialog[open]")');
   // 生产页使用本地文件协议，需实际验证已启动后台排版，避免悄悄退回主线程。
-  await run(`window.originalWorker = window.Worker; window.layoutWorkers = 0; window.activeLayouts = new Set();
+  await run(`window.originalWorker = window.Worker; window.layoutWorkers = 0; window.analysisCalls = 0; window.activeLayouts = new Set();
     window.Worker = class extends Worker {
       constructor(url, options) {
         super(url, options);
@@ -65,6 +65,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
         super.terminate();
       }
       postMessage(...args) {
+        if (args[0]?.request) window.analysisCalls++;
         if (window.holdAnalysis && args[0]?.request) {
           window.holdAnalysis = false;
           return; // 模拟尚未收到结果时主动停止重算
@@ -102,7 +103,8 @@ async function checkAlignment({ click, run, wait, key, win }) {
   const capture = async name => {
     if (!process.argv.includes('--inspect-alignment')) return;
     await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
-    const image = await win.webContents.capturePage();
+    const shot = await win.webContents.capturePage();
+    const image = shot.resize({ width: win.getContentSize()[0] });
     require('node:fs').writeFileSync(require('node:path').resolve('out/' + name + '.png'), image.toPNG());
   };
   const active = '.review-page button[aria-pressed=true]';
@@ -260,6 +262,9 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await wait('!document.title.startsWith("*")');
   await click(open);
   await wait('document.querySelector(".align-dialog[open]")');
+  await resize(win.getMinimumSize());
+  await require('./arrangement.cjs')({ click, wait, run, enter, capture, analyze, apply });
+  await resize(originalSize);
   // 局部范围末尾删节后仍能看到重算结果，原工程保持九小节。
   await enter('.align-dialog fieldset label:nth-child(2) input', 6);
   await click('.arrange-options summary');
@@ -347,10 +352,12 @@ async function checkAlignment({ click, run, wait, key, win }) {
   };
   await previewTail();
   await capture('alignment-fill');
+  assert(await run('document.querySelector(".arrange-history")?.textContent.includes("跳过第 7–9 小节")'));
   await click('.listen-fill');
   await wait('window.activeOutputs() === 1 && document.querySelector(".review-position strong")?.innerText.includes("第 6 小节")');
   await click('.undo-fill');
   await wait('!window.audible() && document.querySelectorAll(".review-page button").length === 9 && document.querySelector("[data-edge=end]")');
+  assert(!await run('document.querySelector(".arrange-history")'), '撤回补齐应同步移除跳过记录');
   await click('.alignment-sidebar input');
   await click('.review-filter button');
   await wait('document.querySelector(".alignment-list button[aria-pressed=true]")?.innerText.includes("未匹配")');

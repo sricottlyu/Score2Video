@@ -5,6 +5,7 @@ import { deriveTiming } from '@renderer/store/projectEdits';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 import type { Editor } from './useAlignment';
+import { TempoMap } from '@core/tempo/tempoMap';
 import { recordingBounds } from '@core/alignment/guide';
 import { reviewTimeline, scoreLocation, type ScoreLocation } from './reviewTimeline';
 
@@ -31,13 +32,13 @@ function createProgress() {
 }
 
 export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks: number[]) {
-  const { score, selected, range } = editor;
-  const preview = editor.preview!;
-  const draft = preview.next ?? editor.snapshot;
+  const { score, selected, range, preview } = editor;
+  const draft = preview?.next ?? editor.snapshot;
   const audio = draft.externalAudio!;
-  const { tempo, rows, next } = preview;
-  const timeline = useMemo(() => reviewTimeline(rows, range.from, tempo, next?.externalAudio?.offsetSec),
-    [rows, range.from, tempo, next]);
+  // 新顺序尚未识别时只按曲谱自身的节奏试听，不猜录音位置。
+  const tempo = useMemo(() => preview?.tempo ?? new TempoMap(draft), [preview, draft]);
+  const timeline = useMemo(() => reviewTimeline(preview?.rows ?? [], range.from, tempo, preview?.next?.externalAudio?.offsetSec),
+    [preview, range.from, tempo]);
   const [playing, setPlaying] = useState<Mode>();
   const [warning, setWarning] = useState('');
   const session = useRef(state);
@@ -96,7 +97,7 @@ export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks:
   function listenRecording(start: number, clicks: boolean) {
     const snapshot: EditableProjectSnapshot = { ...draft, countInEnabled: false,
       externalAudio: { ...audio, enabled: true, keepPreZeroAudio: true },
-      sound: { ...draft.sound, enabled: false, songMode: clicks && preview.next ? 'audio' : 'off' } };
+      sound: { ...draft.sound, enabled: false, songMode: clicks && preview?.next ? 'audio' : 'off' } };
     play('recording', snapshot, Math.max(start, bounds.start) + audio.offsetSec, bounds.end + audio.offsetSec);
   }
 

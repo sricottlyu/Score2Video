@@ -37,6 +37,18 @@ export interface Match {
 export type BarTimes = Record<number, number>;
 export interface AlignmentResults { rows: Match[]; pins: BarTimes }
 
+// 录音位置只对应原来那一遍。重复不复制锁定，跳过删除段内的锁定，其余随演奏编号移动。
+export function remapBars<T>(entries: Record<number, T>, from: number, to: number, mode: 'skip' | 'repeat') {
+  const moved: Record<number, T> = {};
+  const delta = mode === 'skip' ? from - to : to - from;
+  for (const [key, value] of Object.entries(entries)) {
+    const i = Number(key);
+    if (mode === 'skip' && i >= from && i < to) continue;
+    moved[i < to ? i : i + delta] = value;
+  }
+  return moved;
+}
+
 export interface MatchRequest {
   bars: GuideBar[];
   pins: Record<number, number>;

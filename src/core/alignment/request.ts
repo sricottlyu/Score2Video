@@ -4,15 +4,14 @@ import { playedBar } from './barLabels';
 import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import type { LoadedScoreBundle } from '../score/scoreLoader';
 import { recordingBounds, scoreGuide, type MatchRequest } from './guide';
-import type { AnalysisRange } from './proposal';
+import { validAnalysisRange, type AnalysisRange } from './proposal';
 
 // 用户锚点和匹配结果使用录音文件秒数，编辑器的关键帧仍使用工程秒数。
 export function buildRequest(score: LoadedScoreBundle, snapshot: EditableProjectSnapshot, range: AnalysisRange,
   anchors: Record<number, number>): MatchRequest {
   const { from, to, protect } = range;
   const audio = snapshot.externalAudio;
-  if (!audio || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 ||
-      to <= from || to > snapshot.measures.length) throw new Error('请检查分析的起止小节。');
+  if (!audio || !validAnalysisRange(range, snapshot.measures.length)) throw new Error('请检查分析的起止小节。');
   const tempo = new TempoMap(snapshot);
   const pins: Record<number, number> = {};
   let { start: startSec, end: endSec } = recordingBounds(audio);

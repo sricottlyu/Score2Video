@@ -6,6 +6,7 @@ module.exports = async function reviewPages({ click, run, wait, enter, analyze, 
   await wait('!document.querySelector(".alignment-review")');
   await click('.arrange-options summary');
   for (const last of [9, 18, 36, 72]) {
+    await enter('[aria-label="调整起始小节"]', 1);
     await enter('[aria-label="调整结束小节"]', last);
     await click('.arrange-options button');
     await wait('document.querySelector(".align-dialog fieldset label:nth-child(2) input").valueAsNumber === ' + last * 2);
@@ -45,9 +46,21 @@ module.exports = async function reviewPages({ click, run, wait, enter, analyze, 
   await click(pause);
   await wait('!document.querySelector(".review-standby") && !window.audible()');
   assert.equal(await run('window.activeLayouts.size'), 1, '暂停时释放预排页面');
+  // 在当前页和下一页都排版时，从默认吉他改为同时显示鼓轨，复核试听与排版器生命期。
+  await click(track);
+  await click('.review-options button:first-child');
+  await click(track);
+  await wait('document.querySelector(".alignment-sheet[aria-busy=false] svg") && !document.querySelector(".review-badges")');
+  const modes = [];
+  const report = (_, mode, count) => modes.push([mode, count]);
+  win.webContents.ipc.on('score2video:alignment-activity', report);
   await click(point);
   await wait('window.activeOutputs() === 1 && document.querySelector(".review-standby svg")');
   await run('window.preparedPage = document.querySelector(".review-standby"); true');
+  await click(track);
+  await click('.review-options label:last-of-type input');
+  await click(track);
+  await wait('document.querySelectorAll(".review-badges span").length === 2 && window.activeOutputs() === 1');
   await wait('document.querySelector(".review-position strong")?.innerText.includes("第 49 小节")');
   assert(await run(`window.preparedPage === document.querySelector('.alignment-sheet') &&
     window.preparedPage.querySelector('svg') && window.activeOutputs() === 1 &&
@@ -58,6 +71,9 @@ module.exports = async function reviewPages({ click, run, wait, enter, analyze, 
   await click('.align-dialog header [aria-label="关闭"]');
   await wait('!window.audible() && !document.querySelector(".align-dialog")');
   assert.equal(await run('window.activeLayouts.size'), 0, '关闭弹窗释放所有排版器');
+  win.webContents.ipc.removeListener('score2video:alignment-activity', report);
+  assert(modes.some(([mode, count]) => mode === 'recording' && count === 2));
+  assert.deepEqual(modes.at(-1), ['idle', 0]);
   const devtools = win.webContents.debugger;
   devtools.attach('1.3');
   try {

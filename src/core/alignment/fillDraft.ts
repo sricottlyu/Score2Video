@@ -2,7 +2,7 @@ import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import { arrangeBars } from '../score/playOrder';
 import type { EdgePlan } from './edgeFill';
 import type { MiddlePlan } from './middleFill';
-import type { AlignmentResults, BarTimes, Match } from './guide';
+import { remapBars, type AlignmentResults, type BarTimes, type Match } from './guide';
 import type { AnalysisRange } from './proposal';
 
 export type FillPlan = EdgePlan | MiddlePlan;
@@ -65,8 +65,7 @@ export function extendDraft(snapshot: EditableProjectSnapshot, range: AnalysisRa
   const changed = results.rows.slice(start, last - range.from);
   if (changed.length !== last - first || changed.some(row => !row.missing)) throw new Error('补齐范围已变化，请重新选择。');
   const next = skipped ? arrangeBars(snapshot, lo, hi, 'skip') : snapshot;
-  const remap = (times: BarTimes) => Object.fromEntries(Object.entries(times)
-    .filter(([k]) => +k < lo || +k >= hi).map(([k, value]) => [+k < lo ? +k : +k - skipped, value]));
+  const remap = (times: BarTimes) => remapBars(times, lo, hi, 'skip');
   const rows = results.rows.slice();
   rows.splice(start, changed.length, ...filled);
   if (head && skipped) {

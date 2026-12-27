@@ -161,6 +161,13 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
       {m.missing && anchors[selected] === undefined && results!.pins[selected] === undefined && sec !== '' &&
         <button className="btn-secondary btn-xs clear-orange" title="清除本小节的临时起点，不更改锁定或匹配结果"
           onClick={() => setSec('')}>删除橙线</button>}
+      {!m.missing && sec !== fill.original &&
+        <button className="btn-secondary btn-xs restore-orange" title="回到本小节上次分析的起点，保留现有锁定"
+          onClick={() => {
+            stop();
+            setSec(fill.original);
+            if (m.start < start || m.start > start + span) pan(m.start);
+          }}>还原橙线</button>}
       {!locked && anchors[selected] !== undefined &&
         <button className="btn-secondary btn-xs" onClick={() => pin(null)}>解除锁定</button>}
       {valid && <button className="return-orange" title="回到橙线" onClick={() => pan(cursor)}>橙线 {formatTimeMs(cursor)}</button>}

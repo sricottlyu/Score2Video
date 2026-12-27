@@ -1,3 +1,4 @@
+import { barRange } from '@core/alignment/barLabels';
 import type { Edge, EdgePlan } from '@core/alignment/edgeFill';
 import { MAX_BPM, MIN_BPM } from '@core/tempo/tempoSegment';
 import type { FillPreview } from './useFillPreview';
@@ -6,15 +7,11 @@ import type { ReviewAudio } from './useReviewAudio';
 
 function name(side: Edge) { return side === 'start' ? '开头' : '结尾'; }
 
-function bars(first: number, end: number) {
-  return '第 ' + (first + 1) + (first + 1 === end ? '' : '–' + end) + ' 小节';
-}
-
 function summary({ side, filled, first, last, skipped, partial }: EdgePlan) {
   const head = side === 'start';
   return [
-    filled.length ? '补齐' + bars(head ? first + skipped : first, head ? last : last - skipped) : '',
-    skipped ? '跳过' + bars(head ? first : last - skipped, head ? first + skipped : last) : '',
+    filled.length ? '补齐' + barRange(head ? first + skipped : first, head ? last : last - skipped) : '',
+    skipped ? '跳过' + barRange(head ? first : last - skipped, head ? first + skipped : last) : '',
     partial >= .0005 ? name(side) + ' ' + partial.toFixed(3) + ' 秒只走谱、无录音' : ''
   ].filter(Boolean).join(' · ');
 }

@@ -11,6 +11,10 @@ export interface AnalysisRange {
   protect: boolean;
 }
 
+export function validAnalysisRange({ from, to }: AnalysisRange, count: number) {
+  return Number.isInteger(from) && Number.isInteger(to) && from >= 0 && from < to && to <= count;
+}
+
 interface Point { beat: number; time: number; fixed: boolean }
 interface Ramp { start: number; end: number; beat: number; last: number }
 

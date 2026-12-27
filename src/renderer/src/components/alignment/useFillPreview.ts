@@ -38,22 +38,21 @@ export function useFillPreview(editor: Editor, stop: () => void) {
     catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
   }, [middle, gap, marks, rows, range, snapshot, results, selected, waits]);
 
-  const [raw, setRaw] = useState('');
-  useLayoutEffect(() => setRaw(row.missing ? '' : row.start.toFixed(3)), [row]);
-  const sec = row.missing ? marks.get(row) ?? '' : raw;
+  // 橙线按匹配行保存在草稿里，停止重算和撤回顺序调整时可还原。锁定时刻由分析结果单独管理。
+  const original = row.missing ? '' : row.start.toFixed(3);
+  const sec = marks.get(row) ?? original;
   const setSec = useCallback((value: string) => {
-    if (!row.missing) return setRaw(value);
     setMarks(prev => {
       const next = new Map(prev);
-      if (value) next.set(row, value);
-      else next.delete(row);
+      if (value === original) next.delete(row);
+      else next.set(row, value);
       return next;
     });
-  }, [row, setMarks]);
+  }, [row, original, setMarks]);
 
   const cursor = sec === '' ? NaN : Number(sec);
   const estimate = gap ? left!.start + (right!.start - left!.start) * (selected - gap.left) / (gap.right - gap.left) : row.start;
-  const guideTime = row.missing && Number.isFinite(cursor) ? cursor : estimate;
+  const guideTime = Number.isFinite(cursor) ? cursor : estimate;
   const focus = middle && gap ? { key: 'middle-' + gap.left, start: left!.start, end: right!.start } :
     ref ? { key: ref.side, start: edge?.filled[0]?.start, end: edge?.filled.at(-1)?.end } : undefined;
   const plan = edge ?? insertion?.plan;
@@ -81,5 +80,5 @@ export function useFillPreview(editor: Editor, stop: () => void) {
     setTrial(undefined);
   }
   return { refs, ref, speed, setSpeed, choose, edge, gap, insertion, toggleMiddle, plan, adopt, undo,
-    sec, setSec, cursor, guideTime, focus };
+    sec, original, setSec, cursor, guideTime, focus };
 }
