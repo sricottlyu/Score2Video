@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { visitRange } from '@core/alignment/reviewOrder';
+import { GapActions } from './GapActions';
 import type { FillPlan } from '@core/alignment/fillDraft';
 import type { FillPreview } from './useFillPreview';
 import { EdgeGhost } from './EdgeGhost';
@@ -75,7 +75,7 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
   const asset = state.audioAsset!;
   const duration = asset.peaks.durationSec;
   const [clicks, setClicks] = useState(false);
-  const { gap, insertion: trial, plan: overlay, sec, setSec, cursor, guideTime, focus } = fill;
+  const { plan: overlay, sec, setSec, cursor, guideTime, focus } = fill;
   const { progress, timeline, playing, stop, bounds } = audio;
   const valid = cursor >= bounds.start - .0005 && cursor < bounds.end;
   const pick = useCallback((time: number) => {
@@ -86,8 +86,9 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
     useWaveView(duration, editor.waveSpan, m, guideTime, progress, pick, focus);
   const { start, span } = view;
   const localStart = selected === range.from && selected > 0;
-  const protectedFrame = range.protect && editor.snapshot.keyframes.some(k =>
-    Math.abs(k.beat - editor.snapshot.measures[selected].startBeat) < 1e-8);
+  const beat = editor.snapshot.measures[selected].startBeat;
+  const protectedFrame = range.protect && (results!.protection ? results!.protection.at(beat) !== undefined :
+    editor.snapshot.keyframes.some(k => Math.abs(k.beat - beat) < 1e-8));
   const locked = localStart || protectedFrame;
   const recording = playing === 'recording' || playing === 'paused';
   const draw = useCallback((c: HTMLCanvasElement) => drawReviewWave(c, asset, view, { selected, timeline, bounds, labels, markerSample }),
@@ -100,21 +101,7 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
   }
 
   return <>
-    {gap && <div className="alignment-row middle-fill">
-      <button type="button" className="btn-secondary btn-xs try-middle" aria-pressed={!!trial}
-        onClick={fill.toggleMiddle}>{trial ? '取消插线预览' : '预览中段插线'}</button>
-      <small>{editor.barName(gap.left)}与{editor.barName(gap.right)}之间按小节数等分。可先给缺口内一个或多个小节标橙线。</small>
-      {trial?.error && <small className="issue" role="alert">{trial.error}</small>}
-      {trial?.plan && <>
-        <small className="ghost-legend">固定内部参考 {trial.plan.references} 根 · 新插 {trial.plan.filled.length - trial.plan.references} 根 · 橙色虚线为参考，紫色为插线</small>
-        <button type="button" className="btn-primary btn-xs use-middle"
-          onClick={fill.adopt}>采用到草稿</button>
-      </>}
-    </div>}
-    {editor.lastFill?.side === 'middle' && <div className="alignment-row">
-      <small>中段插线草稿 · {visitRange(labels, editor.lastFill.left + 1, editor.lastFill.right)}</small>
-      <button className="btn-secondary btn-xs undo-middle" onClick={fill.undo}>撤回上次插线</button>
-    </div>}
+    <GapActions editor={editor} fill={fill}/>
     <div className="alignment-row wave-actions">
       <button className="btn-secondary btn-xs" onClick={() => listen(start)}>从左沿听</button>
       <button className="btn-secondary btn-xs" disabled={!valid} onClick={() => listen(cursor)}>从橙线听</button>

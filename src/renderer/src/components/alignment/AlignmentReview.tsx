@@ -16,8 +16,7 @@ import { MeasureList } from './MeasureList';
 function MatchAdvice({ editor, match }: { editor: Editor; match: Match }) {
   const { range, selected, waits, setWaits } = editor;
   const [gap, setGap] = useState(() => waits[selected] ? String(waits[selected]) : match.gap.toFixed(3));
-  if (match.missing) return <p className="issue">未找到可靠起点。先听谱再对照录音，确认确实漏奏才需要跳过。</p>;
-  if (!match.gap) return null;
+  if (match.missing || !match.gap) return null;
   return <div className="alignment-row extra">
     <label>前面多出约 {match.gap.toFixed(3)} 秒 · 停留秒数
       <input className="wide" type="number" min=".001" step=".001" value={gap} onChange={e => setGap(e.target.value)}/>
@@ -35,7 +34,7 @@ interface ReviewProps {
   editor: Editor;
 }
 
-// 录音标线、补齐和停留都依赖已识别的行。重新排序时将它们整体卸载，保留按新谱核对的能力。
+// 只跳过未匹配行时，录音位置仍有效，波形与核对工具继续可用。
 function MatchedReview({ editor, state, audio, match, children }: ReviewProps & {
   audio: ReviewAudio; match: Match; children: ReactNode;
 }) {
@@ -44,7 +43,7 @@ function MatchedReview({ editor, state, audio, match, children }: ReviewProps & 
     <EdgeFill editor={editor} audio={audio} trial={trial}/>
     {children}
     <AlignmentWave editor={editor} state={state} audio={audio} trial={trial}/>
-    <MatchAdvice key={editor.selected} editor={editor} match={match}/>
+    <MatchAdvice key={editor.visits.length + '/' + editor.selected} editor={editor} match={match}/>
   </>;
 }
 

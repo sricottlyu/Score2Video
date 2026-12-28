@@ -323,6 +323,8 @@
   clip-path: polygon(0 0, 100% 0, 50% 100%);
   background: inherit;
 }
+.middle-fill .skip-missing { color: #ffcf94; border-color: #785b3b; max-width: 100%; }
+.skip-result .undo-missing { margin-left: auto; }
 .wave-actions { min-height: 32px; }
 .wave-actions small, .review-position { margin-left: auto; }
 .review-position { display: flex; align-items: center; gap: 10px; }

@@ -1,18 +1,14 @@
 import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import { TempoMap } from '../tempo/tempoMap';
 import { MIN_BPM, MAX_BPM } from '../tempo/tempoSegment';
-import { recordingBounds, type AlignmentResults, type BarTimes, type Match } from './guide';
+import { missingRun, recordingBounds, type AlignmentResults, type BarTimes, type Match } from './guide';
 import { playedBar } from './barLabels';
+import { TimeProtection } from './protection';
 import type { AnalysisRange } from './proposal';
 
 export type Marks = Record<number, string>;
 export function middleGap(results: AlignmentResults, from: number, selected: number) {
-  const { rows } = results;
-  let lo = selected - from, hi = lo;
-  if (!rows[lo]?.missing) return;
-  while (lo >= 0 && rows[lo].missing) lo--;
-  while (hi < rows.length && rows[hi].missing) hi++;
-  if (lo >= 0 && hi < rows.length) return { left: lo + from, right: hi + from };
+  return missingRun(results.rows, from, selected)?.middle;
 }
 
 export interface MiddlePlan {
@@ -29,12 +25,13 @@ export function middlePlan(snapshot: EditableProjectSnapshot, range: AnalysisRan
   const row = (i: number) => results.rows[i - range.from];
   const { start, end } = recordingBounds(snapshot.externalAudio);
   const map = new TempoMap(snapshot);
+  const protection = results.protection ?? TimeProtection.capture(map, range);
   const points: { i: number; t: number }[] = [];
   for (let i = left; i <= right; i++) {
     const outer = i === left || i === right;
     const beat = snapshot.measures[i].startBeat;
-    const fixed = results.pins[i] ?? (range.protect && map.hasKeyframeAt(beat)
-      ? map.beatToTimeSec(beat) - snapshot.externalAudio.offsetSec : undefined);
+    const locked = protection.at(beat);
+    const fixed = results.pins[i] ?? (locked === undefined ? undefined : locked - snapshot.externalAudio.offsetSec);
     const mark = outer || marks[i] === undefined || marks[i] === '' ? undefined : Number(marks[i]);
     const t = outer ? row(i).start : fixed ?? mark;
     if (t === undefined) continue;
@@ -69,7 +66,8 @@ export function middlePlan(snapshot: EditableProjectSnapshot, range: AnalysisRan
     }
     while (frame < frames.length && frames[frame].beat < b - 1e-8) {
       const f = frames[frame++];
-      if (f.beat > a + 1e-8) check(f.beat, map.beatToTimeSec(f.beat) - snapshot.externalAudio.offsetSec);
+      const locked = protection.at(f.beat);
+      if (locked !== undefined && f.beat > a + 1e-8) check(f.beat, locked - snapshot.externalAudio.offsetSec);
     }
     const next = times[i - left + 1], extra = i + 1 === right ? rightWait : 0;
     check(b, next, extra);

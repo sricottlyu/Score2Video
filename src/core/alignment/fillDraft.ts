@@ -1,8 +1,8 @@
 import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
-import { arrangeBars } from '../score/playOrder';
+import { skipMissing } from './skipMissing';
 import type { EdgePlan } from './edgeFill';
 import type { MiddlePlan } from './middleFill';
-import { remapBars, type AlignmentResults, type BarTimes, type Match } from './guide';
+import { onlyMissing, type AlignmentResults, type BarTimes, type Match } from './guide';
 import type { AnalysisRange } from './proposal';
 
 export type FillPlan = EdgePlan | MiddlePlan;
@@ -61,20 +61,10 @@ export function extendDraft(snapshot: EditableProjectSnapshot, range: AnalysisRa
       Object.keys({ ...anchors, ...results.pins }).some(key => +key >= first && +key < last)) {
     throw new Error('补齐范围与保护位置或锁定起点冲突，请重新核对。');
   }
-  const start = first - range.from;
-  const changed = results.rows.slice(start, last - range.from);
-  if (changed.length !== last - first || changed.some(row => !row.missing)) throw new Error('补齐范围已变化，请重新选择。');
-  const next = skipped ? arrangeBars(snapshot, lo, hi, 'skip') : snapshot;
-  const remap = (times: BarTimes) => remapBars(times, lo, hi, 'skip');
-  const rows = results.rows.slice();
-  rows.splice(start, changed.length, ...filled);
-  if (head && skipped) {
-    for (const [i, row] of rows.entries()) {
-      if (row.repeatFrom !== undefined) rows[i] = { ...row,
-        repeatFrom: row.repeatFrom >= skipped ? row.repeatFrom - skipped : undefined };
-    }
-  }
-  return { snapshot: next, range: { ...range, to: range.to - skipped },
-    results: { rows, pins: remap(results.pins) }, anchors: remap(anchors), waits: remap(waits),
-    selected: head ? 0 : range.to - skipped - 1 };
+  if (!onlyMissing(results, range.from, first, last)) throw new Error('补齐范围已变化，请重新选择。');
+  const draft = { snapshot, range, results, anchors, waits, selected: 0 };
+  const next = skipped ? skipMissing(draft, lo, hi) : draft;
+  const rows = next.results.rows.slice();
+  rows.splice(first - range.from, filled.length, ...filled);
+  return { ...next, results: { ...next.results, rows }, selected: head ? 0 : next.range.to - 1 };
 }

@@ -4,6 +4,7 @@ import { HOLD_EPS } from '../tempo/scoreHolds';
 import { MAX_BPM, MIN_BPM } from '../tempo/tempoSegment';
 import type { AlignmentResults, BarTimes, Match } from './guide';
 import { playedBar } from './barLabels';
+import { TimeProtection } from './protection';
 
 export interface AnalysisRange {
   from: number;
@@ -77,12 +78,12 @@ function filledSpans(rows: Match[]): Span[] {
 }
 
 function fitSpans(base: EditableProjectSnapshot, range: AnalysisRange, matches: Match[],
-  pins: BarTimes, holds: EditableProjectSnapshot['holds'], spans: Span[]): EditableProjectSnapshot {
+  pins: BarTimes, holds: EditableProjectSnapshot['holds'], spans: Span[], saved?: TimeProtection): EditableProjectSnapshot {
   if (!spans.length) return holds === base.holds ? base : { ...base, holds };
   const map = new TempoMap(base).forEditing();
   // 加入停留只压缩走谱时间，不能推迟原有的受保护时刻。
   const waits = holds === base.holds ? map.holds : new TempoMap({ ...base, holds }).holds;
-  const fixedTime = (beat: number) => map.beatToTimeSec(beat) - waits.offset(beat);
+  const protection = saved ?? TimeProtection.capture(map, range);
   const beatAt = (i: number) => map.getBarStartBeat(range.from + i);
   const audio = base.externalAudio!;
   const offset = range.from === 0 && !range.protect && !matches[0].missing
@@ -104,9 +105,11 @@ function fitSpans(base: EditableProjectSnapshot, range: AnalysisRange, matches: 
     const points: Point[] = [];
     for (let i = from; i <= to; i++) {
       const bar = range.from + i, beat = beatAt(i), row = matches[i];
-      const fixed = i === 0 || (i === matches.length && (range.to < map.measureCount || range.protect));
+      const end = i === matches.length ? protection.end : undefined;
+      const fixed = i === 0 || end !== undefined;
       const fileTime = row ? row.start - (i === to ? row.gap : 0) : matches.at(-1)!.end;
-      const time = fixed ? fixedTime(beat) : fileTime + offset - waits.offset(beat, bar === map.measureCount);
+      const absolute = i === 0 ? map.beatToTimeSec(beat) : end ?? fileTime + offset;
+      const time = absolute - waits.offset(beat, end !== undefined || bar === map.measureCount);
       // 中段的参考点与插线全部精确落在指定时刻。匀速首尾只需固定接缝。
       const seam = matches[i - 1]?.inferred !== row?.inferred;
       const middle = row?.inferred === 'middle' || matches[i + 1]?.inferred === 'middle';
@@ -116,9 +119,10 @@ function fitSpans(base: EditableProjectSnapshot, range: AnalysisRange, matches: 
     const protectedPoints: Point[] = [];
     while (frames[cursor].beat < beatAt(to) - 1e-8) {
       const { beat } = frames[cursor++];
-      if (!range.protect || beat === first.beat) continue;
+      const locked = protection.at(beat);
+      if (locked === undefined || beat === first.beat) continue;
       while (j < points.length && points[j].beat < beat - 1e-8) j++;
-      const time = fixedTime(beat);
+      const time = locked - waits.offset(beat);
       if (j < points.length && Math.abs(points[j].beat - beat) < 1e-8) {
         points[j].fixed = true;
         points[j].time = time;
@@ -147,11 +151,11 @@ function fitSpans(base: EditableProjectSnapshot, range: AnalysisRange, matches: 
 }
 
 export function makeProposal(base: EditableProjectSnapshot, range: AnalysisRange, matches: Match[],
-  pins: BarTimes, holds = base.holds): EditableProjectSnapshot {
+  pins: BarTimes, holds = base.holds, protection?: TimeProtection): EditableProjectSnapshot {
   if (!base.externalAudio || matches.length !== range.to - range.from || !matches.length) throw new Error('没有可用的对轨结果。');
   const missing = matches.findIndex(m => m.missing);
-  if (missing >= 0) throw new Error(playedBar(range.from + missing) + '尚未定位。选中未匹配的小节，对照曲谱点选录音起点，再锁定重算。');
-  return fitSpans(base, range, matches, pins, holds, [{ from: 0, to: matches.length }]);
+  if (missing >= 0) throw new Error(playedBar(range.from + missing) + '尚未定位。请核对录音，确认漏奏后可直接跳过。');
+  return fitSpans(base, range, matches, pins, holds, [{ from: 0, to: matches.length }], protection);
 }
 
 export interface AlignmentPreview {
@@ -192,10 +196,10 @@ export function previewAlignment(base: EditableProjectSnapshot, range: AnalysisR
   const timing = hasNewHolds ? holds.sort((a, b) => a.beat - b.beat) : base.holds;
   try {
     const missing = rows.findIndex(m => m.missing);
-    if (missing >= 0) problem ||= barName(range.from + missing) + '尚未定位。可预览补齐、插线，或标出第一拍再锁定重算。';
+    if (missing >= 0) problem ||= barName(range.from + missing) + '尚未定位。确认漏奏可直接跳过，否则可补齐、插线或锁定起点。';
     const spans = problem ? filledSpans(rows) : [{ from: 0, to: rows.length }];
-    const fitted = problem ? fitSpans(base, range, rows, results.pins, timing, spans)
-      : makeProposal(base, range, rows, results.pins, timing);
+    const fitted = problem ? fitSpans(base, range, rows, results.pins, timing, spans, results.protection)
+      : makeProposal(base, range, rows, results.pins, timing, results.protection);
     const tempo = new TempoMap(fitted);
     // 列表只展示已实际拟合的小节，未匹配和无解时不能把原工程的 BPM 当作推算值。
     const averageBpms: (number | undefined)[] = [];

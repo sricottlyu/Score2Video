@@ -1,31 +1,32 @@
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { edgeReference, type Edge } from '@core/alignment/edgeFill';
 import type { Match } from '@core/alignment/guide';
-import { middleGap, middlePlan, type Marks } from '@core/alignment/middleFill';
+import { middlePlan, type Marks } from '@core/alignment/middleFill';
 import type { Editor } from './useAlignment';
 
-type Trial = { side: Edge; speed: string } | { side: 'middle'; left: Match };
+type Trial = { rows: Match[] } & ({ side: Edge; speed: string } | { side: 'middle'; left: Match });
 export type FillPreview = ReturnType<typeof useFillPreview>;
 
 export function useFillPreview(editor: Editor, stop: () => void) {
-  const { snapshot, range, results, waits, selected, marks, setMarks, barName } = editor;
+  const { snapshot, range, results, waits, selected, marks, setMarks, barName, missing } = editor;
   const rows = results!.rows;
   const row = rows[selected - range.from];
   const refs = useMemo(() => (['start', 'end'] as const)
     .map(side => edgeReference(snapshot, range, rows, side, waits)).filter(r => r !== undefined),
     [snapshot, range, rows, waits]);
-  const gap = useMemo(() => middleGap(results!, range.from, selected), [results, range.from, selected]);
+  const gap = missing?.middle;
   const left = gap && rows[gap.left - range.from];
   const right = gap && rows[gap.right - range.from];
 
   // 试算基于选定的缺口。切换首尾、离开中段或撤回后，旧试算不会自行出现。
-  const [trial, setTrial] = useState<Trial>();
+  const [pending, setTrial] = useState<Trial>();
+  const trial = pending?.rows === rows ? pending : undefined;
   const ref = refs.find(r => r.side === trial?.side);
   const speed = trial && trial.side !== 'middle' ? trial.speed : '';
   const middle = trial?.side === 'middle' && trial.left === left;
   useLayoutEffect(() => {
-    if (trial && !ref && !middle) setTrial(undefined);
-  }, [trial, ref, middle]);
+    if (pending && !ref && !middle) setTrial(undefined);
+  }, [pending, ref, middle]);
   const edge = useMemo(() => ref?.plan(Number(speed)), [ref, speed]);
   const insertion = useMemo(() => {
     if (!middle || !gap) return;
@@ -60,13 +61,13 @@ export function useFillPreview(editor: Editor, stop: () => void) {
   function choose(next: typeof ref) {
     if (!next || next === ref) return setTrial(undefined);
     const bpm = next.bpm;
-    setTrial({ side: next.side, speed: Number.isFinite(bpm) && bpm > 0 ? String(Number(bpm.toFixed(6))) : '' });
+    setTrial({ rows, side: next.side, speed: Number.isFinite(bpm) && bpm > 0 ? String(Number(bpm.toFixed(6))) : '' });
   }
   function setSpeed(value: string) {
-    if (ref) setTrial({ side: ref.side, speed: value });
+    if (ref) setTrial({ rows, side: ref.side, speed: value });
   }
   function toggleMiddle() {
-    setTrial(!middle && left ? { side: 'middle', left } : undefined);
+    setTrial(!middle && left ? { rows, side: 'middle', left } : undefined);
   }
   function adopt() {
     if (!plan) return;
@@ -79,6 +80,6 @@ export function useFillPreview(editor: Editor, stop: () => void) {
     editor.undoFill();
     setTrial(undefined);
   }
-  return { refs, ref, speed, setSpeed, choose, edge, gap, insertion, toggleMiddle, plan, adopt, undo,
+  return { refs, ref, speed, setSpeed, choose, edge, missing, gap, insertion, toggleMiddle, plan, adopt, undo,
     sec, original, setSec, cursor, guideTime, focus };
 }

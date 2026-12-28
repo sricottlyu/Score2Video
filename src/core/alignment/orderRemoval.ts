@@ -1,5 +1,6 @@
 import { withinRepeatLimit } from '../score/playOrder';
-import { changeOrder, changeRange, gapChoices, undoOrder, type OrderStep, type ReviewDraft } from './reviewDraft';
+import { changeOrder, changeRange, gapChoices, isLatestFill, restoreReview, undoFill, undoOrder,
+  type OrderStep, type ReviewDraft } from './reviewDraft';
 import { orderSteps } from './reviewOrder';
 
 // 撤掉一项后，以新顺序为准保留幸存小节的锁定和停留选择。恢复出来的小节用被跳过前的记录。
@@ -41,7 +42,12 @@ export function planOrderRemoval(draft: ReviewDraft, target: OrderStep) {
   if (index < 0) throw new Error('调整记录已变化，请重新选择。');
   const dependent: OrderStep[] = [];
   if (index === 0) return { next: undoOrder(draft), dependent };
+  if (isLatestFill(draft, target)) return { next: undoFill(draft), dependent };
 
+  // 只有连续跳过未匹配段且中途没有换过分析结果时，才可复用该轮标线。
+  const sameAnalysis = steps.slice(0, index + 1).every((step, i) =>
+    step.retained && step.retained === (i ? steps[i - 1].before : draft).results);
+  const restore = sameAnalysis ? restoreReview : carryEdits;
   let next = target.before;
   for (const step of steps.slice(0, index).reverse()) {
     const affected = step.before.visits.slice(step.from, step.to);
@@ -53,7 +59,7 @@ export function planOrderRemoval(draft: ReviewDraft, target: OrderStep) {
       dependent.push(step);
       continue;
     }
-    const context = carryEdits(next, step.before);
+    const context = restore(next, step.before);
     if (!step.trim && step.mode === 'skip' && from === context.range.from && to === context.range.to) {
       dependent.push(step);
       continue;
@@ -66,5 +72,5 @@ export function planOrderRemoval(draft: ReviewDraft, target: OrderStep) {
     }
     next = candidate;
   }
-  return { next: carryEdits(next, draft), dependent };
+  return { next: restore(next, draft), dependent };
 }

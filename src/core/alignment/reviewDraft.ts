@@ -2,8 +2,9 @@ import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import { arrangeBars } from '../score/playOrder';
 import type { EdgePlan } from './edgeFill';
 import { applyFill, revertFill, type FillDraft, type FillPlan, type FillStep } from './fillDraft';
-import { remapBars, type AlignmentResults, type BarTimes, type Match } from './guide';
+import { onlyMissing, remapBars, type AlignmentResults, type BarTimes, type Match } from './guide';
 import type { Visit } from './reviewOrder';
+import { skipMissing } from './skipMissing';
 import { validAnalysisRange, type AnalysisRange } from './proposal';
 
 // 只记录调整前的不可变草稿。谱面、音频缓冲和后台线程留在编辑器，历史不持有这些大对象。
@@ -18,6 +19,8 @@ export interface OrderStep extends OrderOptions {
   from: number;
   to: number;
   before: ReviewDraft;
+  // 保留当次结果的引用，用来判断随后是否重新分析过或换过选区。
+  retained?: AlignmentResults;
 }
 
 type GapChoices = Record<number, { start: number; gap: number; duration: number }>;
@@ -71,15 +74,20 @@ export function changeOrder(draft: ReviewDraft, from: number, to: number, mode: 
       (mode === 'skip' && from === range.from && to === range.to)) {
     throw new Error('请选择分析范围内的谱段，并至少保留一个小节。');
   }
-  const next = arrangeBars(snapshot, from, to, mode);
-  const end = range.to + next.measures.length - snapshot.measures.length;
-  const pending = changeRange(draft, { ...range, to: end });
   const copies = mode === 'repeat' ? options.copies ??
     draft.visits.slice(from, to).map(({ source }) => ({ source, copy: true as const })) : undefined;
   const visits = draft.visits.slice(0, copies ? to : from).concat(copies ?? [], draft.visits.slice(to));
-  return { ...pending, snapshot: next, visits, pendingChoices: remapBars(pending.pendingChoices, from, to, mode),
-    selected: copies ? to : Math.min(from, end - 1),
-    anchors: remapBars(anchors, from, to, mode), order: { from, to, mode, before: draft, copies, trim: options.trim, edge: options.edge } };
+  const order = { from, to, mode, before: draft, copies, trim: options.trim, edge: options.edge };
+  if (mode === 'skip' && !options.trim && onlyMissing(draft.results, range.from, from, to)) {
+    const next = skipMissing(fillInput(draft), from, to);
+    const updated = { ...draft, ...next, visits, order: { ...order, retained: next.results } };
+    return { ...updated, marks: moveMarks(draft, updated) };
+  }
+  const next = arrangeBars(snapshot, from, to, mode);
+  const end = range.to + next.measures.length - snapshot.measures.length;
+  const pending = changeRange(draft, { ...range, to: end });
+  return { ...pending, snapshot: next, visits, order, pendingChoices: remapBars(pending.pendingChoices, from, to, mode),
+    selected: copies ? to : Math.min(from, end - 1), anchors: remapBars(anchors, from, to, mode) };
 }
 
 // 局部分析保留相邻时刻。明确只演奏所选范围时，首尾分别记一次跳过，解除旧边界的时间保护。
@@ -96,12 +104,43 @@ function fillInput({ snapshot, range, selected, anchors, waits, results }: Revie
   return { snapshot, range, selected, anchors, waits, results };
 }
 
+// 仅在同一次分析内搬运橙线。行对象可能因重复建议变化被替换，按演奏身份找到新行。
+// 插线和补齐前后的橙线独立，撤回后仍能找到原来的手动参考点。
+function moveMarks(current: ReviewDraft, target: ReviewDraft) {
+  if (!current.marks.size && !target.marks.size) return target.marks;
+  const positions = new Map(target.visits.map((v, i) => [v, i]));
+  const marks = new Map(target.marks);
+  for (const [i, row] of current.results!.rows.entries()) {
+    const at = positions.get(current.visits[current.range.from + i]);
+    const moved = at === undefined ? undefined : target.results!.rows[at - target.range.from];
+    if (row !== moved) marks.delete(row);
+    if (!moved || moved.inferred !== row.inferred) continue;
+    const value = current.marks.get(row);
+    if (value === undefined) marks.delete(moved);
+    else marks.set(moved, value);
+  }
+  return marks;
+}
+
+// 同一轮识别内撤回某次漏奏或补齐，其他行后来做的选择仍然有效。
+export function restoreReview(rebuilt: ReviewDraft, current: ReviewDraft): ReviewDraft {
+  const positions = new Map(rebuilt.visits.map((v, i) => [v, i]));
+  const waits: BarTimes = {};
+  for (const [key, duration] of Object.entries(current.waits)) {
+    const index = positions.get(current.visits[+key]);
+    if (index !== undefined) waits[index] = duration;
+  }
+  return { ...rebuilt, waits, marks: moveMarks(current, rebuilt),
+    snapshot: { ...rebuilt.snapshot, externalAudio: current.snapshot.externalAudio } };
+}
+
 export function stageFill(draft: ReviewDraft, plan: FillPlan): ReviewDraft {
   const { next, step } = applyFill(fillInput(draft), plan);
   const updated = { ...draft, ...next, fills: [...draft.fills, { ...step, visits: draft.visits }] };
   if (plan.side !== 'middle' && plan.skipped) {
     const from = plan.side === 'start' ? plan.first : plan.last - plan.skipped;
     updated.visits = draft.visits.slice(0, from).concat(draft.visits.slice(from + plan.skipped));
+    updated.marks = moveMarks(draft, updated);
     updated.order = { from, to: from + plan.skipped, mode: 'skip', before: draft, edge: plan };
   }
   return updated;
@@ -110,15 +149,32 @@ export function stageFill(draft: ReviewDraft, plan: FillPlan): ReviewDraft {
 export function undoFill(draft: ReviewDraft): ReviewDraft {
   const step = draft.fills.at(-1);
   if (!step) return draft;
-  const next = revertFill(fillInput(draft), step);
-  const { order, visits } = draft.order?.edge === step.plan ? draft.order.before : draft;
-  return { ...draft, ...next, fills: draft.fills.slice(0, -1), order, visits };
+  // 补齐后又手动跳过了其他缺口。先在原顺序上撤回补齐，再按演奏身份重放这些跳过，
+  // 这样曲首被恢复时不会把中段插线或后续跳过套在错误的小节上。
+  const later: OrderStep[] = [];
+  let base = draft;
+  while (base.order?.retained && base.order.before.fills.at(-1) === step) {
+    later.push(base.order);
+    base = base.order.before;
+  }
+  let next: ReviewDraft = base.order?.edge === step.plan ? base.order.before :
+    { ...base, ...revertFill(fillInput(base), step), fills: base.fills.slice(0, -1) };
+  for (const skip of later.reverse()) {
+    const from = next.visits.indexOf(skip.before.visits[skip.from]);
+    next = changeOrder(next, from, from + skip.to - skip.from, 'skip');
+  }
+  return restoreReview(next, draft);
+}
+
+// 补齐与附带的跳过是同一次操作。后来只跳过漏奏时，两个撤回入口仍可共用补齐记录。
+export function isLatestFill(draft: ReviewDraft, step: OrderStep) {
+  return !!step.edge && step.edge === draft.fills.at(-1)?.plan;
 }
 
 export function undoOrder(draft: ReviewDraft): ReviewDraft {
   const step = draft.order;
   if (!step) return draft;
-  // 补齐与跳过是同一次操作。尚未重算且当前仍可撤回这次补齐时，两个入口共用同一条路径。
-  if (step.edge && step.edge === draft.fills.at(-1)?.plan) return undoFill(draft);
+  if (isLatestFill(draft, step)) return undoFill(draft);
+  if (step.retained && step.retained === draft.results) return restoreReview(step.before, draft);
   return step.before;
 }

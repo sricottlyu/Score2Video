@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { describeOrder, numberVisits } from '@core/alignment/reviewOrder';
 import { planOrderRemoval } from '@core/alignment/orderRemoval';
 import type { FillPlan } from '@core/alignment/fillDraft';
-import type { BarTimes } from '@core/alignment/guide';
+import { missingRun, type BarTimes } from '@core/alignment/guide';
 import { buildRequest } from '@core/alignment/request';
 import { previewAlignment, type AnalysisRange } from '@core/alignment/proposal';
 import { applyAnalysis, changeOrder, changeRange, createDraft, keepOnlyRange, stageFill, undoFill,
@@ -18,6 +18,8 @@ export function useAlignment(state: ProjectStoreState) {
   const [draft, setDraft] = useState(() => createDraft(base));
   const { snapshot, range, results, anchors, waits, selected, fills } = draft;
   const [score, setScore] = useState(state.scoreBundle!);
+  const missing = useMemo(() => results && missingRun(results.rows, range.from, selected),
+    [results, range.from, selected]);
   const { labels, entries, markerSample } = useMemo(() =>
     describeOrder(state.scoreBundle!.sequence, draft.visits, draft.order, range),
   [state.scoreBundle, draft.visits, draft.order, range]);
@@ -26,6 +28,12 @@ export function useAlignment(state: ProjectStoreState) {
   const [error, setError] = useState('');
   const edgeFills = useMemo(() => fills.flatMap(step => step.plan.side === 'middle' ? [] :
     [{ plan: step.plan, labels: numberVisits(step.visits) }]), [fills]);
+  const lastFill = useMemo(() => {
+    const step = fills.at(-1);
+    if (step?.plan.side !== 'middle' || step.visits === draft.visits) return step?.plan;
+    const locate = (index: number) => draft.visits.indexOf(step.visits[index]);
+    return { ...step.plan, left: locate(step.plan.left), right: locate(step.plan.right) };
+  }, [fills, draft.visits]);
   const [instruments, setInstruments] = useState<number[]>();
   // 重算会卸载核对区，保留用户的缩放偏好，逐帧浏览不触发整个弹窗更新。
   const waveSpan = useRef(10);
@@ -56,13 +64,14 @@ export function useAlignment(state: ProjectStoreState) {
     const ticket = ++counter.current;
     setProgress(0);
     try {
-      const request = buildRequest(score, snapshot, range, pins, barName);
+      const protection = results?.protection;
+      const request = buildRequest(score, snapshot, range, pins, barName, protection);
       const rows = await session.analyze(request, p => {
         if (ticket === counter.current) setProgress(p);
       });
       if (ticket !== counter.current) return;
       const fullPins = Object.fromEntries(Object.entries(request.pins).map(([k, t]) => [+k + range.from, t]));
-      setDraft(applyAnalysis(draft, { rows, pins: fullPins }, pins));
+      setDraft(applyAnalysis(draft, { rows, pins: fullPins, protection }, pins));
     } catch (e) {
       if (ticket === counter.current) {
         session.close();
@@ -91,6 +100,7 @@ export function useAlignment(state: ProjectStoreState) {
       const next = update(draft);
       const order = next.snapshot.playOrder;
       if (order !== snapshot.playOrder) {
+        stopAudition.current?.();
         setScore(order === base.playOrder ? state.scoreBundle! : playbackScore(state.scoreBundle!, order));
       }
       setDraft(next);
@@ -122,8 +132,8 @@ export function useAlignment(state: ProjectStoreState) {
   const preview = useMemo(() => results ? previewAlignment(snapshot, range, results, waits, barName) : null,
     [snapshot, range, results, waits, barName]);
 
-  return { ...draft, score, labels, entries, markerSample, barName, pin, select, focusPlaying, stopAudition,
-    instruments, setInstruments, edgeFills, lastFill: fills.at(-1)?.plan,
+  return { ...draft, score, labels, entries, markerSample, missing, barName, pin, select, focusPlaying, stopAudition,
+    instruments, setInstruments, edgeFills, lastFill,
     waveSpan, setMarks, onlyIssues, filter, progress, error, analyze, cancel, keepIntro, reset, preview,
     setWaits: (waits: BarTimes) => setDraft({ ...draft, waits }),
     resize: (r: AnalysisRange) => edit(d => changeRange(d, r)),

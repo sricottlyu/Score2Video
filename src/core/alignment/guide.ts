@@ -2,6 +2,7 @@ import type { ExternalAudioSnapshot } from '../project/s2vProjectFile';
 import { performanceEvents } from '../audio/performancePlan';
 import type { LoadedScoreBundle } from '../score/scoreLoader';
 import { TempoMap } from '../tempo/tempoMap';
+import type { TimeProtection } from './protection';
 
 // 全部以录音文件秒数表示。工程偏移只在试听、读取拟合结果时换算一次。
 export function recordingBounds(audio: ExternalAudioSnapshot) {
@@ -35,7 +36,26 @@ export interface Match {
 
 // 行按选区排列，锁定、停留和用户输入始终以整首曲子的演奏小节索引为键。
 export type BarTimes = Record<number, number>;
-export interface AlignmentResults { rows: Match[]; pins: BarTimes }
+export interface AlignmentResults { rows: Match[]; pins: BarTimes; protection?: TimeProtection }
+
+// 行号相对分析范围，小节号相对整首演奏。所有接口使用左闭右开的演奏区间。
+export function missingRun(rows: Match[], offset: number, selected: number) {
+  let start = selected - offset, end = start + 1;
+  if (!rows[start]?.missing) return;
+  while (rows[start - 1]?.missing) start--;
+  while (rows[end]?.missing) end++;
+  const from = offset + start, to = offset + end;
+  const middle = start > 0 && end < rows.length ? { left: from - 1, right: to } : undefined;
+  return { from, to, middle };
+}
+
+export function onlyMissing(results: AlignmentResults | undefined, offset: number, from: number, to: number) {
+  if (!results || from >= to) return false;
+  for (let i = from; i < to; i++) {
+    if (!results.rows[i - offset]?.missing) return false;
+  }
+  return true;
+}
 
 // 录音位置只对应原来那一遍。重复不复制锁定，跳过删除段内的锁定，其余随演奏编号移动。
 export function remapBars<T>(entries: Record<number, T>, from: number, to: number, mode: 'skip' | 'repeat') {
