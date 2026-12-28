@@ -5,6 +5,7 @@ import type { Match, MatchRequest } from './guide';
 const NONE = -1e8;
 // 谱或录音多出一段时，曲中需要断开再接回，首尾只断开一侧。用同一尺度比较两种解释。
 const CUT = .095;
+const OMIT_BAR = .03;
 
 // 一个连续删节只按两端的断点和长度计代价。曲首、曲尾只切断一侧。
 // 单独保留每列「仍在漏奏」的最优路径，避免一小节的弱匹配吞掉整段删节。
@@ -27,7 +28,7 @@ class Omissions {
       const open = previous[i] - (first ? 0 : CUT);
       const extend = this.scores[i];
       this.lengths[i] = open >= extend ? 1 : this.lengths[i] + 1;
-      this.scores[i] = Math.max(open, extend) - .03;
+      this.scores[i] = Math.max(open, extend) - OMIT_BAR;
       next[i] = this.scores[i] - (last ? 0 : CUT);
       back[i * 2 + 1] = -this.lengths[i];
     }
@@ -36,18 +37,25 @@ class Omissions {
 
 // 到达每个候选起点时，比较紧接上小节与一段录音空档后恢复两种路径。
 function entryScores(previous: Float64Array, values: Float64Array, origins: Int32Array,
-  first: number, last: number, hold: number, pause: number) {
-  let best = NONE, resume = -1;
+  first: number, last: number, hold: number, pause: number, barLength: number) {
+  // 从全曲中找一段时，较响的相似乐句可能远在真正的选段之前。
+  // 超过起停容差的空档按小节折算，最多再计一次断点，避免把长停顿强行拟合成慢速。
+  // 同时维护线性计费和封顶两种最优来源，每列只比较一次，不枚举所有空档长度。
+  const perColumn = OMIT_BAR / barLength;
+  let best = NONE, resume = -1, recent = NONE, nearby = -1;
   for (let start = hold; start <= last; start++) {
     const before = start - hold;
     const candidate = before - pause;
-    if (candidate >= 0 && previous[candidate] > best) {
-      best = previous[candidate];
-      resume = candidate;
+    if (candidate >= 0) {
+      const score = previous[candidate];
+      if (score > best) { best = score; resume = candidate; }
+      recent -= perColumn;
+      if (score > recent) { recent = score; nearby = candidate; }
     }
     if (start < first) continue;
-    const afterGap = best - 2 * CUT;
-    origins[start] = afterGap > previous[before] ? resume : before;
+    const capped = best - CUT;
+    const afterGap = Math.max(recent, capped) - 2 * CUT;
+    origins[start] = afterGap > previous[before] ? (recent >= capped ? nearby : resume) : before;
     values[start] = Math.max(previous[before], afterGap);
   }
 }
@@ -75,7 +83,8 @@ export function matchBars(sound: Features, request: MatchRequest, progress = (_f
   const edges = activeEdges(sound.attack, origin, end, pause * step);
   let previous = new Float64Array(columns);
   previous.fill(-CUT, Math.floor((edges.start - origin) / step) + 1);
-  const duration = bars.reduce((s, b) => s + b.duration + b.hold, 0);
+  // 选段首拍之前的停留仅决定在工程里的位置，不计入演奏时长。
+  const duration = bars.reduce((s, b, i) => s + b.duration + (i ? b.hold : 0), 0);
   const ratio = (sec(columns - 1) - sec(0)) / duration;
   // 录音首尾允许留白；长度相近时仅作弱先验，不能强制拉满录音。
   const speed = ratio > .87 && ratio < 1.13 ? 1 + .3 * (ratio - 1) : 1;
@@ -98,7 +107,7 @@ export function matchBars(sound: Features, request: MatchRequest, progress = (_f
     const first = Math.max(hold, earliest, anchor ?? 0);
     const last = Math.min(anchor ?? limit, limit - low);
     if (first <= last) {
-      entryScores(previous, values, origins, first, last, hold, pause);
+      entryScores(previous, values, origins, first, last, hold, pause, preferred);
       const evaluate = grid(bar, first, Math.min(limit, last + high));
       // 给平均分加一份中性证据。单音偶然重合的说服力应低于多个起音一致的整小节。
       const count = bar.hits.length;

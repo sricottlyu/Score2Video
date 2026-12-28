@@ -1,6 +1,6 @@
 import type { UnrolledBarDescriptor } from '../score/scoreUnroller';
 import { describeBars } from './barLabels';
-import type { AnalysisRange } from './proposal';
+import type { AnalysisRange } from './scope';
 import type { OrderStep } from './reviewDraft';
 
 // 每次进入弹窗，以工程当时已展开的演奏顺序编号。再演沿用来源号，
@@ -80,7 +80,7 @@ export function describeOrder(sequence: readonly UnrolledBarDescriptor[], visits
     const repeated = mode === 'repeat';
     const prior = numberVisits(before.visits);
     const title = (repeated ? '再演' : '跳过') + visitRange(prior, from, to);
-    const detail = edge ? (edge.side === 'start' ? '补齐开头' : '补齐结尾') : step.trim ? '仅演奏所选范围' : '';
+    const detail = edge ? (edge.side === 'start' ? '补齐开头' : '补齐结尾') : step.trim ? '只演所选' : '';
     const position = seam(step, positions, visits.length);
     const after = position === visits.length || (!repeated && position === range.to);
     const index = after ? position - 1 : position;

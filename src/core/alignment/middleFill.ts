@@ -4,7 +4,7 @@ import { MIN_BPM, MAX_BPM } from '../tempo/tempoSegment';
 import { missingRun, recordingBounds, type AlignmentResults, type BarTimes, type Match } from './guide';
 import { playedBar } from './barLabels';
 import { TimeProtection } from './protection';
-import type { AnalysisRange } from './proposal';
+import type { AnalysisRange } from './scope';
 
 export type Marks = Record<number, string>;
 export function middleGap(results: AlignmentResults, from: number, selected: number) {

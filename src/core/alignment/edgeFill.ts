@@ -2,14 +2,15 @@ import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import { TempoMap } from '../tempo/tempoMap';
 import { MAX_BPM, MIN_BPM } from '../tempo/tempoSegment';
 import { recordingBounds, type BarTimes, type Match } from './guide';
-import type { AnalysisRange } from './proposal';
+import { analysisScope, type AnalysisRange } from './scope';
 
 export type Edge = 'start' | 'end';
 
 // 首尾只从真实的匹配小节往外推。局部选段的内侧接缝、曲中的漏奏和已保护的时刻均不跨越。
 export function edgeReference(snapshot: EditableProjectSnapshot, range: AnalysisRange, rows: Match[], side: Edge, waits: BarTimes = {}) {
   const head = side === 'start';
-  if (range.protect || (head ? range.from !== 0 : range.to !== snapshot.measures.length)) return;
+  const scope = analysisScope(range, snapshot.measures.length);
+  if (head ? scope.fixedStart : scope.fixedEnd) return;
   let i = head ? 0 : rows.length - 1;
   if (!rows[i]?.missing) return;
   while (rows[i]?.missing) i += head ? 1 : -1;

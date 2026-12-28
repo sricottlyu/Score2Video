@@ -265,6 +265,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await resize(win.getMinimumSize());
   const checks = { click, wait, run, enter, capture, analyze, apply, key, open };
   await require('./arrangement.cjs')(checks);
+  await require('./alignmentRange.cjs')({ ...checks, win });
   await require('./skipMissing.cjs')(checks);
   await resize(originalSize);
   // 局部范围末尾删节后仍能看到重算结果，原工程保持九小节。

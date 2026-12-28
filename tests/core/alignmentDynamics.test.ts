@@ -164,7 +164,7 @@ it('选段末节略弱、后续尾奏节奏相同时应保留连贯演奏，避�
 
 // 前五分之一的密集起音略有抢拍，之后延音到小节末。没有下一小节时，
 // 十来毫秒的局部误差不该外推成几百毫秒的尾长误差。
-function unpinnedTail(dense: boolean, endSec = 6.3, locked?: number) {
+function unpinnedTail(dense: boolean, endSec = 6.3, locked?: number, hold = 0) {
   const hits = Array.from({ length: dense ? 8 : 10 }, (_, i) => ({
     at: dense ? i / 8 : i < 9 ? i / 40 : .8, pitch: [], weight: 1
   }));
@@ -176,7 +176,7 @@ function unpinnedTail(dense: boolean, endSec = 6.3, locked?: number) {
   const pins: Record<number, number> = { 0: .6 };
   if (locked !== undefined) pins[1] = locked;
   return matchBars({ attack, energy: new Float32Array(631), pitch: new Float32Array(631 * 12) },
-    { bars: [{ duration: 4.2, hold: 0, hits }], pins, startSec: 0, endSec })[0];
+    { bars: [{ duration: 4.2, hold, hits }], pins, startSec: 0, endSec })[0];
 }
 
 it('末节只有开头的起音可靠时不把局部抢拍一直外推到结尾，保留锁定与裁剪线', () => {
@@ -187,6 +187,39 @@ it('末节只有开头的起音可靠时不把局部抢拍一直外推到结尾�
   expect(unpinnedTail(false, 4.51).end).toBeLessThanOrEqual(4.51);
 });
 
+it('首拍前的工程停留不参与选段的演奏速度估算', () => {
+  expect(unpinnedTail(false, 6.3, undefined, 1.8)).toEqual(unpinnedTail(false));
+});
+
 it('末节后半段也有可靠起音时应保留真实放慢的演奏时长', () => {
   expect(Math.abs(unpinnedTail(true).end - 5.64)).toBeLessThan(.06);
+});
+
+// 录音较长，选段前还有同样两小节的强奏。后半段的三连音只出现一次。
+// 这里只给起音强弱和间距，不给原工程时刻，让识别器自己选择从哪一遍进入。
+function excerpt(level: number, pin?: number) {
+  const lead: GuideBar = { ...bar, duration: 1.8, hits: bar.hits.filter((_, i) => i % 2 === 0) };
+  const ending: GuideBar = { ...lead, hits: [0, 1 / 3, 2 / 3].map(at => ({ at, pitch: [], weight: 1 })) };
+  const attack = new Float32Array(2611);
+  attack[6] = attack[54] = 1;
+  for (const i of [1, 2, 10, 11, 12, 13]) {
+    for (const h of (i < 12 ? lead : ending).hits) {
+      attack[90 + 180 * i + Math.round(180 * h.at)] = i === 10 || i === 11 ? level : 1;
+    }
+  }
+  return matchBars({ attack, energy: new Float32Array(attack.length), pitch: new Float32Array(attack.length * 12) },
+    { bars: [lead, lead, ending, ending], pins: pin === undefined ? {} : { 0: pin }, startSec: 0, endSec: 26.1 });
+}
+
+it('截取谱段时，不能为了略强的相似前奏在中间凭空多出长停顿', () => {
+  const rows = excerpt(.85);
+  expect(rows.map(r => r.start)).toEqual([18.9, 20.7, 22.5, 24.3]);
+  expect(rows.every(r => !r.missing && !r.gap)).toBe(true);
+});
+
+it('确实有长停顿或已手动选择较早一遍时，仍能跨过长空档恢复', () => {
+  for (const rows of [excerpt(0), excerpt(.85, 2.7)]) {
+    expect(rows.map(r => r.start)).toEqual([2.7, 4.5, 22.5, 24.3]);
+    expect(rows[2].gap).toBeCloseTo(16.2);
+  }
 });

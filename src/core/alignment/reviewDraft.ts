@@ -1,16 +1,19 @@
 import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
+import { TempoMap } from '../tempo/tempoMap';
+import { TimeProtection } from './protection';
 import { arrangeBars } from '../score/playOrder';
 import type { EdgePlan } from './edgeFill';
 import { applyFill, revertFill, type FillDraft, type FillPlan, type FillStep } from './fillDraft';
 import { onlyMissing, remapBars, type AlignmentResults, type BarTimes, type Match } from './guide';
 import type { Visit } from './reviewOrder';
 import { skipMissing } from './skipMissing';
-import { validAnalysisRange, type AnalysisRange } from './proposal';
+import { analysisScope, initialPlacement, validAnalysisRange, type AnalysisRange, type RecordingPlacement } from './scope';
 
 // 只记录调整前的不可变草稿。谱面、音频缓冲和后台线程留在编辑器，历史不持有这些大对象。
 interface OrderOptions {
   copies?: Visit[];
-  trim?: boolean;
+  // 同一次「只演所选」的首尾跳过共用一个选区，既能分别撤回，也能一起恢复。
+  trim?: AnalysisRange;
   edge?: EdgePlan;
 }
 
@@ -27,6 +30,7 @@ type GapChoices = Record<number, { start: number; gap: number; duration: number 
 
 export interface ReviewDraft extends Omit<FillDraft, 'results'> {
   visits: Visit[];
+  placement: RecordingPlacement;
   results?: AlignmentResults;
   marks: Map<Match, string>;
   fills: (FillStep & { visits: Visit[] })[];
@@ -35,9 +39,8 @@ export interface ReviewDraft extends Omit<FillDraft, 'results'> {
 }
 
 export function createDraft(snapshot: EditableProjectSnapshot): ReviewDraft {
-  const protect = snapshot.keyframes.length > 2 || !!snapshot.holds?.length;
   const visits = snapshot.measures.map((_, source) => ({ source }));
-  return { snapshot, visits, range: { from: 0, to: snapshot.measures.length, protect },
+  return { snapshot, visits, placement: initialPlacement(snapshot), range: { from: 0, to: visits.length, protect: false },
     selected: 0, anchors: {}, waits: {}, marks: new Map(), fills: [] };
 }
 
@@ -54,6 +57,29 @@ export function gapChoices(draft: ReviewDraft): GapChoices {
 export function changeRange(draft: ReviewDraft, range: AnalysisRange) {
   return { ...draft, range, selected: Math.max(0, range.from), results: undefined,
     pendingChoices: gapChoices(draft), fills: [], waits: {}, marks: new Map() };
+}
+
+// 沿不可变的顺序历史找回选段原本的时间图。首尾裁去的小节还原到边界外，
+// 选段内的再演或跳过只改变拍数。若后来改了范围外的谱子，以该次调整后的顺序为准。
+export function reviewProtection(draft: ReviewDraft) {
+  if (draft.results?.protection) return draft.results.protection;
+  const { range, visits } = draft;
+  const { fixedStart, fixedEnd } = analysisScope(range, visits.length);
+  if (!fixedEnd && !fixedStart) return;
+  let head = 0, tail = visits.length - range.to;
+  let base = draft;
+  while (base.order) {
+    const { before, from, to, trim } = base.order;
+    if (trim) {
+      if (from === 0) head += to;
+      else tail += to - from;
+    } else if (from < head + range.from || to > before.visits.length - tail) break;
+    base = before;
+  }
+  if (base === draft) return;
+  const original = { ...range, from: head + range.from, to: base.visits.length - (fixedEnd ? tail : 0) };
+  return TimeProtection.capture(new TempoMap(base.snapshot), original, fixedStart ? head : 0)
+    .afterOrder(draft.snapshot);
 }
 
 // 只有成功分析才替换旧结果。顺序记录独立保留，停留选择只复用于同一处录音缺口。
@@ -86,7 +112,8 @@ export function changeOrder(draft: ReviewDraft, from: number, to: number, mode: 
   const next = arrangeBars(snapshot, from, to, mode);
   const end = range.to + next.measures.length - snapshot.measures.length;
   const pending = changeRange(draft, { ...range, to: end });
-  return { ...pending, snapshot: next, visits, order, pendingChoices: remapBars(pending.pendingChoices, from, to, mode),
+  return { ...pending, snapshot: next, visits, order, placement: options.trim ? 'keep' : draft.placement,
+    pendingChoices: remapBars(pending.pendingChoices, from, to, mode),
     selected: copies ? to : Math.min(from, end - 1), anchors: remapBars(anchors, from, to, mode) };
 }
 
@@ -94,8 +121,15 @@ export function changeOrder(draft: ReviewDraft, from: number, to: number, mode: 
 export function keepOnlyRange(draft: ReviewDraft): ReviewDraft {
   const { range, visits } = draft;
   if (!validAnalysisRange(range, visits.length)) throw new Error('请选择有效的演奏范围。');
-  const tail = range.to < visits.length ? changeOrder(draft, range.to, visits.length, 'skip', { trim: true }) : draft;
-  return range.from ? changeOrder(tail, 0, range.from, 'skip', { trim: true }) : tail;
+  const tail = range.to < visits.length ? changeOrder(draft, range.to, visits.length, 'skip', { trim: range }) : draft;
+  return range.from ? changeOrder(tail, 0, range.from, 'skip', { trim: range }) : tail;
+}
+
+export function undoSelection(draft: ReviewDraft) {
+  const group = draft.order?.trim;
+  if (!group) return draft;
+  while (draft.order?.trim === group) draft = draft.order.before;
+  return draft;
 }
 
 // 补齐内部只持有局部数据，不让每一步中段插线都保留一份完整的历史。
@@ -130,7 +164,7 @@ export function restoreReview(rebuilt: ReviewDraft, current: ReviewDraft): Revie
     const index = positions.get(current.visits[+key]);
     if (index !== undefined) waits[index] = duration;
   }
-  return { ...rebuilt, waits, marks: moveMarks(current, rebuilt),
+  return { ...rebuilt, placement: current.placement, waits, marks: moveMarks(current, rebuilt),
     snapshot: { ...rebuilt.snapshot, externalAudio: current.snapshot.externalAudio } };
 }
 

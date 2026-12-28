@@ -42,10 +42,13 @@
 
 ## 自动对轨
 
-在「工程」导入曲谱与录音，暂停并点击「自动对轨」。小节按展开后的演奏顺序编号。可选全曲或连续谱段。保留已有关键帧时锁住它们的时刻与录音偏移，区间内的速度曲线会重新拟合。拟合后显示各小节走谱期间的平均速度。请核对谱前录音保留开关和谱尾剩余时长。
+在「工程」导入曲谱与录音，暂停并点击「自动对轨」。小节按展开后的演奏顺序编号。先选范围，再分析。确认应用前只改草稿，可以试听并核对各小节的平均走谱速度。
 
-- 使用**局部修正**直接分析第 2 小节到曲末，会保留第 1 小节和两节相接的时刻。只修正一段时，选段两端与相邻谱段相接的时刻都保持不变。
-- 如果录音从第 2 小节才开始，选好范围后先点**仅演奏所选范围**，再点「重新分析」。草稿跳过选段外的首尾小节，取消时间保护，手动锁定保留。没有锁定首拍时，可重新寻找录音起点。开头和结尾的跳过可以分别撤回。
+- **局部修正**适合一部分已经对好的工程。比如全曲 80 小节，输入第 41–80 小节后直接分析，前 40 小节、录音和第 41 小节的起点都会留在原位。若想重找第 41 小节的起点，从第 40 小节开始选。只修中间一段时，前后交界时刻都保持不变。
+- **只演所选**会在草稿中跳过范围外的小节，保留选段内手动锁定的录音点，并关闭原有时间保护。点「重新分析」可重找首拍。点「恢复其余小节」可撤回这次截取和随后的核对，另有顺序调整时可在下方记录中分别撤回。
+- 分析全曲或只演所选时，可以在同一份结果上切换录音位置。**录音不动**保留偏移和裁剪，谱面在开头停到首拍。**首拍对齐 0 秒**将录音和裁剪线一起平移，移除开头停留。工程 0 秒前仍可有预备拍和选择保留的谱前录音。确认前核对首拍对应的两个时间、偏移和谱尾剩余时长。
+- 例如识别到首拍在录音第 82 秒，当前录音偏移为 −2 秒。选「录音不动」会在工程第 80 秒开始走谱。选「首拍对齐 0 秒」会将录音偏移改为 −82 秒。首拍若落在工程零点之前，可重新锁定首拍或选择移到零点。
+- **锁定已有关键帧时刻**默认关闭。如果副歌入口等关键位置已经对准，打开后再分析，可固定已有关键帧和选段首尾的时刻，只重算其间的速度。锁定时录音也保持原位。
 
 - 分析在本机运行。列表、谱面与波形沿用打开窗口时的演奏小节号，悬停小节号可看原谱位置和反复遍次。点「放大核对」可在同一窗口展开滚动谱与波形。「恢复布局」回到列表。
 - 在乐器菜单勾选一轨、多轨或全选，点「听本小节曲谱」合奏所选音轨。自动选轨优先选择有音符的可见乐器。试听中切轨只更新谱面，下次听谱使用新选轨。未绑定音色的音轨只显示谱面。多轨时可以上下滚动或点「适应高度」。
@@ -167,10 +170,13 @@ The recording continues while notation waits. New notes sound on resumption. Opt
 
 ## Automatic alignment
 
-Import the score and recording in Project, pause, then open Automatic Alignment. Measure numbers refer to the expanded sequence. Choose the whole piece or a contiguous range. Protection fixes existing keyframe times and the recording offset. Curves inside the range are refitted. The fitted list shows the average BPM of each measure excluding holds. Review the option to keep audio before zero and check any remaining audio at the end.
+In Project, import the score and recording, pause and open Automatic Alignment. Measure numbers follow the expanded performance order. Choose a range, then analyze. Changes stay in the draft until you apply them. Audition the result and review each measure’s average tempo excluding holds.
 
-- Use **local correction** to analyze measure 2 through the end while keeping measure 1 and the time at which measure 2 starts. Local edits preserve times at boundaries shared with adjacent passages.
-- If the recording starts at measure 2, select the range, click **Play selected range only**, then reanalyze. The draft skips material outside the range and turns off timing protection. Manual pins remain. With no pin on the first downbeat, analysis may find a new recording start. Undo the leading and trailing skips separately.
+- **Local correction** suits a partially aligned project. For an 80-measure piece, enter measures 41–80 and analyze directly. The first 40 measures, the recording and the start of measure 41 stay in place. To find a new start for measure 41, begin the selection at measure 40. A middle selection keeps both boundaries with the neighboring music.
+- **Play selection only** skips the surrounding measures in the draft, keeps manual recording pins within the selection and turns off existing timing protection. Reanalyze to search for the first downbeat again. Restore other measures undoes this crop and subsequent review. After other order edits, use the history below to undo the skips separately.
+- For the whole piece or the selection alone, switch between two placements on the same analysis. **Keep recording in place** retains the offset and trims and holds the score until the first downbeat. **Align first downbeat to zero** moves the recording and trim points together and removes the opening hold. A count-in and any retained audio before zero can still precede project zero. Check both downbeat times, the offset and any extra audio at the end before applying.
+- For example, a downbeat at 82 seconds in the file with a recording offset of −2 seconds plays at project second 80 if the recording stays in place. Aligning it to zero sets the offset to −82 seconds. If a downbeat falls before project zero, pin it again or align it to zero.
+- **Lock existing keyframe times** starts off. If you have already aligned important cues such as the chorus entrance, enable it before analysis to fix existing keyframe times and the ends of the selection. The app refits tempos between them and keeps the recording in place.
 
 - Analysis runs locally. The list, score and waveform keep the performance numbers from when the dialog opened. Hover over a measure number for its source position and repeat pass. Expand the review to enlarge the scrolling score and waveform in the same window. Restore the layout to see the list again.
 - Select one, several or all tracks in the instrument menu to audition the selected measure. Automatic selection favors visible parts with notes. Changing tracks updates the notation while the current audition continues. The next score audition uses the new selection. Unassigned parts show notation without sound. Scroll vertically or fit the selected parts to the available height.

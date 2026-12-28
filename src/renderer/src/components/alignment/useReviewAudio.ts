@@ -5,7 +5,6 @@ import { deriveTiming } from '@renderer/store/projectEdits';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 import type { Editor } from './useAlignment';
-import { TempoMap } from '@core/tempo/tempoMap';
 import { recordingBounds } from '@core/alignment/guide';
 import { reviewTimeline, scoreLocation, type ScoreLocation } from './reviewTimeline';
 
@@ -36,7 +35,7 @@ export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks:
   const draft = preview?.next ?? editor.snapshot;
   const audio = draft.externalAudio!;
   // 新顺序尚未识别时只按曲谱自身的节奏试听，不猜录音位置。
-  const tempo = useMemo(() => preview?.tempo ?? new TempoMap(draft), [preview, draft]);
+  const tempo = preview?.tempo ?? editor.draftTempo;
   const timeline = useMemo(() => reviewTimeline(preview?.rows ?? [], range.from, tempo, preview?.next?.externalAudio?.offsetSec),
     [preview, range.from, tempo]);
   const [playing, setPlaying] = useState<Mode>();

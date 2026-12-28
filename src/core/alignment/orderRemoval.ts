@@ -29,7 +29,8 @@ function carryEdits(rebuilt: ReviewDraft, current: ReviewDraft): ReviewDraft {
   const to = boundary(current.range.to, 1);
   const range = from < to ? { from, to, protect: current.range.protect } : rebuilt.range;
   const selected = positions.get(current.visits[current.selected]) ?? rebuilt.selected;
-  return { ...changeRange(rebuilt, range), selected: Math.min(range.to - 1, Math.max(range.from, selected)),
+  return { ...changeRange(rebuilt, range), placement: current.placement,
+    selected: Math.min(range.to - 1, Math.max(range.from, selected)),
     anchors: records(rebuilt.anchors, current.anchors),
     pendingChoices: records(gapChoices(rebuilt), gapChoices(current)),
     snapshot: { ...rebuilt.snapshot, externalAudio: current.snapshot.externalAudio } };

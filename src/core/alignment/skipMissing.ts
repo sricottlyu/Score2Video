@@ -2,6 +2,7 @@ import { arrangeBars } from '../score/playOrder';
 import type { FillDraft } from './fillDraft';
 import { remapBars, type BarTimes } from './guide';
 import { TimeProtection } from './protection';
+import { analysisScope } from './scope';
 import { TempoMap } from '../tempo/tempoMap';
 
 // 未匹配行没有占用录音，不挪动任何已找到的起点。疑似重复的来源若已被切断，
@@ -18,8 +19,9 @@ export function skipMissing(draft: FillDraft, from: number, to: number): FillDra
   }
   const end = range.to - (to - from);
   const move = (times: BarTimes) => remapBars(times, from, to, 'skip');
-  const protection = range.protect || range.to < snapshot.measures.length
-    ? (results.protection ?? TimeProtection.capture(new TempoMap(snapshot), range)).afterSkip(next) : undefined;
+  const saved = results.protection ?? (analysisScope(range, snapshot.measures.length).fixedEnd
+    ? TimeProtection.capture(new TempoMap(snapshot), range) : undefined);
+  const protection = saved?.afterOrder(next);
   return { snapshot: next, range: { ...range, to: end }, selected: Math.min(from, end - 1),
     results: { rows, pins: move(results.pins), protection }, anchors: move(draft.anchors), waits: move(draft.waits) };
 }

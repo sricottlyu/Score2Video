@@ -5,16 +5,8 @@ import { MAX_BPM, MIN_BPM } from '../tempo/tempoSegment';
 import type { AlignmentResults, BarTimes, Match } from './guide';
 import { playedBar } from './barLabels';
 import { TimeProtection } from './protection';
-
-export interface AnalysisRange {
-  from: number;
-  to: number;
-  protect: boolean;
-}
-
-export function validAnalysisRange({ from, to }: AnalysisRange, count: number) {
-  return Number.isInteger(from) && Number.isInteger(to) && from >= 0 && from < to && to <= count;
-}
+import { placeRecording } from './placement';
+import type { AnalysisRange, RecordingPlacement } from './scope';
 
 interface Point { beat: number; time: number; fixed: boolean }
 interface Ramp { start: number; end: number; beat: number; last: number }
@@ -77,17 +69,16 @@ function filledSpans(rows: Match[]): Span[] {
   return spans;
 }
 
-function fitSpans(base: EditableProjectSnapshot, range: AnalysisRange, matches: Match[],
-  pins: BarTimes, holds: EditableProjectSnapshot['holds'], spans: Span[], saved?: TimeProtection): EditableProjectSnapshot {
-  if (!spans.length) return holds === base.holds ? base : { ...base, holds };
+function fitSpans(base: EditableProjectSnapshot, range: AnalysisRange, results: AlignmentResults,
+  timing: EditableProjectSnapshot['holds'], spans: Span[], placement: RecordingPlacement): EditableProjectSnapshot {
+  if (!spans.length) return timing === base.holds ? base : { ...base, holds: timing };
+  const { rows: matches, pins } = results;
+  const { audio, holds } = placeRecording(base, range, results, timing, placement);
   const map = new TempoMap(base).forEditing();
   // 加入停留只压缩走谱时间，不能推迟原有的受保护时刻。
   const waits = holds === base.holds ? map.holds : new TempoMap({ ...base, holds }).holds;
-  const protection = saved ?? TimeProtection.capture(map, range);
+  const protection = results.protection ?? TimeProtection.capture(map, range);
   const beatAt = (i: number) => map.getBarStartBeat(range.from + i);
-  const audio = base.externalAudio!;
-  const offset = range.from === 0 && !range.protect && !matches[0].missing
-    ? Math.round((map.beatToTimeSec(0) - matches[0].start) * 1000) / 1000 : audio.offsetSec;
 
   // 先精确切开原曲线再替换内部。切口外侧的手柄、端速和预设保持原样。
   for (const span of spans) {
@@ -108,8 +99,9 @@ function fitSpans(base: EditableProjectSnapshot, range: AnalysisRange, matches: 
       const end = i === matches.length ? protection.end : undefined;
       const fixed = i === 0 || end !== undefined;
       const fileTime = row ? row.start - (i === to ? row.gap : 0) : matches.at(-1)!.end;
-      const absolute = i === 0 ? map.beatToTimeSec(beat) : end ?? fileTime + offset;
-      const time = absolute - waits.offset(beat, end !== undefined || bar === map.measureCount);
+      // 局部首拍继承前段的走谱时间。曲首新增的停留只占用工程时间，不参与速度拟合。
+      const time = i === 0 ? map.movingTimeAtBeat(beat) :
+        (end ?? fileTime + audio.offsetSec) - waits.offset(beat, end !== undefined || bar === map.measureCount);
       // 中段的参考点与插线全部精确落在指定时刻。匀速首尾只需固定接缝。
       const seam = matches[i - 1]?.inferred !== row?.inferred;
       const middle = row?.inferred === 'middle' || matches[i + 1]?.inferred === 'middle';
@@ -142,20 +134,16 @@ function fitSpans(base: EditableProjectSnapshot, range: AnalysisRange, matches: 
     keyframes.push({ ...frames[cursor++], leftBpm: ramps.at(-1)!.end });
   }
   while (cursor < frames.length) keyframes.push(frames[cursor++]);
-  const shift = offset - audio.offsetSec;
-  return {
-    ...base, holds, keyframes, initialBpm: keyframes[0].rightBpm!,
-    externalAudio: shift ? { ...audio, offsetSec: offset, clipStartSec: audio.clipStartSec + shift,
-      clipEndSec: audio.clipEndSec + shift } : audio
-  };
+  return { ...base, holds, keyframes, initialBpm: keyframes[0].rightBpm!, externalAudio: audio };
 }
 
 export function makeProposal(base: EditableProjectSnapshot, range: AnalysisRange, matches: Match[],
-  pins: BarTimes, holds = base.holds, protection?: TimeProtection): EditableProjectSnapshot {
+  pins: BarTimes, holds = base.holds, options: { protection?: TimeProtection; placement?: RecordingPlacement } = {}): EditableProjectSnapshot {
   if (!base.externalAudio || matches.length !== range.to - range.from || !matches.length) throw new Error('没有可用的对轨结果。');
   const missing = matches.findIndex(m => m.missing);
   if (missing >= 0) throw new Error(playedBar(range.from + missing) + '尚未定位。请核对录音，确认漏奏后可直接跳过。');
-  return fitSpans(base, range, matches, pins, holds, [{ from: 0, to: matches.length }], protection);
+  return fitSpans(base, range, { rows: matches, pins, protection: options.protection },
+    holds, [{ from: 0, to: matches.length }], options.placement ?? 'zero');
 }
 
 export interface AlignmentPreview {
@@ -168,7 +156,9 @@ export interface AlignmentPreview {
 
 // 试听和确认走同一套速度拟合。只有完整、合法的方案才能产生可提交的 next。
 export function previewAlignment(base: EditableProjectSnapshot, range: AnalysisRange,
-  results: AlignmentResults, choices: BarTimes, barName = playedBar): AlignmentPreview {
+  results: AlignmentResults, choices: BarTimes,
+  options: { barName?: (index: number) => string; placement?: RecordingPlacement } = {}): AlignmentPreview {
+  const { barName = playedBar, placement = 'zero' } = options;
   const holds = [...(base.holds ?? [])];
   let holdIndex = 0;
   let hasNewHolds = false;
@@ -198,8 +188,8 @@ export function previewAlignment(base: EditableProjectSnapshot, range: AnalysisR
     const missing = rows.findIndex(m => m.missing);
     if (missing >= 0) problem ||= barName(range.from + missing) + '尚未定位。确认漏奏可直接跳过，否则可补齐、插线或锁定起点。';
     const spans = problem ? filledSpans(rows) : [{ from: 0, to: rows.length }];
-    const fitted = problem ? fitSpans(base, range, rows, results.pins, timing, spans, results.protection)
-      : makeProposal(base, range, rows, results.pins, timing, results.protection);
+    const fitted = problem ? fitSpans(base, range, { ...results, rows }, timing, spans, placement)
+      : makeProposal(base, range, rows, results.pins, timing, { protection: results.protection, placement });
     const tempo = new TempoMap(fitted);
     // 列表只展示已实际拟合的小节，未匹配和无解时不能把原工程的 BPM 当作推算值。
     const averageBpms: (number | undefined)[] = [];

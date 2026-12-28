@@ -23,7 +23,7 @@ export function EdgeFill({ editor, audio, trial }: { editor: Editor; audio: Revi
   const missing = rows[0].missing || rows.at(-1)!.missing;
   if (!refs.length && !edgeFills.length) {
     if (!missing) return null;
-    const hint = range.protect ? '要补齐首尾，请取消关键帧保护后重新分析。' :
+    const hint = range.protect ? '要补齐首尾，请取消「锁定已有关键帧时刻」后重新分析。' :
       rows.every(m => m.missing) ? '没有可参考的小节，请先锁定一个录音起点。' :
       '局部选段的接缝受保护。请把范围扩大到曲首或曲尾再补齐。';
     return <small className="edge-hint">{hint}</small>;

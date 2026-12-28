@@ -5,7 +5,7 @@ import { TimeProtection } from './protection';
 import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import type { LoadedScoreBundle } from '../score/scoreLoader';
 import { recordingBounds, scoreGuide, type MatchRequest } from './guide';
-import { validAnalysisRange, type AnalysisRange } from './proposal';
+import { analysisScope, validAnalysisRange, type AnalysisRange } from './scope';
 
 // 用户锚点和匹配结果使用录音文件秒数，编辑器的关键帧仍使用工程秒数。
 export function buildRequest(score: LoadedScoreBundle, snapshot: EditableProjectSnapshot, range: AnalysisRange,
@@ -13,6 +13,7 @@ export function buildRequest(score: LoadedScoreBundle, snapshot: EditableProject
   const { from, to } = range;
   const audio = snapshot.externalAudio;
   if (!audio || !validAnalysisRange(range, snapshot.measures.length)) throw new Error('请检查分析的起止小节。');
+  const { fixedStart } = analysisScope(range, snapshot.measures.length);
   const tempo = new TempoMap(snapshot);
   const protection = saved ?? TimeProtection.capture(tempo, range);
   const pins: Record<number, number> = {};
@@ -21,8 +22,8 @@ export function buildRequest(score: LoadedScoreBundle, snapshot: EditableProject
   for (let i = from; i <= to; i++) {
     const beat = tempo.getBarStartBeat(i);
     const edge = i === to;
-    const fixed = edge ? protection.end : i === from && from > 0
-      ? tempo.beatToTimeSec(beat) : protection.at(beat);
+    const fixed = edge ? protection.end : i === from && fixedStart
+      ? protection.startTime(tempo, beat) : protection.at(beat);
     if (fixed === undefined && (edge || anchors[i] === undefined)) continue;
     const time = fixed !== undefined ? fixed - audio.offsetSec : anchors[i];
     const name = edge ? barName(to - 1) + '结束' : barName(i) + '起点';
@@ -30,8 +31,8 @@ export function buildRequest(score: LoadedScoreBundle, snapshot: EditableProject
     if (time < startSec - .001 || time > endSec + .001) {
       const advice = fixed === undefined ? '请在波形内重新选点。' :
         (edge ? i < tempo.measureCount : i === from && from > 0)
-          ? '这是局部范围的边界，请调整选段或录音偏移。'
-          : '可取消「保留已有关键帧时刻与录音偏移」后重新分析，确认前工程不变。';
+          ? '此处连接选段外的谱面，请扩大选区，或选择「只演所选」。'
+          : '可取消「锁定已有关键帧时刻」后重新分析，确认前工程不变。';
       throw new Error(`${name}对应录音 ${formatTimeMs(time)}，超出可用范围 ${formatTimeMs(startSec)} 至 ${formatTimeMs(endSec)}。${advice}`);
     }
     if (previous && time <= previous.time) {

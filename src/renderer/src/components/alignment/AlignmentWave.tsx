@@ -87,8 +87,8 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
   const { start, span } = view;
   const localStart = selected === range.from && selected > 0;
   const beat = editor.snapshot.measures[selected].startBeat;
-  const protectedFrame = range.protect && (results!.protection ? results!.protection.at(beat) !== undefined :
-    editor.snapshot.keyframes.some(k => Math.abs(k.beat - beat) < 1e-8));
+  const protectedFrame = range.protect && (selected === range.from || (results!.protection ? results!.protection.at(beat) !== undefined :
+    editor.snapshot.keyframes.some(k => Math.abs(k.beat - beat) < 1e-8)));
   const locked = localStart || protectedFrame;
   const recording = playing === 'recording' || playing === 'paused';
   const draw = useCallback((c: HTMLCanvasElement) => drawReviewWave(c, asset, view, { selected, timeline, bounds, labels, markerSample }),
@@ -160,7 +160,7 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
         <button className="btn-secondary btn-xs" onClick={() => pin(null)}>解除锁定</button>}
       {valid && <button className="return-orange" title="回到橙线" onClick={() => pan(cursor)}>橙线 {formatTimeMs(cursor)}</button>}
       <small>{localStart ? '选段起点接着前一小节，需向前扩大范围才能修改。' :
-        protectedFrame ? '取消上方的关键帧保护后可修改。' :
+        protectedFrame ? '取消「锁定已有关键帧时刻」后可修改。' :
         m.inferred && sec === m.start.toFixed(3) && !valid ? '起点在录音之前，已保留这段谱。' :
         sec && !valid ? '请在未裁剪的录音范围内选点' : !sec ? '点波形标出第一拍' : ''}</small>
     </div>

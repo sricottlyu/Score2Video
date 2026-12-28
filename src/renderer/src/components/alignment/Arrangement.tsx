@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Undo2 } from 'lucide-react';
-import { validAnalysisRange } from '@core/alignment/proposal';
+import { validAnalysisRange } from '@core/alignment/scope';
 import { onlyMissing } from '@core/alignment/guide';
 import type { OrderStep } from '@core/alignment/reviewDraft';
 import { VisitInput } from './VisitInput';

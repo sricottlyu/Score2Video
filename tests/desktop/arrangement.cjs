@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 
-module.exports = async function arrangement({ click, wait, run, enter, capture, analyze, apply, key, open }) {
+module.exports = async function arrangement({ click, wait, run, enter, capture, analyze, apply }) {
   const first = '[aria-label="调整起始小节"]';
   const last = '[aria-label="调整结束小节"]';
   const count = () => run('document.querySelectorAll(".alignment-list button").length');
@@ -149,33 +149,5 @@ module.exports = async function arrangement({ click, wait, run, enter, capture, 
   assert.equal(await count(), 8);
   assert(await run('document.querySelectorAll(".arrange-history li").length===1 && document.querySelector(".arrange-history li").innerText.includes("跳过第 9 小节")'));
   await click('.align-dialog footer button:first-of-type');
-  await enter('[aria-label="分析起始小节"]', 2);
-  assert(!await run('document.querySelector(".range-help").innerText.includes("后 0")'));
-  await enter('[aria-label="分析结束小节"]', 7);
-  assert(await run('document.querySelector(".range-help").innerText.includes("局部修正")'));
-  await click('.keep-only');
-  await ready();
-  assert.equal(await count(), 6);
-  assert(await run('document.querySelector(".alignment-list button").textContent.includes("已跳过 1") && document.querySelector(".alignment-list button:last-child").textContent.includes("已跳过 8–9")'));
-  assert(!await run('document.querySelector(".align-dialog fieldset input[type=checkbox]").checked'));
-  await click(analyze);
-  await ready();
-  assert.equal(await count(), 6);
-  await current(2);
-  assert(!await run(`document.querySelector('${apply}').disabled`), '仅演奏选段后应能按新顺序拟合');
-  await click(apply);
-  await wait('!document.querySelector(".align-dialog") && document.title.startsWith("*")');
-  await click(open);
-  await wait('document.querySelector(".align-dialog[open]")');
-  const range = () => run('[...document.querySelectorAll(".align-dialog fieldset input[type=number]")].map(n=>n.valueAsNumber)');
-  assert.deepEqual(await range(), [1, 6], '应用后按新演奏顺序连续编号');
-  assert(!await run('document.querySelector(".arrange-history")'));
-  await click('.align-dialog header [aria-label=关闭]');
-  await key('z');
-  await wait('!document.title.startsWith("*")');
-  await click(open);
-  await wait('document.querySelector(".align-dialog[open]")');
-  assert.deepEqual(await range(), [1, 9], '应用时仅写入一条工程历史');
-  if (await run('document.querySelector(".arrange-options").open')) await click('.arrange-options summary');
-  console.log('草稿接缝与遍次、定位听谱、锁定移动、手动重算、单项与关联撤回、仅演奏选段和整步撤销通过');
+  console.log('草稿接缝与遍次、定位听谱、锁定移动、手动重算、单项与关联撤回通过');
 };

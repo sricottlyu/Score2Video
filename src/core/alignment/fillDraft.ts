@@ -3,7 +3,7 @@ import { skipMissing } from './skipMissing';
 import type { EdgePlan } from './edgeFill';
 import type { MiddlePlan } from './middleFill';
 import { onlyMissing, type AlignmentResults, type BarTimes, type Match } from './guide';
-import type { AnalysisRange } from './proposal';
+import { analysisScope, type AnalysisRange } from './scope';
 
 export type FillPlan = EdgePlan | MiddlePlan;
 export interface FillDraft {
@@ -56,7 +56,9 @@ export function extendDraft(snapshot: EditableProjectSnapshot, range: AnalysisRa
   const head = side === 'start';
   const lo = head ? first : last - skipped;
   const hi = lo + skipped;
-  if (range.protect || (head ? first !== 0 || range.from !== 0 : last !== snapshot.measures.length || range.to !== last) ||
+  const scope = analysisScope(range, snapshot.measures.length);
+  const blocked = head ? scope.fixedStart || first !== range.from : scope.fixedEnd || last !== range.to;
+  if (blocked ||
       last - first !== skipped + filled.length || last <= first ||
       Object.keys({ ...anchors, ...results.pins }).some(key => +key >= first && +key < last)) {
     throw new Error('补齐范围与保护位置或锁定起点冲突，请重新核对。');

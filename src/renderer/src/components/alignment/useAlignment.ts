@@ -4,10 +4,12 @@ import { planOrderRemoval } from '@core/alignment/orderRemoval';
 import type { FillPlan } from '@core/alignment/fillDraft';
 import { missingRun, type BarTimes } from '@core/alignment/guide';
 import { buildRequest } from '@core/alignment/request';
-import { previewAlignment, type AnalysisRange } from '@core/alignment/proposal';
-import { applyAnalysis, changeOrder, changeRange, createDraft, keepOnlyRange, stageFill, undoFill,
+import { previewAlignment } from '@core/alignment/proposal';
+import { validAnalysisRange, type AnalysisRange, type RecordingPlacement } from '@core/alignment/scope';
+import { applyAnalysis, changeOrder, changeRange, createDraft, keepOnlyRange, reviewProtection, stageFill, undoFill, undoSelection,
   type OrderStep, type ReviewDraft } from '@core/alignment/reviewDraft';
 import { playbackScore } from '@core/score/playOrder';
+import { TempoMap } from '@core/tempo/tempoMap';
 import { AlignmentSession } from '@renderer/audio/alignmentSession';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 
@@ -16,7 +18,13 @@ export type Editor = ReturnType<typeof useAlignment>;
 export function useAlignment(state: ProjectStoreState) {
   const base = state.snapshot;
   const [draft, setDraft] = useState(() => createDraft(base));
-  const { snapshot, range, results, anchors, waits, selected, fills } = draft;
+  const { snapshot, range, placement, results, anchors, waits, selected, fills } = draft;
+  // 输入范围只查表。没有改演奏顺序时复用原时间图，换序后由起点提示和曲谱试听共用。
+  const draftTempo = useMemo(() => snapshot === base ? state.tempoEngine : new TempoMap(snapshot),
+    [snapshot, base, state.tempoEngine]);
+  const valid = validAnalysisRange(range, draft.visits.length);
+  const protection = useMemo(() => valid ? reviewProtection(draft) : undefined,
+    [valid, draft.visits, draft.order, range, snapshot, results]);
   const [score, setScore] = useState(state.scoreBundle!);
   const missing = useMemo(() => results && missingRun(results.rows, range.from, selected),
     [results, range.from, selected]);
@@ -64,7 +72,6 @@ export function useAlignment(state: ProjectStoreState) {
     const ticket = ++counter.current;
     setProgress(0);
     try {
-      const protection = results?.protection;
       const request = buildRequest(score, snapshot, range, pins, barName, protection);
       const rows = await session.analyze(request, p => {
         if (ticket === counter.current) setProgress(p);
@@ -99,8 +106,8 @@ export function useAlignment(state: ProjectStoreState) {
     try {
       const next = update(draft);
       const order = next.snapshot.playOrder;
+      if (next !== draft) stopAudition.current?.();
       if (order !== snapshot.playOrder) {
-        stopAudition.current?.();
         setScore(order === base.playOrder ? state.scoreBundle! : playbackScore(state.scoreBundle!, order));
       }
       setDraft(next);
@@ -129,16 +136,18 @@ export function useAlignment(state: ProjectStoreState) {
     filter(false);
   }
 
-  const preview = useMemo(() => results ? previewAlignment(snapshot, range, results, waits, barName) : null,
-    [snapshot, range, results, waits, barName]);
+  const preview = useMemo(() => results ? previewAlignment(snapshot, range, results, waits, { barName, placement }) : null,
+    [snapshot, range, results, waits, barName, placement]);
 
-  return { ...draft, score, labels, entries, markerSample, missing, barName, pin, select, focusPlaying, stopAudition,
+  return { ...draft, valid, protection, draftTempo, score, labels, entries, markerSample, missing, barName, pin, select, focusPlaying, stopAudition,
     instruments, setInstruments, edgeFills, lastFill,
     waveSpan, setMarks, onlyIssues, filter, progress, error, analyze, cancel, keepIntro, reset, preview,
     setWaits: (waits: BarTimes) => setDraft({ ...draft, waits }),
+    // 切换摆放只重新拟合当前结果，锚点、试听位置和核对记录仍使用录音文件秒数。
+    setPlacement: (value: RecordingPlacement) => edit(d => d.placement === value ? d : { ...d, placement: value }),
     resize: (r: AnalysisRange) => edit(d => changeRange(d, r)),
     arrange: (from: number, to: number, mode: OrderStep['mode']) => edit(d => changeOrder(d, from, to, mode)),
-    removeOrder, keepOnly: () => edit(keepOnlyRange),
+    removeOrder, keepOnly: () => edit(keepOnlyRange), restoreOutside: () => edit(undoSelection),
     fill: (plan: FillPlan) => edit(d => stageFill(d, plan)),
     undoFill: () => edit(undoFill) };
 }
