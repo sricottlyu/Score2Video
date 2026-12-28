@@ -1,6 +1,8 @@
 // 输入是 8 kHz 单声道。10 ms 一帧；只保留起音和十二音级，不保留整首频谱。
 export const SAMPLE_RATE = 8000;
 export const FPS = 100;
+export const CLEAR_ATTACK = .65; // 相对邻近起音上沿的强度。
+export const POWER_FLOOR = 1e-6; // 相对整段峰值低 60 dB 的短窗视为静音。
 const HOP = SAMPLE_RATE / FPS;
 const N = 1024;
 
@@ -8,6 +10,37 @@ export interface Features {
   attack: Float32Array;
   pitch: Float32Array;
   energy: Float32Array;
+}
+
+// 半秒一块，取邻近七块各自起音上沿的中位数。强奏进入或离开时，
+// 单个重击不会把前后几小节的轻音一起压低。平稳底噪没有足够的局部对比度。
+function normalizeAttacks(attack: Float32Array, energy: Float32Array, peak: number) {
+  const block = FPS / 2;
+  const high: number[] = [], floor: number[] = [];
+  for (let i = 0; i < attack.length; i += block) {
+    const a = attack.slice(i, i + block).sort();
+    high.push(a[Math.floor(a.length * .96)]);
+    floor.push(a[Math.floor(a.length / 2)]);
+  }
+  function median(values: number[], i: number) {
+    const near = values.slice(Math.max(0, i - 3), i + 4).sort((a, b) => a - b);
+    return near[Math.floor(near.length / 2)];
+  }
+  let audible = false;
+  for (let i = 0; i < high.length; i++) {
+    const noise = median(floor, i);
+    const baseline = .75 * noise;
+    // 稀疏段的邻块可能全是静音，仍用本块的上沿限制放大倍数。
+    const level = Math.max(median(high, i), high[i] / 1.5, 2 * noise, .001);
+    const end = Math.min(attack.length, (i + 1) * block);
+    const active = energy.subarray(Math.max(0, i * block - 6), end + 6).some(e => e > peak * POWER_FLOOR);
+    for (let t = i * block; t < end; t++) {
+      const v = active ? (attack[t] - baseline) / (level - baseline) : 0;
+      attack[t] = Math.max(0, Math.min(1.5, v));
+      if (v >= CLEAR_ATTACK) audible = true;
+    }
+  }
+  if (!audible) throw new Error('录音中缺少清晰的起音，请选择有节奏的片段。');
 }
 
 export function analyzeSound(audio: Float32Array, progress: (fraction: number) => void): Features {
@@ -49,29 +82,26 @@ export function analyzeSound(audio: Float32Array, progress: (fraction: number) =
       }
     }
     const prior = prev[t % 2];
+    let mass = 0, rise = 0;
     for (let i = 6; i < N / 2; i++) {
       const magnitude = Math.sqrt(real[i] ** 2 + imag[i] ** 2);
       const log = Math.log1p(5 * magnitude);
-      attack[t] += Math.max(0, log - prior[i]);
+      mass += log;
+      rise += Math.max(0, log - prior[i]);
       prior[i] = log;
       if (i < 9 || i > 170) continue;
       const note = Math.floor(notes[i]), fraction = notes[i] - note;
       pitch[t * 12 + note % 12] += magnitude * (1 - fraction);
       pitch[t * 12 + (note + 1) % 12] += magnitude * fraction;
     }
+    // 稳定长音也有浮点误差和频谱泄漏。剔除相对当前频谱不足 1% 的变化，再作局部缩放。
+    attack[t] = rise >= mass * .01 ? rise : 0;
     let norm = 1e-8;
     for (let i = 0; i < 12; i++) norm += pitch[t * 12 + i] ** 2;
     for (let i = 0; i < 12; i++) pitch[t * 12 + i] /= Math.sqrt(norm);
   }
   if (peak < 1e-8) throw new Error('录音中没有可用于对轨的声音。');
-  const sampled: number[] = [];
-  for (let i = 0; i < frames; i++) {
-    energy[i] /= peak;
-    if (energy[i] > .0001) sampled.push(attack[i]);
-  }
-  sampled.sort((a, b) => a - b);
-  const level = sampled[Math.floor(sampled.length * .96)];
-  if (!level || level < .001) throw new Error('录音中缺少清晰的起音，请选择有节奏的片段。');
-  for (let i = 0; i < frames; i++) attack[i] = Math.min(1.5, attack[i] / level);
+  normalizeAttacks(attack, energy, peak);
+  for (let i = 0; i < frames; i++) energy[i] /= peak;
   return { attack, pitch, energy };
 }

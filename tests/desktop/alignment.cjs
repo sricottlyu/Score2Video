@@ -263,7 +263,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await click(open);
   await wait('document.querySelector(".align-dialog[open]")');
   await resize(win.getMinimumSize());
-  await require('./arrangement.cjs')({ click, wait, run, enter, capture, analyze, apply });
+  await require('./arrangement.cjs')({ click, wait, run, enter, capture, analyze, apply, key, open });
   await resize(originalSize);
   // 局部范围末尾删节后仍能看到重算结果，原工程保持九小节。
   await enter('.align-dialog fieldset label:nth-child(2) input', 6);

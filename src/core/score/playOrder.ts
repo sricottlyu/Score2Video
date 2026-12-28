@@ -9,12 +9,23 @@ import type { LoadedScoreBundle } from './scoreLoader';
 // 历史记录只保存小节索引；跨越顺序变更时重建排版，避免历史长期持有每份谱面。
 const originals = new WeakMap<LoadedScoreBundle, LoadedScoreBundle>();
 
+// 选择性撤回也要预检同一上限。计数针对第一次展开的小节，不能用草稿里可见的遍次代替。
+export function withinRepeatLimit(order: readonly number[]) {
+  const copies = new Map<number, number>();
+  for (const index of order) {
+    const count = (copies.get(index) ?? 0) + 1;
+    if (count > MAX_REPEAT_PASSES) return false;
+    copies.set(index, count);
+  }
+  return true;
+}
+
 export function playbackScore(current: LoadedScoreBundle, order?: number[]): LoadedScoreBundle {
   const source = originals.get(current) ?? current;
   if (!order) return source;
-  const copies = new Uint16Array(source.measures.length);
-  if (!order.length || order.some(i => !Number.isInteger(i) || !source.measures[i] ||
-      ++copies[i] > MAX_REPEAT_PASSES)) throw new Error('演奏顺序无效，或同一小节重复超过 16 遍。');
+  if (!order.length || order.some(i => !Number.isInteger(i) || !source.measures[i]) || !withinRepeatLimit(order)) {
+    throw new Error(`演奏顺序无效，或同一小节重复超过 ${MAX_REPEAT_PASSES} 遍。`);
+  }
   const { unrolledScore } = unrollScore(source.unrolledScore, new Settings(), order,
     source.measures.map(m => m.originalBarNumber));
   let beat = 0;

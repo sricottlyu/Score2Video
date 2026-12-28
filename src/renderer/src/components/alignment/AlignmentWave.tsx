@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { visitRange } from '@core/alignment/reviewOrder';
 import type { FillPlan } from '@core/alignment/fillDraft';
 import type { FillPreview } from './useFillPreview';
 import { EdgeGhost } from './EdgeGhost';
@@ -12,7 +13,7 @@ import type { Editor } from './useAlignment';
 import type { ReviewAudio } from './useReviewAudio';
 import { useWaveView } from './useWaveView';
 
-function PlayPosition({ audio, select }: { audio: ReviewAudio; select: (index: number) => void }) {
+function PlayPosition({ audio, select, labels }: { audio: ReviewAudio; select: Editor['select']; labels: Editor['labels'] }) {
   const { progress, timeline } = audio;
   const [frame, setFrame] = useState(progress.read);
   useLayoutEffect(() => progress.subscribe(setFrame), [progress]);
@@ -21,8 +22,8 @@ function PlayPosition({ audio, select }: { audio: ReviewAudio; select: (index: n
   if (!frame) return <small>点波形选起点 · 拖动或双指滑动平移 · 捏合或 Ctrl + 滚轮缩放</small>;
   return <div className="review-position">
     {time !== undefined && <time>{formatTimeMs(time)}</time>}
-    <strong>{!pos ? '暂无匹配' : (timeline.estimated && time !== undefined ? '估计 ' : '') +
-      '第 ' + (pos.index + 1) + ' 小节 · ' + (pos.holding ? '停留' : '第 ' + pos.pulse + ' 拍')}</strong>
+    <strong>{!pos || !labels[pos.index] ? '暂无匹配' : (timeline.estimated && time !== undefined ? '估计 ' : '') +
+      labels[pos.index].text + ' · ' + (pos.holding ? '停留' : '第 ' + pos.pulse + ' 拍')}</strong>
     {time !== undefined && <button className="btn-secondary btn-xs" disabled={!pos} aria-label="定位到当前小节"
       title="定位到当前小节，切换编辑目标" onClick={() => pos && select(pos.index)}><Crosshair size={14}/>定位此节</button>}
   </div>;
@@ -69,7 +70,7 @@ function Overview({ asset, progress, view, pan, cursor, plan }: {
 export function AlignmentWave({ state, editor, audio, trial: fill }: {
   trial: FillPreview; state: ProjectStoreState; editor: Editor; audio: ReviewAudio;
 }) {
-  const { preview, range, selected, results, anchors, pin } = editor;
+  const { preview, range, selected, results, anchors, pin, labels, markerSample } = editor;
   const m = results!.rows[selected - range.from];
   const asset = state.audioAsset!;
   const duration = asset.peaks.durationSec;
@@ -89,8 +90,8 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
     Math.abs(k.beat - editor.snapshot.measures[selected].startBeat) < 1e-8);
   const locked = localStart || protectedFrame;
   const recording = playing === 'recording' || playing === 'paused';
-  const draw = useCallback((c: HTMLCanvasElement) => drawReviewWave(c, asset, view, { selected, timeline, bounds }),
-    [asset, view, selected, timeline, bounds.start, bounds.end]);
+  const draw = useCallback((c: HTMLCanvasElement) => drawReviewWave(c, asset, view, { selected, timeline, bounds, labels, markerSample }),
+    [asset, view, selected, timeline, bounds.start, bounds.end, labels, markerSample]);
   useCanvas(canvas, draw);
 
   function listen(from: number) {
@@ -102,7 +103,7 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
     {gap && <div className="alignment-row middle-fill">
       <button type="button" className="btn-secondary btn-xs try-middle" aria-pressed={!!trial}
         onClick={fill.toggleMiddle}>{trial ? '取消插线预览' : '预览中段插线'}</button>
-      <small>第 {gap.left + 1}、{gap.right + 1} 小节之间按小节数等分。可先给缺口内一个或多个小节标橙线。</small>
+      <small>{editor.barName(gap.left)}与{editor.barName(gap.right)}之间按小节数等分。可先给缺口内一个或多个小节标橙线。</small>
       {trial?.error && <small className="issue" role="alert">{trial.error}</small>}
       {trial?.plan && <>
         <small className="ghost-legend">固定内部参考 {trial.plan.references} 根 · 新插 {trial.plan.filled.length - trial.plan.references} 根 · 橙色虚线为参考，紫色为插线</small>
@@ -111,7 +112,7 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
       </>}
     </div>}
     {editor.lastFill?.side === 'middle' && <div className="alignment-row">
-      <small>中段插线草稿 · 第 {editor.lastFill.left + 2}–{editor.lastFill.right} 小节</small>
+      <small>中段插线草稿 · {visitRange(labels, editor.lastFill.left + 1, editor.lastFill.right)}</small>
       <button className="btn-secondary btn-xs undo-middle" onClick={fill.undo}>撤回上次插线</button>
     </div>}
     <div className="alignment-row wave-actions">
@@ -127,7 +128,7 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
           const position = progress.read()?.seconds;
           if (playing === 'recording' && position !== undefined) audio.listenRecording(position, e.target.checked);
         }}/> 加节拍</label>}
-      <PlayPosition audio={audio} select={editor.select}/>
+      <PlayPosition audio={audio} select={editor.focusPlaying} labels={labels}/>
     </div>
     <div className="alignment-wave">
       <canvas ref={canvas} aria-label="候选小节线与录音波形" title="点击修改橙线 · 拖动或双指滑动平移 · 捏合或 Ctrl + 滚轮缩放"/>
@@ -152,7 +153,7 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
         <input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)}/>跟随</label>
     </div>
     <div className="alignment-row wave-pin">
-      <label>第 {selected + 1} 小节起点
+      <label>{labels[selected].text}起点
         <input type="number" className="wide" min={bounds.start} step=".001" value={sec} placeholder="请选点"
           onChange={e => { stop(); setSec(e.target.value); }}/> 秒
       </label>

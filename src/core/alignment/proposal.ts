@@ -164,7 +164,7 @@ export interface AlignmentPreview {
 
 // 试听和确认走同一套速度拟合。只有完整、合法的方案才能产生可提交的 next。
 export function previewAlignment(base: EditableProjectSnapshot, range: AnalysisRange,
-  results: AlignmentResults, choices: BarTimes): AlignmentPreview {
+  results: AlignmentResults, choices: BarTimes, barName = playedBar): AlignmentPreview {
   const holds = [...(base.holds ?? [])];
   let holdIndex = 0;
   let hasNewHolds = false;
@@ -174,7 +174,7 @@ export function previewAlignment(base: EditableProjectSnapshot, range: AnalysisR
     const bar = i + range.from;
     const duration = choices[bar];
     if (duration === undefined) {
-      problem ||= '请先处理' + playedBar(bar) + '前多出的录音。';
+      problem ||= '请先处理' + barName(bar) + '前多出的录音。';
       return row;
     }
     if (duration) {
@@ -192,7 +192,7 @@ export function previewAlignment(base: EditableProjectSnapshot, range: AnalysisR
   const timing = hasNewHolds ? holds.sort((a, b) => a.beat - b.beat) : base.holds;
   try {
     const missing = rows.findIndex(m => m.missing);
-    if (missing >= 0) problem ||= playedBar(range.from + missing) + '尚未定位。可预览补齐、插线，或标出第一拍再锁定重算。';
+    if (missing >= 0) problem ||= barName(range.from + missing) + '尚未定位。可预览补齐、插线，或标出第一拍再锁定重算。';
     const spans = problem ? filledSpans(rows) : [{ from: 0, to: rows.length }];
     const fitted = problem ? fitSpans(base, range, rows, results.pins, timing, spans)
       : makeProposal(base, range, rows, results.pins, timing);

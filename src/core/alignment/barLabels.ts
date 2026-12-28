@@ -1,9 +1,5 @@
 import type { UnrolledBarDescriptor } from '../score/scoreUnroller';
 
-export function barRange(first: number, end: number) {
-  return '第 ' + (first + 1) + (first + 1 === end ? '' : '–' + end) + ' 小节';
-}
-
 export function playedBar(index: number) {
   return `演奏第 ${index + 1} 小节`;
 }

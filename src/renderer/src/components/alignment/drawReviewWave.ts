@@ -3,6 +3,8 @@ import type { DecodedExternalAudio } from '@renderer/audio/externalAudioPlayer';
 import { visibleMarkers, type ReviewTimeline, type WaveView } from './reviewTimeline';
 
 interface Overlay {
+  labels: readonly { text: string }[];
+  markerSample: string;
   timeline: ReviewTimeline;
   selected: number;
   bounds: { start: number; end: number };
@@ -54,7 +56,7 @@ export function drawReviewWave(canvas: HTMLCanvasElement, asset: DecodedExternal
   ctx.fillRect(0, 0, x(bounds.start), height);
   ctx.fillRect(x(bounds.end), 0, width - x(bounds.end), height);
   ctx.font = 'bold 12px "Microsoft YaHei UI", sans-serif';
-  const labelWidth = ctx.measureText('第 ' + ((timeline.bars.at(-1)?.index ?? 0) + 1) + ' 小节').width + 14;
+  const labelWidth = ctx.measureText(overlay.markerSample).width + 14;
   for (const bar of timeline.bars) {
     if (bar.end < view.start) continue;
     if (bar.holdStart - bar.gap > view.start + view.span) break;
@@ -67,7 +69,7 @@ export function drawReviewWave(canvas: HTMLCanvasElement, asset: DecodedExternal
   for (const mark of visibleMarkers(timeline.bars, view, width, labelWidth, selected)) {
     const { index, quality, inferred } = mark.bar;
     ctx.fillStyle = selected === index ? '#9bd5ff' : inferred ? '#c4adff' : quality < .55 ? '#fbbf24' : '#64efc6';
-    ctx.fillText('第 ' + (index + 1) + ' 小节', mark.labelX, 16);
+    ctx.fillText(overlay.labels[index].text, mark.labelX, 16);
     ctx.fillRect(mark.x, header, 1, height - header);
   }
 }

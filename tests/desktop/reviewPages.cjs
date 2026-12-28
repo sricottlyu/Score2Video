@@ -7,25 +7,31 @@ module.exports = async function reviewPages({ click, run, wait, enter, analyze, 
   await click('.arrange-options summary');
   for (const last of [9, 18, 36, 72]) {
     await enter('[aria-label="调整起始小节"]', 1);
-    await enter('[aria-label="调整结束小节"]', last);
+    await enter('[aria-label="调整结束小节"]', 9);
+    await run(`(() => {
+      for (const [i, el] of [...document.querySelectorAll('.arrange-body select')].entries()) {
+        el.selectedIndex = i ? el.options.length - 1 : 0;
+        el.dispatchEvent(new Event('change', {bubbles:true}));
+      }
+    })()`);
     await click('.arrange-options button');
-    await wait('document.querySelector(".align-dialog fieldset label:nth-child(2) input").valueAsNumber === ' + last * 2);
+    await wait('document.querySelectorAll(".alignment-list button").length === ' + last * 2);
   }
   await click('.arrange-options summary');
   await click(analyze);
-  await wait('document.querySelector(".review-pages small")?.innerText.includes("/ 144") && document.querySelectorAll(".review-page button").length === 24');
+  await wait('document.querySelector(".review-pages small")?.innerText.includes("/ 6 段 · 共 144 小节") && document.querySelectorAll(".review-page button").length === 24');
   await run('if(document.querySelector(".review-filter input").checked) document.querySelector(".review-filter input").click()');
   await click('.alignment-list button:nth-child(47)');
-  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 47 小节'");
+  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 2 小节 · 第 6 遍'");
   // 记录旧页的容器，弱引用本身不阻止回收。仅终止线程还不足以释放已销毁的谱面。
   await run('window.oldPage = new WeakRef(document.querySelector(".alignment-sheet .review-layer > div")); true');
   await run('window.failLayout = true');
   await click('.review-pages button:last-child');
   await wait('document.querySelector(".review-error button")');
   await click('.review-error button');
-  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 49 小节'");
+  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 4 小节 · 第 6 遍'");
   await click('.review-pages button:first-child');
-  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 48 小节'");
+  await wait("document.querySelector('.review-page button[aria-pressed=true]')?.ariaLabel === '第 3 小节 · 第 6 遍'");
   await wait('document.querySelector(".alignment-sheet").scrollLeft > 1000');
   await wait(`[...document.querySelectorAll('.review-layer svg')].some(svg => {
     const frame = document.querySelector('.alignment-sheet').getBoundingClientRect();
@@ -61,12 +67,12 @@ module.exports = async function reviewPages({ click, run, wait, enter, analyze, 
   await click('.review-options label:last-of-type input');
   await click(track);
   await wait('document.querySelectorAll(".review-badges span").length === 2 && window.activeOutputs() === 1');
-  await wait('document.querySelector(".review-position strong")?.innerText.includes("第 49 小节")');
+  await wait('document.querySelector(".review-position strong")?.innerText.includes("第 4 小节 · 第 6 遍")');
   assert(await run(`window.preparedPage === document.querySelector('.alignment-sheet') &&
     window.preparedPage.querySelector('svg') && window.activeOutputs() === 1 &&
-    window.preparedPage.querySelector('[aria-current]')?.ariaLabel === '第 49 小节' &&
+    window.preparedPage.querySelector('[aria-current]')?.ariaLabel === '第 4 小节 · 第 6 遍' &&
     !document.querySelector('.review-standby')`), '翻段时应直接使用预排好的谱面并释放旧页');
-  assert(await run('document.querySelector(".review-controls").innerText.includes("第 48 小节")'), '播放翻页不改变编辑目标');
+  assert(await run('document.querySelector(".review-controls").innerText.includes("第 3 小节 · 第 6 遍")'), '播放翻页不改变编辑目标');
   await run('delete window.preparedPage');
   await click('.align-dialog header [aria-label="关闭"]');
   await wait('!window.audible() && !document.querySelector(".align-dialog")');

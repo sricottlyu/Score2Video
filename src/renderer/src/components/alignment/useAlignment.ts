@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { describeBars } from '@core/alignment/barLabels';
+import { describeOrder, numberVisits } from '@core/alignment/reviewOrder';
+import { planOrderRemoval } from '@core/alignment/orderRemoval';
 import type { FillPlan } from '@core/alignment/fillDraft';
 import type { BarTimes } from '@core/alignment/guide';
 import { buildRequest } from '@core/alignment/request';
 import { previewAlignment, type AnalysisRange } from '@core/alignment/proposal';
-import { applyAnalysis, changeOrder, changeRange, createDraft, stageFill, undoFill, undoOrder,
+import { applyAnalysis, changeOrder, changeRange, createDraft, keepOnlyRange, stageFill, undoFill,
   type OrderStep, type ReviewDraft } from '@core/alignment/reviewDraft';
 import { playbackScore } from '@core/score/playOrder';
 import { AlignmentSession } from '@renderer/audio/alignmentSession';
@@ -17,10 +18,14 @@ export function useAlignment(state: ProjectStoreState) {
   const [draft, setDraft] = useState(() => createDraft(base));
   const { snapshot, range, results, anchors, waits, selected, fills } = draft;
   const [score, setScore] = useState(state.scoreBundle!);
-  const labels = useMemo(() => describeBars(score.sequence), [score]);
+  const { labels, entries, markerSample } = useMemo(() =>
+    describeOrder(state.scoreBundle!.sequence, draft.visits, draft.order, range),
+  [state.scoreBundle, draft.visits, draft.order, range]);
+  const barName = useCallback((index: number) => labels[index].text, [labels]);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const edgeFills = useMemo(() => fills.flatMap(step => step.plan.side === 'middle' ? [] : [step.plan]), [fills]);
+  const edgeFills = useMemo(() => fills.flatMap(step => step.plan.side === 'middle' ? [] :
+    [{ plan: step.plan, labels: numberVisits(step.visits) }]), [fills]);
   const [instruments, setInstruments] = useState<number[]>();
   // 重算会卸载核对区，保留用户的缩放偏好，逐帧浏览不触发整个弹窗更新。
   const waveSpan = useRef(10);
@@ -29,8 +34,14 @@ export function useAlignment(state: ProjectStoreState) {
   const counter = useRef(0);
   useEffect(() => () => { counter.current++; session.close(); }, [session]);
 
-  const select = useCallback((index: number) =>
+  // 所有手动跳转都先停试听，避免跟随播放把界面带离接缝。「定位此节」只接管编辑目标。
+  const stopAudition = useRef<() => void>(null);
+  const focusPlaying = useCallback((index: number) =>
     setDraft(d => d.selected === index ? d : { ...d, selected: index }), []);
+  const select = useCallback((index: number) => {
+    stopAudition.current?.();
+    focusPlaying(index);
+  }, [focusPlaying]);
   const setMarks = useCallback((update: (marks: ReviewDraft['marks']) => ReviewDraft['marks']) =>
     setDraft(d => ({ ...d, marks: update(d.marks) })), []);
 
@@ -45,7 +56,7 @@ export function useAlignment(state: ProjectStoreState) {
     const ticket = ++counter.current;
     setProgress(0);
     try {
-      const request = buildRequest(score, snapshot, range, pins);
+      const request = buildRequest(score, snapshot, range, pins, barName);
       const rows = await session.analyze(request, p => {
         if (ticket === counter.current) setProgress(p);
       });
@@ -89,6 +100,17 @@ export function useAlignment(state: ProjectStoreState) {
     }
   }
 
+  function removeOrder(step: OrderStep, confirm?: (dependent: OrderStep[]) => void) {
+    edit(d => {
+      const plan = planOrderRemoval(d, step);
+      if (plan.dependent.length && confirm) {
+        confirm(plan.dependent);
+        return d;
+      }
+      return plan.next;
+    });
+  }
+
   function keepIntro(keepPreZeroAudio: boolean) {
     setDraft({ ...draft, snapshot: { ...snapshot, externalAudio: { ...snapshot.externalAudio!, keepPreZeroAudio } } });
   }
@@ -97,15 +119,16 @@ export function useAlignment(state: ProjectStoreState) {
     filter(false);
   }
 
-  const preview = useMemo(() => results ? previewAlignment(snapshot, range, results, waits) : null,
-    [snapshot, range, results, waits]);
+  const preview = useMemo(() => results ? previewAlignment(snapshot, range, results, waits, barName) : null,
+    [snapshot, range, results, waits, barName]);
 
-  return { ...draft, score, labels, pin, select, instruments, setInstruments, edgeFills, lastFill: fills.at(-1)?.plan,
+  return { ...draft, score, labels, entries, markerSample, barName, pin, select, focusPlaying, stopAudition,
+    instruments, setInstruments, edgeFills, lastFill: fills.at(-1)?.plan,
     waveSpan, setMarks, onlyIssues, filter, progress, error, analyze, cancel, keepIntro, reset, preview,
     setWaits: (waits: BarTimes) => setDraft({ ...draft, waits }),
     resize: (r: AnalysisRange) => edit(d => changeRange(d, r)),
     arrange: (from: number, to: number, mode: OrderStep['mode']) => edit(d => changeOrder(d, from, to, mode)),
-    undoOrder: () => edit(undoOrder),
+    removeOrder, keepOnly: () => edit(keepOnlyRange),
     fill: (plan: FillPlan) => edit(d => stageFill(d, plan)),
     undoFill: () => edit(undoFill) };
 }

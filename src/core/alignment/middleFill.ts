@@ -2,6 +2,7 @@ import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import { TempoMap } from '../tempo/tempoMap';
 import { MIN_BPM, MAX_BPM } from '../tempo/tempoSegment';
 import { recordingBounds, type AlignmentResults, type BarTimes, type Match } from './guide';
+import { playedBar } from './barLabels';
 import type { AnalysisRange } from './proposal';
 
 export type Marks = Record<number, string>;
@@ -21,7 +22,7 @@ export interface MiddlePlan {
 
 // 起点是录音文件秒数，按小节编号（不是拍数）分段线性插值；第19到30小节共有11个间隔。
 export function middlePlan(snapshot: EditableProjectSnapshot, range: AnalysisRange, results: AlignmentResults,
-  selected: number, marks: Marks, waits: BarTimes = {}): MiddlePlan {
+  selected: number, marks: Marks, waits: BarTimes = {}, barName = playedBar): MiddlePlan {
   const gap = middleGap(results, range.from, selected);
   if (!gap || !snapshot.externalAudio) throw Error('只可在分析区间内两侧均已定位的连续缺口插线。');
   const { left, right } = gap;
@@ -63,7 +64,7 @@ export function middlePlan(snapshot: EditableProjectSnapshot, range: AnalysisRan
       const moving = nextTime - time - (map.holds.offset(nextBeat) - map.holds.offset(beat)) - extra;
       const bpm = 60 * (nextBeat - beat) / moving;
       if (!Number.isFinite(bpm) || bpm < MIN_BPM - 1e-6 || bpm > MAX_BPM + 1e-6)
-        throw Error('第 ' + (i + 1) + ' 小节与停留、保护点或 10–500 BPM 范围冲突，请核对两端起点、橙线或演奏顺序。');
+        throw Error(barName(i) + '与停留、保护点或 10–500 BPM 范围冲突，请核对两端起点、橙线或演奏顺序。');
       beat = nextBeat; time = nextTime;
     }
     while (frame < frames.length && frames[frame].beat < b - 1e-8) {

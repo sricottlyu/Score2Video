@@ -55,7 +55,7 @@ export const MeasureList = memo(function MeasureList({
       <label><input type="checkbox" disabled={!issues && !onlyIssues} checked={onlyIssues}
         onChange={e => filter(e.target.checked)}/> 需核对 {issues}</label>
       {!!gaps.length && <button className="btn-secondary btn-xs" disabled={next === selected}
-        title={'连续未匹配的小节算一处，跳到第 ' + (next + 1) + ' 小节'}
+        title={'连续未匹配的小节算一处，跳到' + labels[next].text}
         onClick={() => select(next)}>缺口 {gaps.length} 处 ↓</button>}
     </div> : <div className="review-filter">
       <strong>新演奏顺序</strong><small>共 {range.to - range.from} 小节</small>
@@ -63,22 +63,20 @@ export const MeasureList = memo(function MeasureList({
     <div className="alignment-list" ref={list}>{labels.slice(range.from, range.to).map((label, i) => {
       const index = i + range.from;
       const m = results?.rows[i];
-      if (!m || !status || !results) {
-        return <button key={index} aria-pressed={selected === index} title={label.title} onClick={() => select(index)}>
-          <b>第 {index + 1} 小节</b>
-          <small className="pending">{anchors[index] !== undefined ? '已锁定 · 待重算' : '待重算'}</small>
-        </button>;
-      }
-      const { text, issue } = status[i];
-      if (onlyIssues && !issue && index !== selected) return null;
+      const statusRow = status?.[i];
+      if (onlyIssues && statusRow && !statusRow.issue && index !== selected && !label.before && !label.after) return null;
       const bpm = preview?.averageBpms[i];
+      const { text, issue } = statusRow ?? { text: '待重算', issue: false };
+      const locked = (results?.pins ?? anchors)[index] !== undefined;
       return <button key={index} aria-pressed={selected === index} title={label.title} onClick={() => select(index)}>
-        <b>第 {index + 1} 小节</b>
-        <span>{m.missing ? '待定位' : formatTimeMs(m.start)}</span>
-        <small className={m.inferred ? 'inferred' : issue ? 'issue' : ''}>
-          {results.pins[index] !== undefined ? text === '候选' ? '已锁定' : text + ' · 已锁定' : text}
+        {label.before && <span className="order-seam">{label.before}</span>}
+        <b>第 {label.number} 小节{label.suffix && <em>{label.suffix}</em>}</b>
+        {m && <span className="measure-time">{m.missing ? '待定位' : formatTimeMs(m.start)}</span>}
+        <small className={!m ? 'pending' : m.inferred ? 'inferred' : issue ? 'issue' : ''}>
+          {!locked ? text : !m ? '已锁定 · 待重算' : text === '候选' ? '已锁定' : text + ' · 已锁定'}
         </small>
-        {bpm !== undefined && <small>平均 {bpm.toFixed(1)} BPM</small>}
+        {bpm !== undefined && <small className="measure-time">平均 {bpm.toFixed(1)} BPM</small>}
+        {label.after && <span className="order-seam after">{label.after}</span>}
       </button>;
     })}</div>
   </aside>;

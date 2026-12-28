@@ -45,7 +45,7 @@ export const ReviewScore = memo(function ReviewScore({ recording, ...props }: Sc
     {count < total && <div className="alignment-row review-pages" aria-label="长曲谱分页">
       <button className="btn-secondary btn-xs" disabled={first <= range.from}
         onClick={() => select(Math.max(range.from, first - 1))}>上一段谱面</button>
-      <small>谱面 {first + 1}–{Math.min(total, first + count)} / {total} 小节 · 播放时自动翻段</small>
+      <small>第 {Math.floor(first / count) + 1} / {Math.ceil(total / count)} 段 · 共 {total} 小节 · 播放时自动翻段</small>
       <button className="btn-secondary btn-xs" disabled={first + count >= range.to}
         onClick={() => select(first + count)}>下一段谱面</button>
     </div>}
@@ -74,11 +74,12 @@ function ReviewPage({ editor, tracks, progress, select, fit, first, count, visib
     return () => observer.disconnect();
   }, []);
 
+  const header = labels.slice(first, first + count).some(l => l.before || l.after) ? 44 : 24;
   const top = (layout?.band?.top ?? 0) - 6;
   const height = (layout?.band?.bottom ?? 0) - top + 6;
   const shownTracks = layout?.tracks ?? tracks;
   const minScale = shownTracks.length === 1 ? .45 : fit ? .12 : .75;
-  const scale = Math.max(minScale, Math.min(1.25, (size.height - 25) / height));
+  const scale = Math.max(minScale, Math.min(1.25, (size.height - header - 1) / height));
   const width = layout ? layout.spatial.totalWidth * scale + 10 : 0;
   const left = Math.max(0, (size.width - width) / 2);
 
@@ -116,22 +117,29 @@ function ReviewPage({ editor, tracks, progress, select, fit, first, count, visib
   return <div className={visible ? 'alignment-sheet' : 'review-standby'} ref={viewport}
     aria-busy={!ready && !failed} aria-label="滚动核对曲谱" aria-hidden={!visible} tabIndex={visible ? undefined : -1}
     onScroll={e => { if (visible) scrollTop.current = e.currentTarget.scrollTop; }}>
-    <div className="review-page" style={{ width: width + left, height: height * scale + 24 }}>
-      <div className="review-layer" style={{ left, top: 24 - top * scale,
+    <div className="review-page" style={{ width: width + left, height: height * scale + header }}>
+      <div className="review-layer" style={{ left, top: header - top * scale,
         visibility: layout && !failed ? 'visible' : 'hidden', transform: 'scale(' + scale + ')' }}>
         <div ref={host}/>
       </div>
-      {visible && !failed && layout?.bars.map(({ index, x, w }) => <button key={index}
-        type="button" aria-pressed={selected === index} title={labels[index].title}
-        aria-label={'第 ' + (index + 1) + ' 小节'} tabIndex={index === selected ? 0 : -1}
-        disabled={index < range.from || index >= range.to} onClick={() => select(index)}
-        style={{ left: left + x * scale, width: w * scale }}>
-        <span>{w * scale > 72 ? '第 ' + (index + 1) + ' 小节' : index + 1}</span>
-      </button>)}
+      {visible && !failed && layout?.bars.map(({ index, x, w }) => {
+        const label = labels[index];
+        const width = w * scale;
+        const note = [label.before, label.after].filter(Boolean).join(' · ');
+        return <button key={index} type="button" aria-pressed={selected === index} title={label.title}
+          data-before={label.before || undefined} data-after={label.after || undefined}
+          aria-label={label.text} tabIndex={index === selected ? 0 : -1}
+          disabled={index < range.from || index >= range.to} onClick={() => select(index)}
+          style={{ left: left + x * scale, width }}>
+          <span>{width > (label.suffix ? 140 : 72) ? label.text : label.compact}
+            {note && <em className="score-seam">{note}</em>}
+          </span>
+        </button>;
+      })}
       <div className="score-head" hidden ref={cursor}/>
       {visible && shownTracks.length > 1 && <div className="review-badges" aria-hidden="true">
         {layout?.badges.map(({ shortName, yCenter }, i) =>
-          <span key={i} style={{ top: 24 + (yCenter - top) * scale }}>{shortName || shownTracks[i] + 1}</span>)}
+          <span key={i} style={{ top: header + (yCenter - top) * scale }}>{shortName || shownTracks[i] + 1}</span>)}
       </div>}
     </div>
     {visible && layout && !ready && <small className="review-updating" role="status">正在更新音轨…</small>}

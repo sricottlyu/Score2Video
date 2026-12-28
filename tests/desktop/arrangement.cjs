@@ -1,13 +1,19 @@
 const assert = require('node:assert/strict');
 
-module.exports = async function arrangement({ click, wait, run, enter, capture, analyze, apply }) {
+module.exports = async function arrangement({ click, wait, run, enter, capture, analyze, apply, key, open }) {
   const first = '[aria-label="调整起始小节"]';
   const last = '[aria-label="调整结束小节"]';
   const count = () => run('document.querySelectorAll(".alignment-list button").length');
   const calls = () => run('window.analysisCalls');
-  const action = async (from, to, index) => {
+  const pass = (name, i) => run(`(() => {
+    const el = document.querySelector('[aria-label="' + ${JSON.stringify(name)} + '遍次"]');
+    if (el) { el.selectedIndex = ${i}; el.dispatchEvent(new Event('change', {bubbles:true})); }
+  })()`);
+  const action = async (from, to, index, firstPass = 0, lastPass = firstPass) => {
     await enter(first, from);
     await enter(last, to);
+    await pass('调整起始小节', firstPass);
+    await pass('调整结束小节', lastPass);
     await click('.arrange-options .alignment-row button:nth-of-type(' + index + ')');
   };
   const undo = () => click('.arrange-undo');
@@ -29,7 +35,8 @@ module.exports = async function arrangement({ click, wait, run, enter, capture, 
     await click('.align-dialog progress ~ button');
     await ready();
   };
-  const current = n => wait('document.querySelector(".review-page button[aria-pressed=true]")?.ariaLabel === "第 ' + n + ' 小节"');
+  const current = (n, pass) => wait('document.querySelector(".review-page button[aria-pressed=true]")?.ariaLabel === "第 ' +
+    n + ' 小节' + (pass ? ' · 第 ' + pass + ' 遍' : '') + '"');
   await click(analyze);
   await ready();
   await click('.alignment-list button:nth-child(5)');
@@ -49,7 +56,7 @@ module.exports = async function arrangement({ click, wait, run, enter, capture, 
   await action(2, 3, 1);
   assert.equal(await count(), 11, '再演后不重算也应立即显示全部新编号');
   await ready();
-  await current(4);
+  await current(2, 2);
   assert(await run('document.querySelector(".alignment-list button:nth-child(7)").innerText.includes("锁定")'));
   assert(await run('document.querySelector(".alignment-list").innerText.includes("待重算") && !document.querySelector(".alignment-list").innerText.includes("BPM")'));
   assert(await run('document.querySelector(".arrange-history").innerText.includes("第 2–3 小节")'));
@@ -59,10 +66,10 @@ module.exports = async function arrangement({ click, wait, run, enter, capture, 
   await action(1, 2, 2);
   await wait('!window.audible() && document.querySelectorAll(".arrange-history li").length === 2');
   await ready();
-  await current(1);
+  await current(3, 1);
   assert.equal(await count(), 9);
   assert.equal(await calls(), requests, '连续调整不能自动提交识别任务');
-  assert(await run('document.querySelector(".arrange-history li").innerText.includes("跳过第 1–2 小节")'));
+  assert(await run('document.querySelector(".arrange-history li").innerText.includes("跳过第 1 小节、第 2 小节（第 1 遍）")'));
   await capture('alignment-order-pending');
   await visibleActions();
   await click('.alignment-list button:nth-child(5)');
@@ -80,7 +87,7 @@ module.exports = async function arrangement({ click, wait, run, enter, capture, 
   await capture('alignment-order-reviewed');
   await visibleActions();
   await undo();
-  await current(4);
+  await current(2, 2);
   assert.equal(await count(), 11);
   assert(await run('document.querySelector(".alignment-list button:nth-child(7)").innerText.includes("锁定")'));
   await undo();
@@ -94,9 +101,81 @@ module.exports = async function arrangement({ click, wait, run, enter, capture, 
   await action(1, 9, 2);
   assert.equal(await count(), 9);
   assert(await run('document.querySelector(".arrange-body").innerText.includes("至少保留")'), '不能整段跳过时应显示原因');
-  await action(2, 3, 2);
+  await action(6, 8, 2);
+  await ready();
+  await current(9);
+  assert.equal(await count(), 6);
+  const marked = () => run(`['.alignment-list', '.review-page'].every(s => {
+    const row = document.querySelector(s + ' button[aria-pressed=true]');
+    return row.innerText.includes('已跳过 6–8') && row.title.includes('第 9 小节');
+  })`);
+  assert(await marked(), '左栏和谱面应同时显示 5 → 9 的跳过接缝');
+  await capture('alignment-order-seam');
+  await action(2, 3, 1);
+  await ready();
+  await current(2, 2);
+  assert.equal(await count(), 8);
+  await click('.listen-score');
+  await wait('window.audible()');
+  await click('.arrange-history li:last-child .arrange-locate');
+  await current(9);
+  assert(await run('document.querySelector(".listen-score").innerText.includes("听本小节曲谱")'),
+    '从记录定位时应停止试听，让谱面回到接缝');
+  assert(await marked());
+  await click(analyze);
+  await ready();
+  assert(await marked(), '重算后接缝和调整前的编号不变');
+  await click('.align-dialog header button[aria-pressed]');
+  assert(await run('document.querySelector(".review-page [data-before*=已跳过]")?.innerText.includes("6–8")'));
+  await click('.align-dialog header button[aria-pressed]');
+  await click('.arrange-history li:last-child .arrange-undo');
+  await ready();
+  assert.equal(await count(), 11, '单独撤回较早的跳过不影响后续再演');
+  assert(!await run('document.querySelector(".alignment-list").innerText.includes("已跳过")'));
+  await action(2, 2, 2, 1);
+  await action(9, 9, 2);
+  await ready();
+  assert.equal(await count(), 9);
+  const removeRepeat = '.arrange-history li:last-child .arrange-undo';
+  await click(removeRepeat);
+  await wait('document.querySelector(".order-confirm[open]")');
+  assert(await run('document.querySelectorAll(".order-confirm li").length===1 && document.querySelector(".order-confirm li").innerText.includes("第 2 遍")'));
+  await capture('alignment-order-confirm');
+  await click('.order-confirm .btn-secondary');
+  assert.equal(await count(), 9, '取消后不应改动草稿');
+  await click(removeRepeat);
+  await click('.order-confirm .btn-primary');
+  await ready();
+  assert.equal(await count(), 8);
+  assert(await run('document.querySelectorAll(".arrange-history li").length===1 && document.querySelector(".arrange-history li").innerText.includes("跳过第 9 小节")'));
   await click('.align-dialog footer button:first-of-type');
-  await wait('!document.querySelector(".arrange-history") && !document.querySelector(".alignment-review")');
+  await enter('[aria-label="分析起始小节"]', 2);
+  assert(!await run('document.querySelector(".range-help").innerText.includes("后 0")'));
+  await enter('[aria-label="分析结束小节"]', 7);
+  assert(await run('document.querySelector(".range-help").innerText.includes("局部修正")'));
+  await click('.keep-only');
+  await ready();
+  assert.equal(await count(), 6);
+  assert(await run('document.querySelector(".alignment-list button").textContent.includes("已跳过 1") && document.querySelector(".alignment-list button:last-child").textContent.includes("已跳过 8–9")'));
+  assert(!await run('document.querySelector(".align-dialog fieldset input[type=checkbox]").checked'));
+  await click(analyze);
+  await ready();
+  assert.equal(await count(), 6);
+  await current(2);
+  assert(!await run(`document.querySelector('${apply}').disabled`), '仅演奏选段后应能按新顺序拟合');
+  await click(apply);
+  await wait('!document.querySelector(".align-dialog") && document.title.startsWith("*")');
+  await click(open);
+  await wait('document.querySelector(".align-dialog[open]")');
+  const range = () => run('[...document.querySelectorAll(".align-dialog fieldset input[type=number]")].map(n=>n.valueAsNumber)');
+  assert.deepEqual(await range(), [1, 6], '应用后按新演奏顺序连续编号');
+  assert(!await run('document.querySelector(".arrange-history")'));
+  await click('.align-dialog header [aria-label=关闭]');
+  await key('z');
+  await wait('!document.title.startsWith("*")');
+  await click(open);
+  await wait('document.querySelector(".align-dialog[open]")');
+  assert.deepEqual(await range(), [1, 9], '应用时仅写入一条工程历史');
   if (await run('document.querySelector(".arrange-options").open')) await click('.arrange-options summary');
-  console.log('调整顺序、即时看谱听谱、锁定移动、手动重算、取消重算、逐步撤回与重置通过');
+  console.log('草稿接缝与遍次、定位听谱、锁定移动、手动重算、单项与关联撤回、仅演奏选段和整步撤销通过');
 };

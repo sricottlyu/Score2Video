@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useImperativeHandle, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatTimeMs } from '@core/timeline/timecode';
+import { visitRange } from '@core/alignment/reviewOrder';
 import type { Match } from '@core/alignment/guide';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 import type { Editor } from './useAlignment';
@@ -25,7 +26,7 @@ function MatchAdvice({ editor, match }: { editor: Editor; match: Match }) {
       onClick={() => setWaits({ ...waits, [selected]: Number(gap) })}>用作停留</button>
     <button className="btn-secondary btn-xs" onClick={() => setWaits({ ...waits, [selected]: 0 })}>按变速处理</button>
     {waits[selected] !== undefined && <strong>{waits[selected] ? '停留 ' + waits[selected] + ' 秒' : '变速'}</strong>}
-    {match.repeatFrom !== undefined && <small>可能多演了第 {match.repeatFrom + range.from + 1} 至 {selected} 小节，请试听后核对演奏顺序。</small>}
+    {match.repeatFrom !== undefined && <small>可能多演了{visitRange(editor.labels, match.repeatFrom + range.from, selected)}，请试听后核对演奏顺序。</small>}
   </div>;
 }
 
@@ -69,17 +70,13 @@ export function AlignmentReview({ state, editor }: ReviewProps) {
   }, [audio.playing, selection.tracks]);
   const [fit, setFit] = useState(false);
 
-  const { stop } = audio;
-  const { select: changeTarget } = editor;
-  const select = useCallback((index: number) => {
-    stop();
-    changeTarget(index);
-  }, [stop, changeTarget]);
+  const { select } = editor;
+  useImperativeHandle(editor.stopAudition, () => audio.stop, [audio.stop]);
   const sheet = <>
     <div className="alignment-row review-controls">
       <button aria-label="上一小节" disabled={selected <= range.from} className="icon-btn"
         onClick={() => select(selected - 1)}><ChevronLeft size={16}/></button>
-      <strong title={labels[selected].title}><small>编辑</small> 第 {selected + 1} 小节</strong>
+      <strong title={labels[selected].title}><small>编辑</small> {labels[selected].text}</strong>
       <button aria-label="下一小节" disabled={selected + 1 >= range.to} className="icon-btn"
         onClick={() => select(selected + 1)}><ChevronRight size={16}/></button>
       <ReviewTracks editor={editor} selection={selection} onChange={editor.setInstruments}/>

@@ -8,7 +8,7 @@ type Trial = { side: Edge; speed: string } | { side: 'middle'; left: Match };
 export type FillPreview = ReturnType<typeof useFillPreview>;
 
 export function useFillPreview(editor: Editor, stop: () => void) {
-  const { snapshot, range, results, waits, selected, marks, setMarks } = editor;
+  const { snapshot, range, results, waits, selected, marks, setMarks, barName } = editor;
   const rows = results!.rows;
   const row = rows[selected - range.from];
   const refs = useMemo(() => (['start', 'end'] as const)
@@ -34,9 +34,9 @@ export function useFillPreview(editor: Editor, stop: () => void) {
       const text = marks.get(rows[i - range.from]);
       if (text !== undefined) points[i] = text;
     }
-    try { return { plan: middlePlan(snapshot, range, results!, selected, points, waits) }; }
+    try { return { plan: middlePlan(snapshot, range, results!, selected, points, waits, barName) }; }
     catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
-  }, [middle, gap, marks, rows, range, snapshot, results, selected, waits]);
+  }, [middle, gap, marks, rows, range, snapshot, results, selected, waits, barName]);
 
   // 橙线按匹配行保存在草稿里，停止重算和撤回顺序调整时可还原。锁定时刻由分析结果单独管理。
   const original = row.missing ? '' : row.start.toFixed(3);

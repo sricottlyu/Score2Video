@@ -8,7 +8,7 @@ import { validAnalysisRange, type AnalysisRange } from './proposal';
 
 // 用户锚点和匹配结果使用录音文件秒数，编辑器的关键帧仍使用工程秒数。
 export function buildRequest(score: LoadedScoreBundle, snapshot: EditableProjectSnapshot, range: AnalysisRange,
-  anchors: Record<number, number>): MatchRequest {
+  anchors: Record<number, number>, barName = playedBar): MatchRequest {
   const { from, to, protect } = range;
   const audio = snapshot.externalAudio;
   if (!audio || !validAnalysisRange(range, snapshot.measures.length)) throw new Error('请检查分析的起止小节。');
@@ -22,7 +22,7 @@ export function buildRequest(score: LoadedScoreBundle, snapshot: EditableProject
     const locked = edge ? i < tempo.measureCount || protect : (i === from && from > 0) || (protect && tempo.hasKeyframeAt(beat));
     if (!locked && (edge || anchors[i] === undefined)) continue;
     const time = locked ? tempo.beatToTimeSec(beat, edge ? 'start' : 'resume') - audio.offsetSec : anchors[i];
-    const name = edge ? playedBar(to - 1) + '结束' : playedBar(i) + '起点';
+    const name = edge ? barName(to - 1) + '结束' : barName(i) + '起点';
     if (!Number.isFinite(time)) throw new Error(name + '时间无效，请重新点选录音位置。');
     if (time < startSec - .001 || time > endSec + .001) {
       const advice = !locked ? '请在波形内重新选点。' :
