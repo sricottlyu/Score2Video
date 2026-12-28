@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { clickPlan } from '@core/audio/performancePlan';
 import { trackMix } from '@core/audio/mixSettings';
 import { PlaybackClock } from '@renderer/audio/playbackClock';
 import { deriveTiming } from '@renderer/store/projectEdits';
@@ -31,13 +32,18 @@ function createProgress() {
 }
 
 export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks: number[]) {
-  const { score, selected, range, preview } = editor;
+  const { score, selected, range, preview, metronome } = editor;
   const draft = preview?.next ?? editor.snapshot;
   const audio = draft.externalAudio!;
   // 新顺序尚未识别时只按曲谱自身的节奏试听，不猜录音位置。
   const tempo = preview?.tempo ?? editor.draftTempo;
   const timeline = useMemo(() => reviewTimeline(preview?.rows ?? [], range.from, tempo, preview?.next?.externalAudio?.offsetSec),
     [preview, range.from, tempo]);
+  // 一份节拍表供所有入口使用。听谱保留原拍位，听录音投到核对时刻，均不加入预备拍。
+  const scoreClicks = useMemo(() => clickPlan({ ...draft, countInEnabled: false,
+    sound: { ...draft.sound, songMode: 'audio' } }, tempo), [draft, tempo]);
+  const recordingClicks = useMemo(() => timeline.recordingClicks(scoreClicks, audio.offsetSec),
+    [timeline, scoreClicks, audio.offsetSec]);
   const [playing, setPlaying] = useState<Mode>();
   const [warning, setWarning] = useState('');
   const session = useRef(state);
@@ -49,25 +55,35 @@ export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks:
   const stop = useCallback(() => {
     cancelAnimationFrame(frame.current);
     clock.stop();
+    metronome.clear();
     progress.publish(null);
     setPlaying(undefined);
-  }, [clock, progress]);
+  }, [clock, progress, metronome]);
+  useEffect(() => metronome.settings.subscribe((next, prev) => {
+    if (next.enabled !== prev.enabled || next.db !== prev.db) clock.setAuditionClickGain(metronome.gain());
+  }), [clock, metronome]);
   useEffect(() => {
     stop();
     setWarning('');
   }, [stop, draft, tempo]);
-  useEffect(() => () => { cancelAnimationFrame(frame.current); clock.release(); }, [clock]);
+  useEffect(() => () => {
+    cancelAnimationFrame(frame.current);
+    clock.release();
+    metronome.clear();
+  }, [clock, metronome]);
 
   function play(mode: 'recording' | 'score', snapshot: EditableProjectSnapshot, start: number, end: number) {
     stop();
     setWarning('');
     if (end <= start) return setWarning('这段位置在录音裁剪范围外，请换一个位置。');
     session.current = { ...state, ...deriveTiming(snapshot, undefined, tempo), scoreBundle: score, snapshot };
-    clock.start(start, end);
+    const clicks = mode === 'score' ? scoreClicks : recordingClicks;
+    clock.start(start, end, { clicks, gain: metronome.gain() });
     setPlaying(mode);
     const tick = () => {
       const now = clock.read();
       if (now >= end) return stop();
+      metronome.display(clicks, now, start);
       if (mode === 'score') progress.publish({ location: scoreLocation(tempo, now) });
       else {
         const seconds = now - audio.offsetSec;
@@ -87,16 +103,16 @@ export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks:
       mix[index] = tracks.includes(index) ? { ...track, mute: false, solo: true }
         : { ...track, binding: { mode: 'none' } };
     }
-    const sound = { ...draft.sound, tracks: mix, enabled: true, songMode: 'off' as const };
+    const sound = { ...draft.sound, tracks: mix, enabled: true };
     const start = tempo.beatToTimeSec(tempo.getBarStartBeat(selected));
     const end = tempo.beatToTimeSec(tempo.getBarStartBeat(selected + 1), 'start');
     play('score', { ...draft, countInEnabled: false, externalAudio: null, sound }, start, end);
   }
 
-  function listenRecording(start: number, clicks: boolean) {
+  function listenRecording(start: number) {
     const snapshot: EditableProjectSnapshot = { ...draft, countInEnabled: false,
       externalAudio: { ...audio, enabled: true, keepPreZeroAudio: true },
-      sound: { ...draft.sound, enabled: false, songMode: clicks && preview?.next ? 'audio' : 'off' } };
+      sound: { ...draft.sound, enabled: false } };
     play('recording', snapshot, Math.max(start, bounds.start) + audio.offsetSec, bounds.end + audio.offsetSec);
   }
 
@@ -105,6 +121,7 @@ export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks:
     const seconds = clock.read() - audio.offsetSec;
     cancelAnimationFrame(frame.current);
     clock.stop();
+    metronome.clear();
     progress.publish({ seconds, location: timeline.locate(seconds) });
     setPlaying('paused');
   }

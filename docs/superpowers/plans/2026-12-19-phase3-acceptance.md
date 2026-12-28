@@ -68,6 +68,7 @@
 - [x] 离线对照保持录音前 86 秒逐字节相同，只把后续合奏的振幅降至 7%。旧版在前段 48 小节中的漏配数由 47 降为 0，新版两次均为 0。同一份 228 小节工程从第 2 小节局部修正时，漏配数从 37 降为 0。
 - [x] 在隔离的桌面窗口中对上述工程关闭保护分析全曲，仅第 1 小节未匹配。仅演奏第 2–228 小节后有 227 个候选，其中 6 个提示核对。另跳过第 6–8 小节后，第 9 小节前提示约 5.24 秒多余录音。仅演奏第 2–225 小节时，估计结束时间与原工程标记相差约 13 毫秒。复测播放中加入鼓轨、单独撤回和取消，原工程文件逐字节不变。候选数量和与已有标记的差距仅用于回归检查。
 - [x] 类型检查、40 个文件的 361 项自动化测试、开发启动、生产构建、桌面对轨和故障恢复测试通过。
+- [x] [对轨节拍器](../../../tests/desktop/reviewMetronome.cjs)与[试听时钟](../../../tests/renderer/auditionClock.test.ts)覆盖听谱、听录音和补齐试听。九小节中有四小节未定位时，录音只给五小节打拍，听谱仍按谱面打拍。播放中开关或调音量不重播录音或重奏长音。验证拍灯、半拍起播、等待拍、键盘、暂停继续、重算保留、关闭复位和工程隔离。类型检查、生产构建、41 个文件的 369 项测试和桌面回归通过。
 - [ ] 在实体触控板上核对滑动和捏合手感，用长录音及实际多轨谱检查播放时的视听同步。
 - [ ] 用乐手实际录音人工标注后，分曲风核对误差、漏检及误报。重点检查重复和声、自由速度、弱起、长尾音、噪声和小节内剪辑。以上合成样例仅用作回归检查，无法证明真实录音的识别率。
 
@@ -149,6 +150,7 @@ Measurements are machine-specific. The heap figure covers only the timing and ev
 - [x] An offline comparison kept the first 86 seconds of the recording byte-identical and reduced only the following ensemble to 7% amplitude. Misses in the opening 48 measures dropped from 47 to zero on the old version. The new version missed none in either run. In local correction starting at measure 2 of the same 228-measure project, misses fell from 37 to zero.
 - [x] In an isolated desktop window, analyzing the complete project with protection off left only measure 1 unmatched. Playing measures 2–228 alone yielded 227 candidates, six flagged for review. Also skipping measures 6–8 exposed about 5.24 seconds of extra audio before measure 9. For measures 2–225 alone, the estimated end differed from the existing project marker by about 13 ms. Adding drums during playback, removing one edit and canceling left the original project file byte-identical. Candidate counts and differences from existing markers are regression checks only.
 - [x] Type checking, 361 automated tests in 40 files, development startup, production build, desktop alignment and recovery tests passed.
+- [x] [Alignment metronome](../../../tests/desktop/reviewMetronome.cjs) and [audition clock](../../../tests/renderer/auditionClock.test.ts) tests cover score, recording and fill auditions. With four of nine measures unlocated, recording clicks cover the other five while score clicks still follow the notation. Toggling or adjusting the level preserves recording playback and sustained notes. Verified the pulse light, mid-beat starts, hold pulses, keyboard controls, pause and resume, retention through reanalysis, reset on close and project isolation. Type checking, production build, 369 tests in 41 files and desktop regression checks passed.
 - [ ] Check scrolling and pinching on a physical touchpad and verify audiovisual sync with a long real recording and multitrack score.
 - [ ] Annotate real performances and measure errors, missed detections and false positives by genre. Focus on recurring harmonies, free timing, pickups, long releases, noise and edits inside measures. Synthetic regression examples do not establish accuracy on real recordings.
 

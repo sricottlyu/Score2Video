@@ -1,4 +1,5 @@
-import { clickPlan, performanceEvents, voiceRoutes, type VoiceRoute } from '@core/audio/performancePlan';
+import { clickPlan, performanceEvents, voiceRoutes, type Click, type VoiceRoute } from '@core/audio/performancePlan';
+import type { SoundSettings } from '@core/audio/mixSettings';
 import { dbToLinearGain } from '@core/project/s2vProjectFile';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 import {
@@ -19,7 +20,10 @@ function sameVoices(a: VoiceRoute[], b: VoiceRoute[]) {
     v.manual === b[i].manual && v.program === b[i].program && v.bank === b[i].bank && v.font.id === b[i].font.id);
 }
 
+interface AuditionMetronome { clicks: Click[]; gain: number }
+
 export class PlaybackClock {
+  private metronome?: AuditionMetronome;
   private origin: number | null = null;
   private position = 0;
   private displayed = 0;
@@ -47,8 +51,9 @@ export class PlaybackClock {
     return this.origin === null ? this.position : Math.max(this.position, this.now() - this.origin);
   }
 
-  start(time: number, end: number | null) {
+  start(time: number, end: number | null, metronome?: AuditionMetronome) {
     this.stop();
+    this.metronome = metronome;
     this.position = this.displayed = time;
     // 没有声音时直接走时钟。一旦有声，本次播放保持同一基准，避免关掉音轨时游标前跳。
     this.followOutput = false;
@@ -60,8 +65,19 @@ export class PlaybackClock {
     this.schedule(routesFor(this.state()));
   }
 
+  // 对轨试听只改变拍声的响度。录音独播时按需启动或释放合成，不更换录音源和时钟原点。
+  setAuditionClickGain(gain: number) {
+    if (!this.metronome || gain === this.metronome.gain) return;
+    this.metronome = { ...this.metronome, gain };
+    const state = this.state();
+    const routes = routesFor(state);
+    if (!this.stream || (!routes.length && !gain)) this.schedule(routes);
+    else this.mix(routes, state.snapshot.sound, gain);
+  }
+
   stop() {
     this.revision++;
+    this.metronome = undefined;
     this.stream?.stop();
     stopExternalAudio();
     this.origin = null;
@@ -92,7 +108,8 @@ export class PlaybackClock {
     const revision = ++this.revision;
     const start = this.renderPosition();
     const end = Math.min(this.end ?? Infinity, renderEndSec);
-    const clicks = clickPlan(snapshot, tempoEngine);
+    const clicks = this.metronome?.clicks ?? clickPlan(snapshot, tempoEngine);
+    const songGain = this.metronome?.gain ?? dbToLinearGain(snapshot.sound.songGainDb);
     // 首次播放等合成就绪再同时启动录音与时钟。播放中改速沿用原点，录音保持原速。
     const begin = (lead = 0) => {
       if (this.origin === null) {
@@ -102,7 +119,7 @@ export class PlaybackClock {
       return this.origin + start;
     };
     if (!this.ctx || !canStream(this.ctx) || !scoreBundle ||
-        (!routes.length && !clicks.some(click => click.time >= start && click.time < end))) {
+        (!routes.length && !clicks.some(click => (click.countIn || songGain > 0) && click.time >= start && click.time < end))) {
       this.stream?.close();
       this.stream = undefined;
       begin();
@@ -113,8 +130,7 @@ export class PlaybackClock {
     const play = async () => {
       const events = routes.length ? performanceEvents(scoreBundle, tempoEngine) : [];
       await stream.play({
-        events, routes, clicks, end, countGain: dbToLinearGain(snapshot.sound.countGainDb),
-        songGain: dbToLinearGain(snapshot.sound.songGainDb)
+        events, routes, clicks, end, countGain: dbToLinearGain(snapshot.sound.countGainDb), songGain
       }, start, () => begin(0.015));
     };
     void play().catch(error => {
@@ -122,6 +138,13 @@ export class PlaybackClock {
     }).finally(() => {
       if (revision === this.revision) begin();
     });
+  }
+
+  // 拖动增益、静音和独奏不重排 MIDI，长音仍能自然延续。
+  private mix(routes: VoiceRoute[], sound: SoundSettings, songGain = dbToLinearGain(sound.songGainDb)) {
+    const gains: number[] = [];
+    for (const route of routes) gains[route.track] = route.gain;
+    this.stream?.update({ gains, countGain: dbToLinearGain(sound.countGainDb), songGain });
   }
 
   update(next: ProjectStoreState, prev: ProjectStoreState) {
@@ -154,10 +177,7 @@ export class PlaybackClock {
         sound.countMode !== old.sound.countMode || sound.songMode !== old.sound.songMode) {
       this.schedule(routesFor(next));
     } else if (sound !== old.sound && this.stream) {
-      // 拖动增益、静音和独奏不重排 MIDI，长音仍能自然延续。
-      const gains: number[] = [];
-      for (const route of routesFor(next)) gains[route.track] = route.gain;
-      this.stream.update({ gains, countGain: dbToLinearGain(sound.countGainDb), songGain: dbToLinearGain(sound.songGainDb) });
+      this.mix(routesFor(next), sound);
     }
   }
 }

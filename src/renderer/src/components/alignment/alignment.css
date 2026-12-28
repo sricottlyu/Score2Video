@@ -93,6 +93,51 @@
 .recording-placement button:focus-visible { outline: 2px solid #7dd3fc; }
 .alignment-row progress { flex: 1; }
 .align-dialog header { margin-top: 0; }
+.review-metronome {
+  display: inline-flex;
+  border: 1px solid #404b5e;
+  background: #252c39;
+  color: #d3dce9;
+  border-radius: 7px;
+}
+.review-metronome:has([aria-checked=true]) { color: #abebff; background: #153c54; border-color: #3397bd; }
+.review-metronome > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  min-height: 30px;
+  border: none;
+  border-radius: 6px 0 0 6px;
+  color: inherit;
+  background: none;
+  font-size: 12px;
+  cursor: pointer;
+}
+.review-metronome > button + button { border-left: 1px solid #92bddd40; border-radius: 0 6px 6px 0; padding: 0 6px; }
+.review-metronome > button:hover, .review-metronome:has(:popover-open) > button + button { background: #91cdff20; }
+.review-metronome > button:focus-visible { outline: 1px solid #99d0ff; outline-offset: -2px; }
+.review-metronome button svg { color: inherit; }
+.review-metronome i { width: 8px; height: 8px; border-radius: 50%; background: #657184; }
+.review-metronome [aria-checked=true] i { background: #52bbda; }
+.review-metronome [aria-checked] i[data-beat=strong] { background: #ffb13e; box-shadow: 0 0 7px #f59e0bb3; }
+.review-metronome [aria-checked] i[data-beat=weak] { background: #edfbff; box-shadow: 0 0 6px #8addff; }
+.click-volume {
+  inset: auto;
+  position-area: bottom span-left;
+  justify-self: end;
+  margin: 6px 0 0;
+  width: 224px;
+  padding: 12px 14px;
+  border: 1px solid #48546a;
+  border-radius: 9px;
+  background: #1f2632;
+  color: var(--text-primary);
+  box-shadow: 0 8px 28px #0006;
+}
+.click-volume > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.click-volume input { flex: 1; margin: 0; min-width: 0; height: 28px; cursor: pointer; accent-color: #7dd3fc; }
+.review-metronome .click-volume p { margin: 4px 0 0; font-size: 12px; color: #b3bfd0; }
 .align-dialog footer { justify-content: flex-end; border-top: 1px solid #384152; padding-top: 12px; margin-bottom: 0; }
 .align-dialog footer strong, .align-dialog header small { margin-right: auto; }
 .align-dialog fieldset .btn-primary { margin-left: auto; }

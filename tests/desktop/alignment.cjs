@@ -267,6 +267,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await require('./arrangement.cjs')(checks);
   await require('./alignmentRange.cjs')({ ...checks, win });
   await require('./skipMissing.cjs')(checks);
+  await require('./reviewMetronome.cjs')({ ...checks, win });
   await resize(originalSize);
   // 局部范围末尾删节后仍能看到重算结果，原工程保持九小节。
   await enter('.align-dialog fieldset label:nth-child(2) input', 6);
@@ -356,8 +357,10 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await previewTail();
   await capture('alignment-fill');
   assert(await run('document.querySelector(".arrange-history")?.textContent.includes("跳过第 7–9 小节")'));
+  await click('[aria-label="试听节拍器"]');
   await click('.listen-fill');
-  await wait('window.activeOutputs() === 1 && document.querySelector(".review-position strong")?.innerText.includes("第 6 小节")');
+  await wait('window.activeOutputs() === 2 && document.querySelector(".review-position strong")?.innerText.includes("第 6 小节")');
+  await click('[aria-label="试听节拍器"]');
   await click('.undo-fill');
   await wait('!window.audible() && document.querySelectorAll(".review-page button").length === 9 && document.querySelector("[data-edge=end]")');
   assert(!await run('document.querySelector(".arrange-history")'), '撤回补齐应同步移除跳过记录');

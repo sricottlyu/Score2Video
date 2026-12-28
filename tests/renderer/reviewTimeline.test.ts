@@ -1,10 +1,12 @@
 import { expect, it } from 'vitest';
 import { TempoMap } from '@core/tempo/tempoMap';
+import { defaultSound } from '@core/audio/mixSettings';
+import { clickPlan } from '@core/audio/performancePlan';
 import { recordingBounds } from '@core/alignment/guide';
 import { reviewTimeline, visibleMarkers, waveView, zoomAt } from '@renderer/components/alignment/reviewTimeline';
 
 const at = (start: number) => ({ start, end: start + 2, quality: .9, gap: 0, missing: false });
-function map(n: number, holds: { beat: number; durationSec: number }[] = []) {
+function map(n: number, holds: { beat: number; durationSec: number; pulses?: number }[] = []) {
   return new TempoMap({
     measures: Array.from({ length: n }, (_, i) => ({ measureIndex: i, originalBarNumber: i + 1,
       startBeat: i * 4, durationBeats: 4, numerator: 4, denominator: 4, isPickup: false })),
@@ -80,4 +82,73 @@ it('暂停位置与停留起点经拍位和录音偏移往返后仍属于同一�
   const model = reviewTimeline([at(0)], 0, tempo, -1.335);
   expect(model.locate(t + 1.335)?.holding).toBe(true);
   expect(model.locate(t + 1.335 + 2)?.holding).toBe(false);
+});
+
+// 试听曲谱走工程时间，试听录音时只将有位置的小节投到波形上。
+function scoreClicks(tempo: TempoMap, grouped = false) {
+  return clickPlan({ measures: tempo.getMeasures(), countInEnabled: false, countInBars: 1,
+    sound: { ...defaultSound(), grouped, songMode: 'audio' } }, tempo);
+}
+
+it('候选节拍贴合波形，未匹配、选段之外和额外录音都不打拍，补齐后才加入', () => {
+  const tempo = map(7);
+  const rows = [at(6), { ...at(10.7), gap: 3 }, { ...at(12.7), missing: true },
+    { ...at(16), inferred: 'end' as const }];
+  const model = reviewTimeline(rows, 2, tempo);
+  const offset = -3.25;
+  const clicks = model.recordingClicks(scoreClicks(tempo), offset);
+  expect(clicks).toHaveLength(12);
+  expect(clicks.filter(c => c.strong).map(c => c.time)).toEqual([6 + offset, 10.7 + offset, 16 + offset]);
+  for (const [i, bar] of model.bars.entries()) {
+    const beats = clicks.slice(i * 4, i * 4 + 4);
+    expect(beats.map(c => c.strong)).toEqual([true, false, false, false]);
+    for (const [j, click] of beats.entries()) {
+      const time = click.time - offset;
+      expect(time).toBeCloseTo([bar.start, ...bar.pulses][j], 9);
+      expect(model.locate(time)).toMatchObject({ index: bar.index, pulse: j + 1 });
+    }
+  }
+  rows[2] = { ...at(12.7), end: 16 };
+  const filled = reviewTimeline(rows, 2, tempo).recordingClicks(scoreClicks(tempo), offset);
+  expect(filled.filter(c => c.strong)).toHaveLength(4);
+  expect(reviewTimeline([{ ...at(1), missing: true }], 2, tempo).recordingClicks(scoreClicks(tempo), offset)).toEqual([]);
+});
+
+it('完整结果与工程变速、等待拍、无声停留逐拍相同，正负录音偏移都只换算一次', () => {
+  const tempo = map(4, [{ beat: 0, durationSec: 1.1 }, { beat: 3.1, durationSec: .7, pulses: 3 },
+    { beat: 4, durationSec: 1.2, pulses: 4 }, { beat: 10, durationSec: .6 }]);
+  const expected = scoreClicks(tempo);
+  for (const offset of [-1.335, .411]) {
+    const model = reviewTimeline([0, 1, 2, 3].map(at), 0, tempo, offset);
+    expect(model.recordingClicks(expected, offset)).toEqual(expected);
+    const part = reviewTimeline([at(0)], 1, tempo, offset);
+    const start = tempo.beatToTimeSec(4, 'start'), end = tempo.beatToTimeSec(8, 'start');
+    expect(part.recordingClicks(expected, offset)).toEqual(expected.filter(c => c.time >= start && c.time < end));
+  }
+});
+
+it('未全部匹配时，候选内的变拍、弱起和复合拍分组仍沿用曲谱规则', () => {
+  const tempo = new TempoMap({ measures: map(3).getMeasures().map((m, i) => ({
+    ...m, numerator: i === 2 ? 3 : 6, denominator: i === 2 ? 4 : 8, durationBeats: i === 0 ? .5 : 3, isPickup: i === 0
+  })), keyframes: [{ id: 'a', beat: 0, rightBpm: 120 }] });
+  const timeline = reviewTimeline([at(.5), at(1), at(4)], 0, tempo);
+  expect(timeline.recordingClicks(scoreClicks(tempo, true), 0).map(c => [Number(c.time.toFixed(6)), c.strong]))
+    .toEqual([[.5, true], [1, true], [2.5, false], [4, true], [4.666667, false], [5.333333, false]]);
+  expect(timeline.recordingClicks(scoreClicks(tempo), 0)).toHaveLength(10);
+});
+
+it('只有中间小节匹配时，小节线上的等待拍在恢复前响，小节内无声停留不插拍', () => {
+  const tempo = map(3, [{ beat: 4, durationSec: .6, pulses: 2 }, { beat: 6, durationSec: 1 }]);
+  const model = reviewTimeline([{ ...at(1), missing: true }, at(6), { ...at(11), missing: true }], 0, tempo);
+  const beats = model.recordingClicks(scoreClicks(tempo), .4);
+  const times = beats.map(c => Number((c.time - .4).toFixed(6)));
+  expect(times).toHaveLength(6);
+  expect(times.slice(0, 3)).toEqual([5.4, 5.7, 6]);
+  expect(beats.map(c => c.strong)).toEqual([true, false, true, false, false, false]);
+  expect(model.locate(5.7)?.holding).toBe(true);
+  expect(model.locate(6)).toMatchObject({ pulse: 1, holding: false });
+  const middle = model.bars[0].fileTime(tempo.beatToTimeSec(6, 'start') + .5);
+  expect(model.locate(middle)?.holding).toBe(true);
+  expect(times[3]).toBeLessThan(middle);
+  expect(times[4]).toBeGreaterThan(middle);
 });

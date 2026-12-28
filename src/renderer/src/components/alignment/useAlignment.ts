@@ -11,6 +11,7 @@ import { applyAnalysis, changeOrder, changeRange, createDraft, keepOnlyRange, re
 import { playbackScore } from '@core/score/playOrder';
 import { TempoMap } from '@core/tempo/tempoMap';
 import { AlignmentSession } from '@renderer/audio/alignmentSession';
+import { createReviewMetronome } from './auditionMetronome';
 import type { ProjectStoreState } from '@renderer/store/projectStore';
 
 export type Editor = ReturnType<typeof useAlignment>;
@@ -18,6 +19,7 @@ export type Editor = ReturnType<typeof useAlignment>;
 export function useAlignment(state: ProjectStoreState) {
   const base = state.snapshot;
   const [draft, setDraft] = useState(() => createDraft(base));
+  const [metronome] = useState(() => createReviewMetronome(base.sound.songGainDb));
   const { snapshot, range, placement, results, anchors, waits, selected, fills } = draft;
   // 输入范围只查表。没有改演奏顺序时复用原时间图，换序后由起点提示和曲谱试听共用。
   const draftTempo = useMemo(() => snapshot === base ? state.tempoEngine : new TempoMap(snapshot),
@@ -141,7 +143,7 @@ export function useAlignment(state: ProjectStoreState) {
 
   return { ...draft, valid, protection, draftTempo, score, labels, entries, markerSample, missing, barName, pin, select, focusPlaying, stopAudition,
     instruments, setInstruments, edgeFills, lastFill,
-    waveSpan, setMarks, onlyIssues, filter, progress, error, analyze, cancel, keepIntro, reset, preview,
+    waveSpan, metronome, setMarks, onlyIssues, filter, progress, error, analyze, cancel, keepIntro, reset, preview,
     setWaits: (waits: BarTimes) => setDraft({ ...draft, waits }),
     // 切换摆放只重新拟合当前结果，锚点、试听位置和核对记录仍使用录音文件秒数。
     setPlacement: (value: RecordingPlacement) => edit(d => d.placement === value ? d : { ...d, placement: value }),

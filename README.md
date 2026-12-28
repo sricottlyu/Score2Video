@@ -53,6 +53,7 @@
 - 分析在本机运行。列表、谱面与波形沿用打开窗口时的演奏小节号，悬停小节号可看原谱位置和反复遍次。点「放大核对」可在同一窗口展开滚动谱与波形。「恢复布局」回到列表。
 - 在乐器菜单勾选一轨、多轨或全选，点「听本小节曲谱」合奏所选音轨。自动选轨优先选择有音符的可见乐器。试听中切轨只更新谱面，下次听谱使用新选轨。未绑定音色的音轨只显示谱面。多轨时可以上下滚动或点「适应高度」。
 - 较长或音轨较多的曲谱分段显示。点列表或「上一段谱面」「下一段谱面」可跳转。播放接近段末时会提前准备下一段，切换显示音轨不会改变分段。
+- 右上角的**节拍器**默认关闭。打开后，听谱、听录音和试听补齐都带拍声，首拍有重音。录音只在有位置的小节打拍，未匹配处听谱仍按谱面打拍。点旁边的箭头可单独调整拍声音量。开关和音量在本次对轨中保留，关闭窗口后不影响工程。
 - 从波形左沿或橙线开始试听，可暂停和继续。录音跨过画面右沿会继续播放，直到裁剪终点或文件结束。白线显示录音位置，谱面用绿色标出当前小节和拍位。蓝色是编辑目标，点「定位此节」才会把它切到正在听的小节。只有候选结果时，拍位标为估计。没有匹配的部分不显示推测的小节号。
 - 在波形上拖动、滚轮滚动或双指滑动平移，捏合、按住 Ctrl 滚动或拖动缩放条可连续缩放。全曲总览始终显示整段录音，点选或拖动可快速跳转视野。手动平移时录音继续播放，勾选「跟随」回到白线。全曲视图减少小节线，放大后显示细拍。
 - 点波形标出本小节第一拍，也可输入录音文件内的秒数。「从橙线听」核对后点「锁定起点并重算」。未匹配小节起点留空，仍可看谱取点。误点后，未匹配的小节可用「删除橙线」清空临时起点，已匹配的小节可用「还原橙线」回到上次分析的位置。两种操作都不触发重算，也不解除锁定。局部分析固定与相邻区间相接的位置。
@@ -63,7 +64,7 @@
 - 再演一段，或跳过的范围含有已定位、需核对或补齐的小节时，改完后手动点一次「重新分析」。选段包含首尾，再演的副本沿用来源编号，可选第几遍。「待重算」时仍可看谱、选轨、听谱和调整其他段。确认应用后才按新顺序连续编号。
 - 重算后顺序记录仍在，包含补齐首尾时的跳过。点击记录可定位，点该行「撤回」可单独恢复。同一轮连续跳过未匹配段，撤回其中一处会保留其他小节的橙线和停留选择。若已重新分析，撤回最新调整会恢复调整前的草稿。撤回较早的改动会保留独立操作，先列出关联调整让你确认。「重置草稿」清除本次对轨的全部改动。
 - 锁定起点或重新分析会替换推算结果。中途停止分析可保留原来的橙线。多出的录音可按变速处理或设置停留。处理完所有缺口与多余录音后，点「确认应用」一次写入工程，可一次撤销。原始曲谱和录音文件不变。
-- 有完整方案后可同时试听录音和候选节拍。确认前检查连音、首尾、拍号、偏移和待处理区间。取消会放弃草稿，确认后可整体撤销。遇到编曲差异、自由速度、长尾音、短片段或全曲速度相差很大时，建议缩小范围、设锚点或使用手动对轨。当前以小节线为主，不能自动识别任意小节内的删节或重复。
+- 确认前检查连音、首尾、拍号、偏移和待处理区间。取消会放弃草稿，确认后可整体撤销。遇到编曲差异、自由速度、长尾音、短片段或全曲速度相差很大时，建议缩小范围、设锚点或使用手动对轨。当前以小节线为主，不能自动识别任意小节内的删节或重复。
 
 ## 工程保存与恢复
 
@@ -182,6 +183,7 @@ In Project, import the score and recording, pause and open Automatic Alignment. 
 - Select one, several or all tracks in the instrument menu to audition the selected measure. Automatic selection favors visible parts with notes. Changing tracks updates the notation while the current audition continues. The next score audition uses the new selection. Unassigned parts show notation without sound. Scroll vertically or fit the selected parts to the available height.
 - Longer scores and scores with many tracks are displayed in sections. Use the list or the previous and next section buttons to jump. Playback prepares the next section in advance. Switching visible tracks preserves section boundaries.
 - Listen from the left edge of the waveform or the orange marker. Pause and resume as needed. Playback continues across the visible edge until the trim point or file end. The white line tracks the recording. Green shows the current measure and beat on the score. The blue editing target stays put until you choose to edit the playing measure. Partial results label beat positions as estimates and leave unmatched regions unnumbered.
+- The **Metronome** in the upper right starts off. Turn it on for accented downbeats when auditioning the score, recording or filled measures. Recording clicks follow located measures only. Score auditions still follow the notation in unmatched measures. Use the adjacent arrow to adjust click volume. The switch and level last for this session only and leave the project unchanged.
 - Pan by dragging, scrolling or swiping with two fingers. Pinch, use Ctrl with the wheel or adjust the continuous zoom slider. Click or drag in the persistent full recording overview to reposition the detail view. Manual panning leaves playback running. Enable follow to return to the white line. The full view thins out barlines and zooming in reveals individual beats.
 - Click the waveform at the first beat of the selected measure or enter seconds within the recording. Listen from the orange marker, then lock the start and recalculate. Unmatched measures start with a blank field. Delete the orange marker to clear a temporary point in an unmatched measure, or restore it to the last analyzed position in a matched measure. Both actions preserve pins without recalculating. Local alignment fixes boundaries shared with adjacent ranges.
 - For **unmatched measures at either end**, turn off time protection and include that end in the analysis. Choose to fill the beginning or end. Check the adjacent reference measure, then type or drag the reference BPM. Both waveforms show the predicted barlines as dashed purple lines. Check positions and skipped measures, then accept the fill into the draft to audition it. Only entire measures outside the usable recording are skipped. Partly recorded measures remain with their missing duration shown in seconds.
@@ -191,7 +193,7 @@ In Project, import the score and recording, pause and open Automatic Alignment. 
 - Reanalyze once after adding repeats or skipping a range that includes located measures, including those flagged for review or filled in. Both range ends are inclusive. Copies keep their source number and offer a pass selector. While reanalysis is pending, you can read the score, select parts, audition notation and change other passages. Applying the draft renumbers the result consecutively.
 - Order history survives reanalysis and includes skips from edge fills. Click an entry to locate it or use its undo button. When you skip several unmatched passages in one analysis, undoing one keeps the other measures’ orange markers and hold decisions. After reanalysis, undoing the latest edit restores the draft from before that edit. Undoing an earlier edit keeps independent changes and asks you to review dependent edits first. Reset clears all edits from this alignment session.
 - Pinning a start or rerunning analysis replaces estimates. Stopping analysis preserves earlier orange markers. Treat extra audio as a tempo change or a hold. After resolving all gaps and extra passages, confirm the draft as one undoable project edit. Original score and audio files remain unchanged.
-- Audition the complete proposal with its click track. Check ties, boundaries, meters, offset and unresolved regions before applying. Cancel drops the draft. Undo reverts a confirmed proposal in one step. For arrangement differences, free timing, long releases, fragments or large tempo changes, narrow the range, add anchors or align manually. Detection focuses on barlines and cannot infer arbitrary cuts or repeats inside a bar.
+- Check ties, boundaries, meters, offset and unresolved regions before applying. Cancel drops the draft. Undo reverts a confirmed proposal in one step. For arrangement differences, free timing, long releases, fragments or large tempo changes, narrow the range, add anchors or align manually. Detection focuses on barlines and cannot infer arbitrary cuts or repeats inside a bar.
 
 ## Projects and recovery
 

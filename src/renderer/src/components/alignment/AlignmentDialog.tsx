@@ -7,6 +7,7 @@ import { useAlignment } from './useAlignment';
 import { AnalysisControls } from './AnalysisControls';
 import { Arrangement } from './Arrangement';
 import { AlignmentReview } from './AlignmentReview';
+import { ReviewMetronome } from './ReviewMetronome';
 import './alignment.css';
 
 export function AutoAlignButton() {
@@ -62,6 +63,7 @@ function AlignmentDialog({ state, close }: { state: ProjectStoreState; close: ()
       <AudioLines size={19}/><h2>自动对轨</h2>
       <small>{changed ? '草稿沿用调整前的小节号。确认应用后按新顺序连续编号。' :
         '按演奏顺序编号，反复已展开。悬停小节号可查看原谱位置。'}</small>
+      <ReviewMetronome metronome={editor.metronome}/>
       {!disabled && results && <button className="btn-secondary btn-xs" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
         {expanded ? <><Minimize2 size={14}/>恢复布局</> : <><Maximize2 size={14}/>放大核对</>}
       </button>}

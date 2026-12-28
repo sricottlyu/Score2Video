@@ -56,7 +56,7 @@ export function EdgeFill({ editor, audio, trial }: { editor: Editor; audio: Revi
       <strong>{name(p.side)}草稿 · {Number(p.bpm.toFixed(3))} BPM</strong>
       <span>补齐前 · {summary(p, labels)}</span>
       {!!p.filled.length && <button className="btn-secondary btn-xs listen-fill"
-        onClick={() => audio.listenRecording(p.filled[0].start, false)}>试听补齐{name(p.side)}</button>}
+        onClick={() => audio.listenRecording(p.filled[0].start)}>试听补齐{name(p.side)}</button>}
       {p === editor.lastFill && <button className="btn-secondary btn-xs undo-fill" onClick={trial.undo}>撤回上次补齐</button>}
     </div>)}
   </div>;

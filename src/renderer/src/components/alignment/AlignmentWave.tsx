@@ -70,11 +70,10 @@ function Overview({ asset, progress, view, pan, cursor, plan }: {
 export function AlignmentWave({ state, editor, audio, trial: fill }: {
   trial: FillPreview; state: ProjectStoreState; editor: Editor; audio: ReviewAudio;
 }) {
-  const { preview, range, selected, results, anchors, pin, labels, markerSample } = editor;
+  const { range, selected, results, anchors, pin, labels, markerSample } = editor;
   const m = results!.rows[selected - range.from];
   const asset = state.audioAsset!;
   const duration = asset.peaks.durationSec;
-  const [clicks, setClicks] = useState(false);
   const { plan: overlay, sec, setSec, cursor, guideTime, focus } = fill;
   const { progress, timeline, playing, stop, bounds } = audio;
   const valid = cursor >= bounds.start - .0005 && cursor < bounds.end;
@@ -97,7 +96,7 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
 
   function listen(from: number) {
     setFollow(true);
-    audio.listenRecording(from, clicks);
+    audio.listenRecording(from);
   }
 
   return <>
@@ -109,12 +108,6 @@ export function AlignmentWave({ state, editor, audio, trial: fill }: {
         onClick={() => playing === 'paused' ? listen(progress.read()?.seconds ?? start) : audio.pause()}>
         {playing === 'paused' ? <><Play size={13}/>继续</> : <><Pause size={13}/>暂停</>}
       </button>
-      {preview?.next && <label><input type="checkbox" checked={clicks}
-        onChange={e => {
-          setClicks(e.target.checked);
-          const position = progress.read()?.seconds;
-          if (playing === 'recording' && position !== undefined) audio.listenRecording(position, e.target.checked);
-        }}/> 加节拍</label>}
       <PlayPosition audio={audio} select={editor.focusPlaying} labels={labels}/>
     </div>
     <div className="alignment-wave">
