@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useId, useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { voiceRoutes } from '@core/audio/performancePlan';
 import type { Editor } from './useAlignment';
@@ -24,38 +24,19 @@ export function useReviewTracks({ score, snapshot, selected, instruments }: Edit
 export function ReviewTracks({ editor, selection, onChange }: {
   editor: Editor; selection: ReturnType<typeof useReviewTracks>; onChange: (tracks?: number[]) => void;
 }) {
-  const menu = useRef<HTMLDetailsElement>(null);
+  const panel = useId();
   const { tracks, bound } = selection;
   const all = editor.score.tracks;
   const name = (i: number) => all[i].name || '音轨 ' + (i + 1);
   const label = !editor.instruments ? '自动 · ' + name(tracks[0]) : tracks.length === all.length
     ? '全部 ' + tracks.length + ' 轨' : tracks.length === 1 ? name(tracks[0]) : '已选 ' + tracks.length + ' 轨';
-  useEffect(() => {
-    const node = menu.current!;
-    const dismiss = (e: Event) => {
-      if (node.open && !node.contains(e.target as Node)) node.open = false;
-    };
-    function escape(e: KeyboardEvent) {
-      if (node.open && e.key === 'Escape') {
-        e.preventDefault();
-        node.open = false;
-        node.querySelector('summary')?.focus();
-      }
-    }
-    document.addEventListener('pointerdown', dismiss);
-    document.addEventListener('focusin', dismiss);
-    document.addEventListener('keydown', escape, true);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss);
-      document.removeEventListener('focusin', dismiss);
-      document.removeEventListener('keydown', escape, true);
-    };
-  }, []);
-  return <details className="review-tracks" ref={menu}>
-    <summary className="btn-secondary btn-xs" aria-label="核对音轨" title={label}>
+  // 点轨名时焦点会暂时回到弹窗。交给原生弹层处理外部点击和 Escape，避免在按下和松开之间隐藏目标。
+  return <>
+    <button type="button" className="review-tracks btn-secondary btn-xs" popoverTarget={panel}
+      aria-label="核对音轨" title={label}>
       <span>{label}</span><ChevronDown size={14}/>
-    </summary>
-    <div className="review-options">
+    </button>
+    <div className="review-options" id={panel} popover="auto" role="group" aria-label="显示音轨">
       <div className="alignment-row">
         <button className="btn-secondary btn-xs" onClick={() => onChange()}>自动选轨</button>
         <button className="btn-secondary btn-xs" onClick={() => onChange(all.map(t => t.index))}>全选</button>
@@ -68,5 +49,5 @@ export function ReviewTracks({ editor, selection, onChange }: {
         {!bound.has(index) && <small>未绑定</small>}
       </label>)}
     </div>
-  </details>;
+  </>;
 }

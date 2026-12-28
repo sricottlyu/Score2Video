@@ -108,7 +108,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
     require('node:fs').writeFileSync(require('node:path').resolve('out/' + name + '.png'), image.toPNG());
   };
   const active = '.review-page button[aria-pressed=true]';
-  const track = '.review-tracks summary';
+  const track = '[aria-label="核对音轨"]';
   const score = '.listen-score';
   const pause = '.wave-actions button:nth-of-type(3)';
   const zoom = '[aria-label="波形缩放"]';
@@ -129,6 +129,7 @@ async function checkAlignment({ click, run, wait, key, win }) {
   assert(await run(`document.querySelector('.align-dialog').scrollWidth <= document.querySelector('.align-dialog').clientWidth + 1`));
   await capture('alignment-review');
   assert(await run('document.querySelector(".alignment-sheet").scrollHeight <= document.querySelector(".alignment-sheet").clientHeight + 1'));
+  await require('./reviewTracks.cjs')({ win, run, click, wait, track, point, pause, capture });
   await click(track);
   await run('document.querySelector(".review-options input:not(:checked)").click()');
   await wait('document.querySelectorAll(".review-badges span").length === 2 && document.querySelector(".alignment-sheet[aria-busy=false] svg")');

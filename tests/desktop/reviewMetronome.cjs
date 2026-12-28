@@ -96,5 +96,5 @@ module.exports = async function reviewMetronome({ click, wait, run, enter, captu
   await wait('document.querySelector(".align-dialog[open]")');
   assert(!await active());
   assert.notEqual(await run(`document.querySelector('${level}').valueAsNumber`), -3);
-  console.log('对轨节拍器三种试听、未匹配留空、拍灯和音量、键盘、重算、弹窗隔离与实时输出通过');
+  console.log('对轨节拍器跟随曲谱和录音、未匹配留空、拍灯和音量、键盘、重算、弹窗隔离与实时输出通过');
 };

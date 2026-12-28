@@ -289,13 +289,16 @@
 .review-controls { margin-top: 0; }
 .review-controls strong { min-width: 74px; text-align: center; font-size: 14px; }
 .review-controls .fit-tracks { margin-left: auto; }
-.review-tracks { position: relative; }
-.review-tracks summary { max-width: 202px; list-style: none; }
-.review-tracks summary span { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.review-tracks { max-width: 202px; }
+.review-tracks span { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.review-tracks:has(+ .review-options:popover-open) { border-color: #57b6df; }
 .review-options {
-  position: absolute;
-  z-index: 3;
-  top: calc(100% + 5px);
+  inset: auto;
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+  justify-self: start;
+  margin: 5px 0;
+  color: var(--text-primary);
   width: min(300px, 38vw);
   max-height: 43vh;
   overflow: auto;
@@ -306,7 +309,9 @@
   box-shadow: 0 8px 28px #0006;
 }
 .review-options .alignment-row { position: sticky; top: 0; margin: 0; padding-block: 8px; background: #1f2632; }
-.review-options label { display: flex; padding: 7px 4px; gap: 8px; cursor: pointer; }
+.review-options label { display: flex; padding: 7px 4px; gap: 8px; cursor: pointer; border-radius: 4px; }
+.review-options label:has(:disabled) { cursor: default; }
+.review-options label span { overflow-wrap: anywhere; }
 .review-options label:hover { background: #314358; }
 .review-options small { white-space: nowrap; margin-left: auto; }
 

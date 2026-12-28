@@ -58,7 +58,11 @@ function AlignmentDialog({ state, close }: { state: ProjectStoreState; close: ()
   }, [disabled, review]);
 
   return <dialog className="align-dialog" data-expanded={expanded && !disabled && !!results} ref={dialog} aria-label="自动对轨"
-    onCancel={e => { e.preventDefault(); close(); }} onKeyDown={e => e.stopPropagation()}>
+    onCancel={e => { e.preventDefault(); close(); }} onKeyDown={e => e.stopPropagation()}
+    onKeyUp={e => {
+      // Tab 松开时焦点已移到目标，只有离开菜单才收起，避免遮挡后续键盘操作。
+      if (e.key === 'Tab') e.currentTarget.querySelector<HTMLElement>(':popover-open:not(:focus-within)')?.hidePopover();
+    }}>
     <header className="alignment-row">
       <AudioLines size={19}/><h2>自动对轨</h2>
       <small>{changed ? '草稿沿用调整前的小节号。确认应用后按新顺序连续编号。' :
