@@ -73,6 +73,14 @@
 - [ ] 在实体触控板上核对滑动和捏合手感，用长录音及实际多轨谱检查播放时的视听同步。
 - [ ] 用乐手实际录音人工标注后，分曲风核对误差、漏检及误报。重点检查重复和声、自由速度、弱起、长尾音、噪声和小节内剪辑。以上合成样例仅用作回归检查，无法证明真实录音的识别率。
 
+## 第三阶段架构回归
+
+- [x] 类型、未使用声明、生产构建、开发启动、生产桌面和故障恢复检查通过。44 个测试文件共 385 项。对 139 个源码文件的 351 条静态运行时依赖检查未发现环。工程格式保持第 5 版。
+- [x] [音源目录](../../../tests/renderer/bankCatalog.test.ts)覆盖工程切换、过期扫描、并发读取、入库和重试。[录音时钟](../../../tests/renderer/recordingClock.test.ts)覆盖独立调音量、取消和自然结束。[暂停时的谱面](../../../tests/desktop/pausedHold.cjs)覆盖增删停留、撤销重做和同帧定位后插入关键帧。开发版连续更新游标 60 次，工具栏函数调用从 120 次降至 2 次，读数区仍为 120 次。
+- [x] [分析会话](../../../tests/renderer/alignmentSession.test.ts)覆盖重采样失败、线程故障、取消和迟到结果。[桌面测试](../../../tests/desktop/alignment.cjs)锁定一处起点后故意让下一处早于它，错误被拦截，重试时无需再次传入录音。
+- [x] 本机以同一份 228 小节六轨工程对照重构前后版本，交换测试顺序测两次。首次搜索从 6.54–6.64 秒降至 2.07–2.13 秒，另需约 2 秒提取录音特征。不含工程打开、音频解码和界面绘制。单次搜索的双精度浮点数组累计分配由 25.84 MB 降至 0.56 MB，该数字只统计此类数组。全曲和加锚点的结果逐项相同，320 组随机对照中 251 组结果相同、69 组报错相同。
+- [x] 实际工程在锁定已有关键帧时分析第 2–228 小节，取消后两次重开并解除锁定。两次全曲从点击分析到首段谱面可用分别为 4.68 秒和 4.66 秒。播放至第 51、55、59 小节时共切换鼓轨 24 次，未观察到界面退出或无响应，录音保持输出，游标继续前进。取消后原件逐字节相同。这些数字只代表本机这份工程。
+
 ## 第四阶段待验收的导出同步
 
 - [ ] 逐帧验证停留时谱面静止、录音连续、恢复时首音与标记对齐，确认重排后的谱面、节拍及合成使用同一遍次。
@@ -155,6 +163,14 @@ Measurements are machine-specific. The heap figure covers only the timing and ev
 - [x] [Track picker input regression](../../../tests/desktop/reviewTracks.cjs) sends mouse presses and releases through the window. Before the fix, clicking a track name in the nine-measure example could crash the renderer before the checkbox changed. Track names, checkboxes and empty space in each row now toggle the part while recording playback continues. Verified multiple selections, keyboard entry and exit, switching to the volume menu and outside dismissal. In a real 228-measure project with six tracks, toggled drums repeatedly during playback at measures 51, 55 and 59 in regular and expanded layouts. Also checked switching tracks while paused and resuming. The original files remained unchanged.
 - [ ] Check scrolling and pinching on a physical touchpad and verify audiovisual sync with a long real recording and multitrack score.
 - [ ] Annotate real performances and measure errors, missed detections and false positives by genre. Focus on recurring harmonies, free timing, pickups, long releases, noise and edits inside measures. Synthetic regression examples do not establish accuracy on real recordings.
+
+## Phase 3 architecture regression checks
+
+- [x] Type checks, unused declarations, production build, development startup, production desktop tests and crash recovery passed. All 385 tests in 44 files passed. The 351 static runtime imports across 139 source files had no cycles. The project format remains at version 5.
+- [x] [Bank catalog](../../../tests/renderer/bankCatalog.test.ts) tests cover project switches, stale scans, concurrent reads, adding to the library and retries. [Recording clocks](../../../tests/renderer/recordingClock.test.ts) cover independent gain changes, cancellation and natural completion. [Paused score tests](../../../tests/desktop/pausedHold.cjs) cover hold edits, undo, redo and inserting a keyframe in the same frame as a seek. Across 60 playhead updates in the development build, toolbar calls dropped from 120 to 2 while the readout still ran 120 times.
+- [x] [Analysis session tests](../../../tests/renderer/alignmentSession.test.ts) cover resampling failures, worker failures, cancellation and late replies. The [desktop test](../../../tests/desktop/alignment.cjs) pins one start and places the next one before it. Validation catches the error and a retry needs no further audio transfer.
+- [x] Two local comparisons on the same 228-measure, six-track project reversed the order of the old and new builds. The first search fell from 6.54–6.64 s to 2.07–2.13 s. Recording feature extraction took about 2 s separately. These timings exclude project loading, audio decoding and UI rendering. Cumulative allocations of double-precision arrays per search fell from 25.84 MB to 0.56 MB, counting those arrays alone. Whole-score and pinned results matched exactly. Of 320 randomized comparisons, 251 returned identical results and 69 returned identical errors.
+- [x] On the real project, analyze measures 2–228 with existing keyframes locked, cancel, then reopen twice with the lock off. Whole-score times from clicking Analyze to the first usable score section were 4.68 s and 4.66 s. Toggling drums 24 times during playback around measures 51, 55 and 59 produced no observed crash or hang. Audio output remained active and the playhead advanced. The original file remained byte-for-byte identical after cancellation. These numbers apply only to this project on this machine.
 
 ## Pending phase 4 export synchronization checks
 
