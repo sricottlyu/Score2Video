@@ -5,8 +5,6 @@ import { TempoMapEngine } from '@core/tempo/tempoMap';
 import {
   S2V_PROJECT_FORMAT,
   S2V_PROJECT_VERSION,
-  clampAudioGainDb,
-  dbToLinearGain,
   parseS2vProject,
   serializeS2vProject,
   type S2vProjectDocument
@@ -143,9 +141,6 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
     expect(() => serializeS2vProject(legacy)).toThrow(/内嵌/);
     legacy.scoreSource.embedded = doc.scoreSource.embedded;
     expect(serializeS2vProject(legacy)).not.toMatch(/anchors|endBpm/);
-    expect(clampAudioGainDb(30)).toBe(12);
-    expect(clampAudioGainDb(-40)).toBe(-24);
-    expect(dbToLinearGain(0)).toBeCloseTo(1, 6);
   });
 
   it.each([1, 2])('读取第 %d 版的隐式渐变、分割和再存档保留原时刻，手动转换到秒轴时也锁定时长', version => {

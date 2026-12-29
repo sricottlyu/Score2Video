@@ -1,3 +1,4 @@
+import { clampAudioGainDb } from '../audio/gain';
 import type { SoundSettings } from '../audio/mixSettings';
 import { readSound } from './readSound';
 import type { StaffDisplayMode } from '@core/score/scoreLoader';
@@ -16,18 +17,6 @@ import {
 
 export const S2V_PROJECT_FORMAT = 'score2video-project' as const;
 export const S2V_PROJECT_VERSION = 5 as const;
-export const MIN_AUDIO_GAIN_DB = -24;
-export const MAX_AUDIO_GAIN_DB = 12;
-
-export function clampAudioGainDb(db: number): number {
-  if (!Number.isFinite(db)) return 0;
-  const clamped = Math.min(MAX_AUDIO_GAIN_DB, Math.max(MIN_AUDIO_GAIN_DB, db));
-  return Math.round(clamped * 10) / 10;
-}
-
-export function dbToLinearGain(db: number): number {
-  return Math.pow(10, clampAudioGainDb(db) / 20);
-}
 
 export type VideoMode = 'fullscreen' | 'overlayStrip';
 export type ThemePreset = 'lightPaper' | 'darkStudio' | 'custom';
@@ -346,7 +335,7 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
         ? { holds: validateHolds(rawSnap.holds, measures.reduce((n, m) => n + m.durationBeats, 0)) } : {}),
       countInEnabled: rawSnap.countInEnabled !== false,
       recordingImported: rawSnap.recordingImported === true || externalAudio !== null,
-      sound: readSound(rawSnap.sound, root.version < 4, clampAudioGainDb),
+      sound: readSound(rawSnap.sound, root.version < 4),
       countInBars: Math.min(16, Math.max(1, Math.round(asFiniteNumber(rawSnap.countInBars, 1)))),
       externalAudio,
       visual

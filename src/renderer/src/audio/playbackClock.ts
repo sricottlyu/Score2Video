@@ -1,14 +1,26 @@
 import { clickPlan, performanceEvents, voiceRoutes, type Click, type VoiceRoute } from '@core/audio/performancePlan';
 import type { SoundSettings } from '@core/audio/mixSettings';
-import { dbToLinearGain } from '@core/project/s2vProjectFile';
-import type { ProjectStoreState } from '@renderer/store/projectStore';
-import {
-  getAudioContext, scheduleAudio, stopExternalAudio, updatePlayingExternalAudioGain
-} from './externalAudioPlayer';
+import { dbToLinearGain } from '@core/audio/gain';
+import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
+import type { ProjectTiming } from '@core/project/projectTiming';
+import type { LoadedScoreBundle } from '@core/score/scoreLoader';
+import { getAudioContext, scheduleAudio, type Recording } from './externalAudioPlayer';
 import { canStream, SynthStream } from './synthStream';
 import { outputPosition } from './outputPosition';
 
-function routesFor({ snapshot, scoreBundle }: ProjectStoreState) {
+export interface PlaybackSource extends Pick<ProjectTiming, 'tempoEngine' | 'renderEndSec' | 'effectiveAudioWindow'> {
+  snapshot: Pick<EditableProjectSnapshot, 'sound' | 'externalAudio' | 'measures' | 'countInEnabled' | 'countInBars'>;
+  scoreBundle: LoadedScoreBundle | null;
+  audioAsset: { audioBuffer: AudioBuffer } | null;
+}
+
+interface PlaybackState extends PlaybackSource {
+  isPlaying: boolean;
+  currentTimeSec: number;
+  auditionEndSec: number | null;
+}
+
+function routesFor({ snapshot, scoreBundle }: PlaybackSource) {
   const routes = voiceRoutes(scoreBundle?.tracks ?? [], snapshot.sound);
   const master = dbToLinearGain(snapshot.sound.gainDb);
   for (const route of routes) route.gain *= master;
@@ -29,11 +41,12 @@ export class PlaybackClock {
   private displayed = 0;
   private followOutput = false;
   private end: number | null = null;
+  private recording?: Recording;
   private stream?: SynthStream;
   private ctx?: AudioContext;
   private revision = 0;
 
-  constructor(private readonly state: () => ProjectStoreState, private readonly warn: (message: string) => void) {}
+  constructor(private readonly state: () => PlaybackSource, private readonly warn: (message: string) => void) {}
 
   private now() {
     return this.ctx?.currentTime ?? performance.now() / 1000;
@@ -79,7 +92,7 @@ export class PlaybackClock {
     this.revision++;
     this.metronome = undefined;
     this.stream?.stop();
-    stopExternalAudio();
+    this.stopRecording();
     this.origin = null;
   }
 
@@ -89,18 +102,23 @@ export class PlaybackClock {
     this.stream = undefined;
   }
 
-  private recording() {
-    stopExternalAudio();
+  private stopRecording() {
+    this.recording?.stop();
+    this.recording = undefined;
+  }
+
+  private scheduleRecording() {
+    this.stopRecording();
     if (!this.ctx || this.origin === null) return;
     const { snapshot, audioAsset, effectiveAudioWindow } = this.state();
     const audio = snapshot.externalAudio;
     if (!audio?.enabled || !audioAsset) return;
     const currentTimeSec = this.renderPosition();
-    const scheduled = scheduleAudio(this.ctx, this.origin + currentTimeSec, {
+    this.recording = scheduleAudio(this.ctx, this.origin + currentTimeSec, {
       audioBuffer: audioAsset.audioBuffer, offsetSec: audio.offsetSec, gainDb: audio.gainDb,
       effectiveWindow: effectiveAudioWindow, currentTimeSec, stopAtTimeSec: this.end
     });
-    if (scheduled) this.followOutput = true;
+    if (this.recording) this.followOutput = true;
   }
 
   private schedule(routes: VoiceRoute[]) {
@@ -114,7 +132,7 @@ export class PlaybackClock {
     const begin = (lead = 0) => {
       if (this.origin === null) {
         this.origin = this.now() + lead - start;
-        this.recording();
+        this.scheduleRecording();
       }
       return this.origin + start;
     };
@@ -147,12 +165,13 @@ export class PlaybackClock {
     this.stream?.update({ gains, countGain: dbToLinearGain(sound.countGainDb), songGain });
   }
 
-  update(next: ProjectStoreState, prev: ProjectStoreState) {
+  update(next: PlaybackState, prev: PlaybackState) {
     const s = next.snapshot;
     const old = prev.snapshot;
     const a = s.externalAudio;
     const b = old.externalAudio;
-    const voiceChange = s.sound !== old.sound && !sameVoices(routesFor(next), routesFor(prev));
+    const routes = s.sound !== old.sound ? routesFor(next) : undefined;
+    const voiceChange = routes && !sameVoices(routes, routesFor(prev));
     if (!next.isPlaying) {
       if (next.scoreBundle !== prev.scoreBundle || voiceChange) this.release();
       else if (prev.isPlaying) this.stop();
@@ -166,18 +185,18 @@ export class PlaybackClock {
     if (next.audioAsset !== prev.audioAsset || a?.offsetSec !== b?.offsetSec || a?.enabled !== b?.enabled ||
         next.effectiveAudioWindow?.startSec !== prev.effectiveAudioWindow?.startSec ||
         next.effectiveAudioWindow?.endSec !== prev.effectiveAudioWindow?.endSec) {
-      this.recording();
+      this.scheduleRecording();
     } else if (a && a.gainDb !== b?.gainDb) {
-      updatePlayingExternalAudioGain(a.gainDb);
+      this.recording?.setGain(a.gainDb);
     }
     const sound = s.sound;
     if (!next.tempoEngine.sharesTimingWith(prev.tempoEngine) || next.renderEndSec !== prev.renderEndSec || voiceChange ||
         s.countInBars !== old.countInBars || s.countInEnabled !== old.countInEnabled ||
         sound.countPulses !== old.sound.countPulses || sound.grouped !== old.sound.grouped ||
         sound.countMode !== old.sound.countMode || sound.songMode !== old.sound.songMode) {
-      this.schedule(routesFor(next));
-    } else if (sound !== old.sound && this.stream) {
-      this.mix(routesFor(next), sound);
+      this.schedule(routes ?? routesFor(next));
+    } else if (routes && this.stream) {
+      this.mix(routes, sound);
     }
   }
 }

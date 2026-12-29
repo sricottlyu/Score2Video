@@ -1,16 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { defaultSound } from '@core/audio/mixSettings';
 import { createReviewMetronome } from '@renderer/components/alignment/auditionMetronome';
-import { PlaybackClock } from '@renderer/audio/playbackClock';
-import type { ProjectStoreState } from '@renderer/store/projectStore';
+import { PlaybackClock, type PlaybackSource } from '@renderer/audio/playbackClock';
 
 // 只接管设备接口，检查播放起点、合成计划和增益消息。实际采样另由桌面测试核对。
 const device = vi.hoisted(() => ({
   ctx: { currentTime: 10, outputLatency: .04 },
-  recording: vi.fn(() => true), play: vi.fn(), mix: vi.fn(), close: vi.fn()
+  recording: vi.fn(() => ({ stop: vi.fn(), setGain: vi.fn() })), play: vi.fn(), mix: vi.fn(), close: vi.fn()
 }));
 vi.mock('@renderer/audio/externalAudioPlayer', () => ({
-  getAudioContext: () => device.ctx, stopExternalAudio: vi.fn(), scheduleAudio: device.recording
+  getAudioContext: () => device.ctx, scheduleAudio: device.recording
 }));
 vi.mock('@renderer/audio/synthStream', () => ({
   canStream: () => true,
@@ -26,7 +25,7 @@ function clock(score = false) {
     scoreBundle: { tracks: [{ index: 0, program: 24, bank: 0 }] },
     snapshot: { measures: [], sound: { ...defaultSound(), enabled: score }, externalAudio: score ? null : { enabled: true } },
     audioAsset: {}, renderEndSec: 4
-  } as unknown as ProjectStoreState;
+  } as unknown as PlaybackSource;
   return new PlaybackClock(() => state, message => { throw Error(message); });
 }
 beforeEach(() => {

@@ -2,8 +2,8 @@ import { playbackScore } from '@core/score/playOrder';
 import { countInQuarters } from '@core/audio/mixSettings';
 import { CommandHistory } from '@core/history/commandHistory';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
-import { computeRenderTimeBounds } from '@core/tempo/renderBounds';
-import { TempoMap } from '@core/tempo/tempoMap';
+import { projectTiming, tempoFor } from '@core/project/projectTiming';
+import type { TempoMap } from '@core/tempo/tempoMap';
 import { timeToTimelineX } from '@core/timeline/magneticSnap';
 import { selectTempoSide, type TempoSelection } from './tempoSelection';
 import { revealTimelineTime } from './timelineView';
@@ -60,11 +60,9 @@ export function sameValue(a: unknown, b: unknown): boolean {
     keys.every(k => Object.hasOwn(b, k) && sameValue(Reflect.get(a, k), Reflect.get(b, k)));
 }
 
-export function deriveTiming(snapshot: EditableProjectSnapshot, previous?: ProjectStoreState, engine?: TempoMap) {
-  const unchanged = previous && snapshot.measures === previous.snapshot.measures &&
-    snapshot.keyframes === previous.snapshot.keyframes && snapshot.holds === previous.snapshot.holds;
-  const tempoEngine = engine ?? (unchanged ? previous.tempoEngine : new TempoMap(snapshot));
-  if (previous && tempoEngine === previous.tempoEngine &&
+function deriveTiming(snapshot: EditableProjectSnapshot, previous: ProjectStoreState, engine?: TempoMap) {
+  const tempoEngine = engine ?? tempoFor(snapshot, previous);
+  if (tempoEngine === previous.tempoEngine &&
       snapshot.countInBars === previous.snapshot.countInBars &&
       snapshot.sound.countPulses === previous.snapshot.sound.countPulses &&
       snapshot.sound.enabled === previous.snapshot.sound.enabled &&
@@ -73,13 +71,7 @@ export function deriveTiming(snapshot: EditableProjectSnapshot, previous?: Proje
     const { scoreEndTimeSec, renderStartSec, renderEndSec, effectiveAudioWindow } = previous;
     return { tempoEngine, scoreEndTimeSec, renderStartSec, renderEndSec, effectiveAudioWindow };
   }
-  const scoreEndTimeSec = tempoEngine.getScoreEndTimeSec();
-  const bounds = computeRenderTimeBounds({
-    countInEnabled: snapshot.countInEnabled,
-    countInDurationSec: -tempoEngine.beatToTimeSec(-countInQuarters(snapshot)),
-    scoreEndTimeSec, synthEnabled: snapshot.sound.enabled && snapshot.measures.length > 0, externalAudio: snapshot.externalAudio ?? undefined
-  });
-  return { tempoEngine, scoreEndTimeSec, ...bounds };
+  return projectTiming(snapshot, tempoEngine);
 }
 
 interface EditOptions {

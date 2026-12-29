@@ -1,5 +1,5 @@
 import { sampleWaveformColumns } from '@core/audio/waveformPeaks';
-import { dbToLinearGain } from '@core/project/s2vProjectFile';
+import { dbToLinearGain } from '@core/audio/gain';
 import type { WaveformPeakData } from '@core/audio/waveformPeaks';
 import type { ExternalAudioSnapshot } from '@core/project/s2vProjectFile';
 import { timeToTimelineX, timelineXToTime } from '@core/timeline/magneticSnap';

@@ -1,4 +1,4 @@
-import { MIN_AUDIO_GAIN_DB, MAX_AUDIO_GAIN_DB } from '@core/project/s2vProjectFile';
+import { MIN_AUDIO_GAIN_DB, MAX_AUDIO_GAIN_DB, GAIN_SLIDER_STEP_DB } from '@core/audio/gain';
 import { EditInput } from './EditInput';
 
 interface GainProps {
@@ -18,7 +18,7 @@ export function GainSlider({ label, value, change }: GainProps) {
         </span>
       </div>
       <EditInput type="range" aria-label={label} min={MIN_AUDIO_GAIN_DB} max={MAX_AUDIO_GAIN_DB}
-        step={0.5} value={value} onValue={(v, commit) => change(Number(v), commit)}
+        step={GAIN_SLIDER_STEP_DB} value={value} onValue={(v, commit) => change(Number(v), commit)}
         onDoubleClick={() => change(0, true)} title="双击恢复 0 dB" />
     </div>
   );

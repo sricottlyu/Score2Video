@@ -1,6 +1,7 @@
 import { midi } from '@coderline/alphatab';
 import { floorIndex } from '../floorIndex';
-import { dbToLinearGain, type EditableProjectSnapshot } from '../project/s2vProjectFile';
+import { dbToLinearGain } from './gain';
+import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import type { LoadedScoreBundle, ScoreTrackMetadata } from '../score/scoreLoader';
 import { mapWrittenOffset, pulseCount, pulseLength } from '../tempo/measureTiming';
 import type { TempoMap } from '../tempo/tempoMap';

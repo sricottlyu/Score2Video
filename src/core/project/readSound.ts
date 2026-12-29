@@ -1,3 +1,4 @@
+import { clampAudioGainDb } from '../audio/gain';
 import { BUILTIN, defaultSound, type BankRef, type Binding, type ClickMode, type SoundSettings } from '../audio/mixSettings';
 
 function record(value: unknown): Record<string, unknown> {
@@ -27,11 +28,11 @@ function mode(value: unknown): ClickMode {
   throw new Error('工程节拍器模式无效。');
 }
 
-export function readSound(value: unknown, legacy: boolean, clampGain: (db: number) => number): SoundSettings {
+export function readSound(value: unknown, legacy: boolean): SoundSettings {
   // 旧工程当时只能播放外部录音，升级后不得凭空多出合成及敲击声。
   if (legacy) return { ...defaultSound(), enabled: false, countMode: 'visual' };
   const s = record(value);
-  const gain = (db: unknown) => clampGain(typeof db === 'number' ? db : 0);
+  const gain = (db: unknown) => clampAudioGainDb(typeof db === 'number' ? db : 0);
   const tracks: SoundSettings['tracks'] = {};
   for (const [index, raw] of Object.entries(record(s.tracks))) {
     if (!/^\d+$/.test(index) || !Number.isSafeInteger(Number(index))) throw new Error('工程混音轨道编号无效。');

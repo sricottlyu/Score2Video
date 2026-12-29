@@ -1,5 +1,5 @@
 import { createStore } from 'zustand';
-import { dbToLinearGain } from '@core/project/s2vProjectFile';
+import { dbToLinearGain } from '@core/audio/gain';
 import type { Click } from '@core/audio/performancePlan';
 import { floorIndex } from '@core/floorIndex';
 

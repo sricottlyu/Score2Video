@@ -1,4 +1,5 @@
-import { clampAudioGainDb, type ExternalAudioSnapshot } from '@core/project/s2vProjectFile';
+import { clampAudioGainDb } from '@core/audio/gain';
+import type { ExternalAudioSnapshot } from '@core/project/s2vProjectFile';
 import { roundToMs } from '@core/timeline/magneticSnap';
 import type { ProjectEdits } from './projectEdits';
 import type { ProjectAccess, ProjectStoreState } from './projectStore';

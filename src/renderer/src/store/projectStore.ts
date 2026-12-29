@@ -4,11 +4,11 @@ import type { ProjectList, RecoveryCopy, SavedProjectInfo } from '@shared/ipcTyp
 import type { EditableProjectSnapshot, ThemePreset, VisualAppearanceState } from '@core/project/s2vProjectFile';
 import type { LoadedScoreBundle, StaffDisplayMode } from '@core/score/scoreLoader';
 import { DEFAULT_ANCHOR_RATIO, clampAnchorRatio } from '@core/spatial/playheadChoreography';
-import type { TempoMap } from '@core/tempo/tempoMap';
+import { projectTiming, type ProjectTiming } from '@core/project/projectTiming';
 import type { Alignment, CurveLock, DurationMode, PointerSpeedEdit, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
 import type { BezierControlPoints, BezierPresetName } from '@core/tempo/cubicBezier';
 import { DEFAULT_PX_PER_SEC, clampTimelineZoom } from '@core/timeline/magneticSnap';
-import { createProjectEdits, deriveTiming } from './projectEdits';
+import { createProjectEdits } from './projectEdits';
 import { createTempoActions } from './tempoActions';
 import { createAudioActions } from './audioActions';
 import { emptySelection, selectTempoSide, type TempoSelection } from './tempoSelection';
@@ -78,7 +78,7 @@ function createEmptySnapshot(): EditableProjectSnapshot {
   };
 }
 
-export interface ProjectStoreState extends TempoSelection {
+export interface ProjectStoreState extends TempoSelection, ProjectTiming {
   projectId: string;
   embeddedScore: string;
   savedProject: SavedProjectInfo | null;
@@ -95,11 +95,6 @@ export interface ProjectStoreState extends TempoSelection {
   statusNotice: string | null;
   initialBpmDetected: boolean;
   snapshot: EditableProjectSnapshot;
-  tempoEngine: TempoMap;
-  renderStartSec: number;
-  renderEndSec: number;
-  scoreEndTimeSec: number;
-  effectiveAudioWindow: { startSec: number; endSec: number } | null;
 
   isPlaying: boolean;
   currentTimeSec: number;
@@ -196,7 +191,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
   const edits = createProjectEdits(access, empty);
 
   function install(project: LoadedProject) {
-    const bounds = deriveTiming(project.snapshot);
+    const bounds = projectTiming(project.snapshot);
     edits.reset(project);
     set({
       ...project, ...bounds, initialBpmDetected: project.scoreBundle?.initialBpmDetected ?? true,
@@ -228,7 +223,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
     projectWarning: null,
     loadError: null,
     initialBpmDetected: true,
-    ...deriveTiming(empty),
+    ...projectTiming(empty),
     isPlaying: false,
     currentTimeSec: 0,
     auditionEndSec: null,

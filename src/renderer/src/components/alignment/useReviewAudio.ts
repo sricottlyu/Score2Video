@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clickPlan } from '@core/audio/performancePlan';
 import { trackMix } from '@core/audio/mixSettings';
-import { PlaybackClock } from '@renderer/audio/playbackClock';
-import { deriveTiming } from '@renderer/store/projectEdits';
+import { PlaybackClock, type PlaybackSource } from '@renderer/audio/playbackClock';
+import { projectTiming } from '@core/project/projectTiming';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
-import type { ProjectStoreState } from '@renderer/store/projectStore';
 import type { Editor } from './useAlignment';
 import { recordingBounds } from '@core/alignment/guide';
 import { reviewTimeline, scoreLocation, type ScoreLocation } from './reviewTimeline';
@@ -31,7 +30,7 @@ function createProgress() {
   };
 }
 
-export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks: number[]) {
+export function useReviewAudio(state: PlaybackSource, editor: Editor, tracks: number[]) {
   const { score, selected, range, preview, metronome } = editor;
   const draft = preview?.next ?? editor.snapshot;
   const audio = draft.externalAudio!;
@@ -46,7 +45,7 @@ export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks:
     [timeline, scoreClicks, audio.offsetSec]);
   const [playing, setPlaying] = useState<Mode>();
   const [warning, setWarning] = useState('');
-  const session = useRef(state);
+  const session = useRef<PlaybackSource>(state);
   const clock = useMemo(() => new PlaybackClock(() => session.current, setWarning), []);
   const progress = useMemo(createProgress, []);
   const frame = useRef(0);
@@ -76,7 +75,7 @@ export function useReviewAudio(state: ProjectStoreState, editor: Editor, tracks:
     stop();
     setWarning('');
     if (end <= start) return setWarning('这段位置在录音裁剪范围外，请换一个位置。');
-    session.current = { ...state, ...deriveTiming(snapshot, undefined, tempo), scoreBundle: score, snapshot };
+    session.current = { ...projectTiming(snapshot, tempo), scoreBundle: score, snapshot, audioAsset: state.audioAsset };
     const clicks = mode === 'score' ? scoreClicks : recordingClicks;
     clock.start(start, end, { clicks, gain: metronome.gain() });
     setPlaying(mode);

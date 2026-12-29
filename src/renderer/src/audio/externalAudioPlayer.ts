@@ -2,12 +2,10 @@ import {
   buildWaveformPeakPyramid,
   type WaveformPeakData
 } from '@core/audio/waveformPeaks';
-import { dbToLinearGain } from '@core/project/s2vProjectFile';
+import { dbToLinearGain } from '@core/audio/gain';
 
-// 懒加载单例 Web Audio 上下文，保证桌面端实时播放与 dB 增益调节零卡顿
+// 设备上下文共享，录音节点由各自的播放时钟持有。
 let sharedAudioCtx: AudioContext | null = null;
-let activeSourceNode: AudioBufferSourceNode | null = null;
-let activeGainNode: GainNode | null = null;
 
 export function getAudioContext(): AudioContext {
   if (!sharedAudioCtx) {
@@ -37,46 +35,11 @@ export async function decodeAudioFileBytes(bytes: Uint8Array): Promise<DecodedEx
   return { audioBuffer, peaks };
 }
 
-/**
- * 立即停止当前正在播放的外部参考音频
- */
-export function stopExternalAudio(): void {
-  if (activeSourceNode) {
-    try {
-      activeSourceNode.stop();
-    } catch {
-      // 已停止节点忽略重复 stop 异常
-    }
-    try {
-      activeSourceNode.disconnect();
-    } catch {
-      // 忽略断连异常
-    }
-    activeSourceNode = null;
-  }
-  if (activeGainNode) {
-    try {
-      activeGainNode.disconnect();
-    } catch {
-      // 忽略断连异常
-    }
-    activeGainNode = null;
-  }
+export interface Recording {
+  stop(): void;
+  setGain(db: number): void;
 }
 
-/**
- * 在音频播放过程中无爆音实时调节音量增益（dB），不中断或重启音频流
- */
-export function updatePlayingExternalAudioGain(gainDb: number): void {
-  if (!activeGainNode || !sharedAudioCtx) return;
-  const linear = dbToLinearGain(gainDb);
-  activeGainNode.gain.setTargetAtTime(linear, sharedAudioCtx.currentTime, 0.015);
-}
-
-/**
- * 按当前时间轴位置、外部音频偏移、dB 增益以及裁剪窗口预约同步播放：
- * 若未勾选“保留 0 秒前音频”且播放头处于预备拍负时间区间，会自动延迟至 0.000s 准点切入
- */
 interface PlaybackPlan {
   audioBuffer: AudioBuffer | null;
   currentTimeSec: number;
@@ -86,52 +49,45 @@ interface PlaybackPlan {
   stopAtTimeSec: number | null;
 }
 
-export function scheduleAudio(ctx: AudioContext, origin: number, params: PlaybackPlan): boolean {
+// 保留录音的原始速度和裁剪范围。预备拍早于有效窗口时推迟发声。
+export function scheduleAudio(ctx: AudioContext, origin: number, params: PlaybackPlan): Recording | undefined {
   const { audioBuffer, currentTimeSec, offsetSec, gainDb, effectiveWindow, stopAtTimeSec } = params;
-  if (!audioBuffer || !effectiveWindow) return false;
-
-  const effectiveEnd =
-    stopAtTimeSec !== null
-      ? Math.min(effectiveWindow.endSec, stopAtTimeSec)
-      : effectiveWindow.endSec;
-
-  if (currentTimeSec >= effectiveEnd - 0.002) return false;
-
-  const timelinePlayStart = Math.max(currentTimeSec, effectiveWindow.startSec);
-  if (timelinePlayStart >= effectiveEnd - 0.002) return false;
-
-  const delaySec = Math.max(0, timelinePlayStart - currentTimeSec);
-  const bufferOffsetSec = Math.max(0, timelinePlayStart - offsetSec);
-  if (bufferOffsetSec >= audioBuffer.duration - 0.002) return false;
-
-  const playDurationSec = Math.min(
-    audioBuffer.duration - bufferOffsetSec,
-    effectiveEnd - timelinePlayStart
-  );
-  if (playDurationSec <= 0.002) return false;
-
-  const gainNode = ctx.createGain();
-  gainNode.gain.value = dbToLinearGain(gainDb);
-  gainNode.connect(ctx.destination);
+  if (!audioBuffer || !effectiveWindow) return;
+  const start = Math.max(currentTimeSec, effectiveWindow.startSec);
+  const end = Math.min(effectiveWindow.endSec, stopAtTimeSec ?? Infinity);
+  const offset = Math.max(0, start - offsetSec);
+  const duration = Math.min(audioBuffer.duration - offset, end - start);
+  if (duration <= 0.002) return;
 
   const source = ctx.createBufferSource();
-  source.buffer = audioBuffer;
-  source.connect(gainNode);
-  source.onended = () => {
-    if (activeSourceNode === source) {
-      activeSourceNode = null;
-      try {
-        gainNode.disconnect();
-      } catch {
-        // 忽略断连异常
-      }
-      if (activeGainNode === gainNode) {
-        activeGainNode = null;
-      }
+  const gain = ctx.createGain();
+  let active: { source: AudioBufferSourceNode; gain: GainNode } | undefined = { source, gain };
+  function disconnect() {
+    if (!active) return;
+    active.source.onended = null;
+    active.source.disconnect();
+    active.gain.disconnect();
+    active = undefined;
+  }
+  try {
+    source.buffer = audioBuffer;
+    gain.gain.value = dbToLinearGain(gainDb);
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    source.onended = disconnect;
+    source.start(origin + (start - currentTimeSec), offset, duration);
+  } catch (error) {
+    disconnect();
+    throw error;
+  }
+  return {
+    stop() {
+      const node = active?.source;
+      disconnect();
+      node?.stop();
+    },
+    setGain(db) {
+      active?.gain.gain.setTargetAtTime(dbToLinearGain(db), ctx.currentTime, 0.015);
     }
   };
-  source.start(origin + delaySec, bufferOffsetSec, playDurationSec);
-  activeSourceNode = source;
-  activeGainNode = gainNode;
-  return true;
 }
