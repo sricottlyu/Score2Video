@@ -34,7 +34,8 @@ async function checkAlignment({ click, run, wait, key, win }) {
   await click(open);
   await wait('document.querySelector(".align-dialog[open]")');
   // 生产页使用本地文件协议，需实际验证已启动后台排版，避免悄悄退回主线程。
-  await run(`window.originalWorker = window.Worker; window.layoutWorkers = 0; window.analysisCalls = 0; window.activeLayouts = new Set();
+  await run(`window.originalWorker = window.Worker; window.layoutWorkers = 0; window.analysisCalls = 0;
+    window.sampleTransfers = 0; window.activeLayouts = new Set();
     window.Worker = class extends Worker {
       constructor(url, options) {
         super(url, options);
@@ -65,7 +66,10 @@ async function checkAlignment({ click, run, wait, key, win }) {
         super.terminate();
       }
       postMessage(...args) {
-        if (args[0]?.request) window.analysisCalls++;
+        if (args[0]?.request) {
+          window.analysisCalls++;
+          if (args[0].samples) window.sampleTransfers++;
+        }
         if (window.holdAnalysis && args[0]?.request) {
           window.holdAnalysis = false;
           return; // 模拟尚未收到结果时主动停止重算
@@ -257,6 +261,18 @@ async function checkAlignment({ click, run, wait, key, win }) {
   assert.equal(await run('document.querySelector(".wave-pin input").valueAsNumber'), picked);
   assert(await run('document.querySelectorAll(".review-options input")[1].checked'));
   assert(await run('document.querySelector(".wave-range > input").valueAsNumber > 3.5'));
+
+  // 第五节不能早于已锁定的第四节。改正前一次输入不需要重新提取整首录音的特征。
+  const transfers = await run('window.sampleTransfers');
+  const attempts = await run('window.analysisCalls');
+  await click('.alignment-list button:nth-child(5)');
+  await enter('.wave-pin input', picked - .1);
+  await click('.wave-pin button');
+  await wait('document.querySelector(".align-dialog [role=alert]")?.innerText.includes("必须晚于")');
+  assert.equal(await run('window.analysisCalls'), attempts);
+  await click(analyze);
+  await wait(`window.analysisCalls > ${attempts} && document.querySelector('${fourth}')?.innerText.includes("已锁定")`);
+  assert.equal(await run('window.sampleTransfers'), transfers, '锚点校验失败后不应重传录音');
   await click(apply);
   await wait('!document.querySelector(".align-dialog") && document.title.startsWith("*")');
   await key('z');

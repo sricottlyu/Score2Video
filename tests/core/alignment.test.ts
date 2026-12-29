@@ -25,6 +25,13 @@ describe('独立对轨分析', () => {
     expect(matched[3].repeatFrom).toBeUndefined();
   });
 
+  it('相邻锚点间的时长容不下整小节时，不能沿用前一行的可行路径', () => {
+    const sound = clicks([1, 3, 5, 7, 9, 11]);
+    expect(() => matchBars(sound, {
+      bars, startSec: 0, endSec: 13, pins: { 1: 3, 2: 3.1 }
+    })).toThrow('锚点与录音或谱段长度冲突');
+  });
+
   it('静音、锚点冲突时不能生成可用方案', () => {
     expect(() => analyzeSound(new Float32Array(SAMPLE_RATE), () => {})).toThrow();
     expect(() => matchBars(clicks([1, 3, 5, 7, 9, 11]), {

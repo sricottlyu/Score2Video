@@ -1,7 +1,7 @@
 import type { ExternalAudioSnapshot } from '../project/s2vProjectFile';
 import { performanceEvents } from '../audio/performancePlan';
 import type { LoadedScoreBundle } from '../score/scoreLoader';
-import { TempoMap } from '../tempo/tempoMap';
+import type { TempoMap } from '../tempo/tempoMap';
 import type { TimeProtection } from './protection';
 
 // 全部以录音文件秒数表示。工程偏移只在试听、读取拟合结果时换算一次。
@@ -78,11 +78,13 @@ export interface MatchRequest {
 
 // 从曲谱事件构造参考，独立于音色绑定、独奏和预览延迟。保留按拍转换后的起音。
 export function scoreGuide(score: LoadedScoreBundle, tempo: TempoMap): GuideBar[] {
-  const starts = tempo.getMeasures().map(m => tempo.beatToTimeSec(m.startBeat));
-  starts.push(tempo.beatToTimeSec(tempo.getTotalBeats(), 'start'));
-  const bars: GuideBar[] = tempo.getMeasures().map((m, i) => {
+  const starts: number[] = [];
+  const bars: GuideBar[] = Array.from({ length: tempo.measureCount }, (_, i) => {
+    const beat = tempo.getBarStartBeat(i);
+    const start = tempo.beatToTimeSec(beat);
+    starts.push(start);
     const end = tempo.beatToTimeSec(tempo.getBarStartBeat(i + 1), 'start');
-    return { duration: end - starts[i], hits: [], hold: tempo.holds.atBeat(m.startBeat)?.durationSec ?? 0 };
+    return { duration: end - start, hits: [], hold: tempo.holds.atBeat(beat)?.durationSec ?? 0 };
   });
   let i = 0;
   for (const e of performanceEvents(score, tempo)) {

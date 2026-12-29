@@ -1,7 +1,8 @@
+import { TempoMap } from '@core/tempo/tempoMap';
 import { beforeAll, expect, it } from 'vitest';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { applyAnalysis, changeOrder, changeRange, createDraft, stageFill, undoFill, undoOrder, keepOnlyRange } from '@core/alignment/reviewDraft';
-import { buildRequest } from '@core/alignment/request';
+import { createRequestBuilder } from '@core/alignment/request';
 import { playbackScore } from '@core/score/playOrder';
 import { planOrderRemoval } from '@core/alignment/orderRemoval';
 import { describeOrder, visitRange } from '@core/alignment/reviewOrder';
@@ -160,11 +161,13 @@ it('仅演奏所选范围是草稿上的首尾跳过，既可单独恢复，又�
   const base = changeRange(start(), { from: 1, to: 7, protect: true });
   const draft = keepOnlyRange(base);
   const score = useProjectStore.getState().scoreBundle!;
-  const local = buildRequest(score, base.snapshot, { ...base.range, protect: false }, {});
+  const local = createRequestBuilder(score, new TempoMap(base.snapshot))(
+    base.snapshot.externalAudio, { ...base.range, protect: false }, {});
   expect(local.pins[0]).toBeGreaterThan(0);
   expect(draft.range).toEqual({ from: 0, to: 6, protect: false });
   expect(draft.snapshot.playOrder).toEqual([1, 2, 3, 4, 5, 6]);
-  const request = buildRequest(playbackScore(score, draft.snapshot.playOrder), draft.snapshot, draft.range, {});
+  const buildRequest = createRequestBuilder(playbackScore(score, draft.snapshot.playOrder), new TempoMap(draft.snapshot));
+  const request = buildRequest(draft.snapshot.externalAudio, draft.range, {});
   expect(request.pins).toEqual({});
   const { entries, labels } = describeDraft(draft);
   expect(entries).toHaveLength(2);
@@ -182,7 +185,8 @@ it('混合遍次的范围不合并，重复之后的锁定报错仍用草稿中�
   const { labels } = describeDraft(repeat);
   expect(visitRange(labels, 1, 6)).toBe('第 2 小节、第 3–4 小节（第 1 遍）、第 3–4 小节（第 2 遍）');
   const bundle = playbackScore(useProjectStore.getState().scoreBundle!, repeat.snapshot.playOrder);
-  expect(() => buildRequest(bundle, repeat.snapshot, { ...repeat.range, protect: false }, { 4: 20 },
+  const buildRequest = createRequestBuilder(bundle, new TempoMap(repeat.snapshot));
+  expect(() => buildRequest(repeat.snapshot.externalAudio, { ...repeat.range, protect: false }, { 4: 20 },
     i => labels[i].text)).toThrow(/第 3 小节 · 第 2 遍起点/);
 });
 

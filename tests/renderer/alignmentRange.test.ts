@@ -4,7 +4,7 @@ import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import { TempoMap } from '@core/tempo/tempoMap';
 import { recordingBounds, type Match } from '@core/alignment/guide';
 import { playbackScore } from '@core/score/playOrder';
-import { buildRequest } from '@core/alignment/request';
+import { createRequestBuilder } from '@core/alignment/request';
 import { previewAlignment } from '@core/alignment/proposal';
 import { applyAnalysis, changeOrder, changeRange, createDraft, keepOnlyRange, reviewProtection, undoOrder, undoSelection } from '@core/alignment/reviewDraft';
 import { reviewTimeline } from '@renderer/components/alignment/reviewTimeline';
@@ -189,7 +189,8 @@ it('只演所选后重新锁定，使用裁去首尾前的真实时刻，原来�
   const locked = changeRange(only, { ...only.range, protect: true });
   const protection = reviewProtection(locked);
   const score = playbackScore(scoreBundle!, locked.snapshot.playOrder);
-  const request = buildRequest(score, locked.snapshot, locked.range, {}, undefined, protection);
+  const buildRequest = createRequestBuilder(score, new TempoMap(locked.snapshot));
+  const request = buildRequest(locked.snapshot.externalAudio, locked.range, {}, undefined, protection);
   expect(request.pins).toEqual({ 0: 7, 2: 11, 5: 17 });
   const rows = measures(7, 5);
   rows[1].start += .2;
@@ -202,7 +203,7 @@ it('只演所选后重新锁定，使用裁去首尾前的真实时刻，原来�
   expect(result.next!.externalAudio).toBe(source.externalAudio);
   const local = changeRange(only, { from: 1, to: 4, protect: false });
   const saved = reviewProtection(local);
-  const sub = buildRequest(score, only.snapshot, local.range, {}, undefined, saved);
+  const sub = buildRequest(only.snapshot.externalAudio, local.range, {}, undefined, saved);
   expect(sub.pins).toEqual({ 0: 9, 3: 15 });
   const inner = previewAlignment(local.snapshot, local.range, { rows: measures(9, 3), pins: { 1: 9, 4: 15 }, protection: saved }, {});
   expect(inner.tempo.beatToTimeSec(0)).toBeCloseTo(5, 8);

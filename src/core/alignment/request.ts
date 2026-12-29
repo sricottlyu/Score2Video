@@ -1,20 +1,29 @@
-import { TempoMap } from '../tempo/tempoMap';
+import type { TempoMap } from '../tempo/tempoMap';
 import { formatTimeMs } from '../timeline/timecode';
 import { playedBar } from './barLabels';
 import { TimeProtection } from './protection';
-import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
+import type { ExternalAudioSnapshot } from '../project/s2vProjectFile';
 import type { LoadedScoreBundle } from '../score/scoreLoader';
-import { recordingBounds, scoreGuide, type MatchRequest } from './guide';
+import { recordingBounds, scoreGuide, type GuideBar, type MatchRequest } from './guide';
 import { analysisScope, validAnalysisRange, type AnalysisRange } from './scope';
 
+// 每份草稿只持有当前谱面和速度图的参考。先校验锚点，第一次有效分析才读取演奏事件。
+export function createRequestBuilder(score: LoadedScoreBundle, tempo: TempoMap) {
+  let guide: GuideBar[] | undefined;
+  return (audio: ExternalAudioSnapshot | null, range: AnalysisRange, anchors: Record<number, number>,
+    barName = playedBar, saved?: TimeProtection): MatchRequest => {
+    if (!audio || !validAnalysisRange(range, tempo.measureCount)) throw new Error('请检查分析的起止小节。');
+    const interval = recordingInterval(audio, tempo, range, anchors, barName, saved);
+    guide ??= scoreGuide(score, tempo);
+    return { bars: guide.slice(range.from, range.to), ...interval };
+  };
+}
+
 // 用户锚点和匹配结果使用录音文件秒数，编辑器的关键帧仍使用工程秒数。
-export function buildRequest(score: LoadedScoreBundle, snapshot: EditableProjectSnapshot, range: AnalysisRange,
-  anchors: Record<number, number>, barName = playedBar, saved?: TimeProtection): MatchRequest {
+function recordingInterval(audio: ExternalAudioSnapshot, tempo: TempoMap, range: AnalysisRange,
+  anchors: Record<number, number>, barName: typeof playedBar, saved?: TimeProtection) {
   const { from, to } = range;
-  const audio = snapshot.externalAudio;
-  if (!audio || !validAnalysisRange(range, snapshot.measures.length)) throw new Error('请检查分析的起止小节。');
-  const { fixedStart } = analysisScope(range, snapshot.measures.length);
-  const tempo = new TempoMap(snapshot);
+  const { fixedStart } = analysisScope(range, tempo.measureCount);
   const protection = saved ?? TimeProtection.capture(tempo, range);
   const pins: Record<number, number> = {};
   let { start: startSec, end: endSec } = recordingBounds(audio);
@@ -43,5 +52,5 @@ export function buildRequest(score: LoadedScoreBundle, snapshot: EditableProject
   }
   if (pins[0] !== undefined) startSec = Math.max(startSec, pins[0] - .1);
   if (pins[to - from] !== undefined) endSec = Math.min(endSec, pins[to - from] + .1);
-  return { bars: scoreGuide(score, tempo).slice(from, to), pins, startSec, endSec };
+  return { pins, startSec, endSec };
 }

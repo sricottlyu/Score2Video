@@ -2,7 +2,7 @@ import { analyzeSound, type Features } from '@core/alignment/features';
 import { matchBars } from '@core/alignment/match';
 import type { MatchRequest, Match } from '@core/alignment/guide';
 
-export type Reply = { progress: number } | { error: string } | { matches: Match[] };
+export type Reply = { progress: number } | { error: string; hasFeatures: boolean } | { matches: Match[] };
 let features: Features | undefined;
 
 // 每个分析会话只提取一次频谱，移动锚点和切换范围重用同一份只读特征。
@@ -13,6 +13,6 @@ self.onmessage = ({ data }: MessageEvent<{ samples?: Float32Array; request: Matc
     const matches = matchBars(features, data.request, x => postMessage({ progress: .5 + .5 * x }));
     postMessage({ matches } satisfies Reply);
   } catch (e) {
-    postMessage({ error: e instanceof Error ? e.message : String(e) } satisfies Reply);
+    postMessage({ error: e instanceof Error ? e.message : String(e), hasFeatures: !!features } satisfies Reply);
   }
 };

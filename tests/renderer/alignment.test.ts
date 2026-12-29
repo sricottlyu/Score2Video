@@ -1,6 +1,6 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { describeBars } from '@core/alignment/barLabels';
-import { buildRequest } from '@core/alignment/request';
+import { createRequestBuilder } from '@core/alignment/request';
 import { makeProposal } from '@core/alignment/proposal';
 import type { Match } from '@core/alignment/guide';
 import { TempoMap } from '@core/tempo/tempoMap';
@@ -37,7 +37,8 @@ it('从带空白的录音拟合渐快曲线，保留锚点、录音原始裁剪�
   const map = new TempoMap(fitted);
   expect(map.beatToTimeSec(16)).toBeCloseTo(target.beatToTimeSec(16), 6);
   const protectedRange = { from: 0, to: 9, protect: true };
-  const { pins } = buildRequest(useProjectStore.getState().scoreBundle!, fitted, protectedRange, {});
+  const buildRequest = createRequestBuilder(useProjectStore.getState().scoreBundle!, map);
+  const { pins } = buildRequest(fitted.externalAudio, protectedRange, {});
   expect(pins[4]).toBeCloseTo(rows[4].start);
   expect(pins[9]).toBeCloseTo(rows[8].end);
   const wrong = rows.map(m => at(m.start, m.end));
@@ -52,15 +53,41 @@ it('从带空白的录音拟合渐快曲线，保留锚点、录音原始裁剪�
   expect(withWait.beatToTimeSec(16)).toBeCloseTo(map.beatToTimeSec(16), 7);
   expect(withWait.getScoreEndTimeSec()).toBeCloseTo(map.getScoreEndTimeSec(), 7);
   expect(() => makeProposal(fitted, protectedRange, rows, pins, [{ beat: 16, durationSec: 8 }])).toThrow();
-  const score = useProjectStore.getState().scoreBundle!;
-  expect(() => buildRequest(score, fitted, protectedRange, { 5: .3 })).toThrow(/演奏第 6 小节.*晚于演奏第 5 小节/);
+  expect(() => buildRequest(fitted.externalAudio, protectedRange, { 5: .3 })).toThrow(/演奏第 6 小节.*晚于演奏第 5 小节/);
   const short = { ...fitted, externalAudio: { ...fitted.externalAudio!, clipEndSec: 12 } };
-  expect(() => buildRequest(score, short, protectedRange, {})).toThrow(/第 9 小节结束.*00:13.000.*取消/);
-  expect(() => buildRequest(score, short, { ...protectedRange, protect: false }, {})).not.toThrow();
+  expect(() => buildRequest(short.externalAudio, protectedRange, {})).toThrow(/第 9 小节结束.*00:13.000.*取消/);
+  expect(() => buildRequest(short.externalAudio, { ...protectedRange, protect: false }, {})).not.toThrow();
   const subset = rows.slice(3, 6);
   subset[1] = at(subset[1].start + .08);
   const local = makeProposal(fitted, { from: 3, to: 6, protect: false }, subset, {});
   for (const beat of [0, 3, 12, 24, 31, 36]) {
     expect(new TempoMap(local).beatToTimeSec(beat)).toBeCloseTo(map.beatToTimeSec(beat), 7);
   }
+});
+
+it('对轨首次有效分析才计算曲谱，换锚点和录音裁剪复用起音，换时间图则重建', async () => {
+  await useProjectStore.getState().loadDemoScore();
+  const { snapshot, scoreBundle, tempoEngine } = useProjectStore.getState();
+  const seconds = vi.spyOn(tempoEngine, 'beatToTimeSec');
+  const range = { from: 0, to: snapshot.measures.length, protect: false };
+  const audio = { fileName: 'guide.wav', filePath: null, durationSec: 40, sampleRate: 48000, gainDb: 0,
+    offsetSec: 0, enabled: true, keepPreZeroAudio: false, clipStartSec: 0, clipEndSec: 40 };
+  const request = createRequestBuilder(scoreBundle!, tempoEngine);
+  expect(() => request(audio, range, { 3: 90 })).toThrow(/超出/);
+  expect(seconds).not.toHaveBeenCalled();
+  const first = request(audio, range, {});
+  expect(seconds).toHaveBeenCalled();
+  seconds.mockClear();
+  const pinned = request({ ...audio, clipEndSec: 30 }, range, { 3: 6 });
+  expect(pinned.bars[3]).toBe(first.bars[3]);
+  expect(pinned.pins).toEqual({ 3: 6 });
+  expect(first.pins).toEqual({});
+  expect(pinned.endSec).toBe(30);
+  expect(seconds).not.toHaveBeenCalled();
+  seconds.mockRestore();
+
+  const tempo = new TempoMap({ ...snapshot, holds: [{ beat: snapshot.measures[3].startBeat, durationSec: 1 }] });
+  const held = createRequestBuilder(scoreBundle!, tempo)(audio, range, {});
+  expect(held.bars[3].hold).toBe(1);
+  expect(first.bars[3].hold).toBe(0);
 });

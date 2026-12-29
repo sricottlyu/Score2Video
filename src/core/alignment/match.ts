@@ -1,6 +1,6 @@
 import { activeEdges, evidenceGrid, peaks, similarity } from './evidence';
 import { FPS, type Features } from './features';
-import type { Match, MatchRequest } from './guide';
+import type { GuideBar, Match, MatchRequest } from './guide';
 
 const NONE = -1e8;
 // 谱或录音多出一段时，曲中需要断开再接回，首尾只断开一侧。用同一尺度比较两种解释。
@@ -20,7 +20,9 @@ class Omissions {
 
   advance(previous: Float64Array, next: Float64Array, back: Int32Array,
     first: boolean, last: boolean, pinned: boolean) {
+    // 普通行会写满所有列。锁定行不能漏奏，先清除复用数组里的旧路径。
     if (pinned) {
+      next.fill(NONE);
       this.scores.fill(NONE);
       return;
     }
@@ -35,13 +37,25 @@ class Omissions {
   }
 }
 
+interface SearchWindow {
+  first: number;
+  last: number;
+  limit: number;
+  hold: number;
+  preferred: number;
+  low: number;
+  pinnedEnd: boolean;
+  final: boolean;
+}
+
 // 到达每个候选起点时，比较紧接上小节与一段录音空档后恢复两种路径。
 function entryScores(previous: Float64Array, values: Float64Array, origins: Int32Array,
-  first: number, last: number, hold: number, pause: number, barLength: number) {
+  bounds: SearchWindow, pause: number) {
+  const { first, last, hold, preferred } = bounds;
   // 从全曲中找一段时，较响的相似乐句可能远在真正的选段之前。
   // 超过起停容差的空档按小节折算，最多再计一次断点，避免把长停顿强行拟合成慢速。
   // 同时维护线性计费和封顶两种最优来源，每列只比较一次，不枚举所有空档长度。
-  const perColumn = OMIT_BAR / barLength;
+  const perColumn = OMIT_BAR / preferred;
   let best = NONE, resume = -1, recent = NONE, nearby = -1;
   for (let start = hold; start <= last; start++) {
     const before = start - hold;
@@ -60,6 +74,41 @@ function entryScores(previous: Float64Array, values: Float64Array, origins: Int3
   }
 }
 
+// 每次分析只分配一组候选起点。逐行复用工作数组，内层计算只遍历这一小节可行的时长和起点。
+function createBarSearch(grid: ReturnType<typeof evidenceGrid>, columns: number, pause: number, speed: number) {
+  const values = new Float64Array(columns), origins = new Int32Array(columns);
+  return (bar: GuideBar, bounds: SearchWindow, previous: Float64Array, next: Float64Array, back: Int32Array) => {
+    const { first, last, limit, preferred, low, pinnedEnd, final } = bounds;
+    const high = Math.min(columns - 1, Math.ceil(preferred * 1.55));
+    const stride = Math.max(1, Math.round(preferred / 32));
+    entryScores(previous, values, origins, bounds, pause);
+    const evaluate = grid(bar, first, Math.min(limit, last + high));
+    // 给平均分加一份中性证据。单音偶然重合的说服力应低于多个起音一致的整小节。
+    const count = bar.hits.length;
+    const confidence = count ? count / (count + 1) : 1;
+    const baseline = count ? .62 : .43;
+    // 谱速附近逐格比较，远处粗采样。下一锚点前仍比较精确衔接的时长，避免取整制造假停顿。
+    for (let d = high; d >= low; d--) {
+      const coarse = Math.abs(d / preferred - speed) > .10 && (d - low) % stride !== 0;
+      const exact = (final && pinnedEnd) || coarse;
+      if (exact && !pinnedEnd) continue;
+      const lo = exact ? limit - d : first;
+      const hi = Math.min(last, limit - d);
+      if (lo < first || lo > hi) continue;
+      const scores = evaluate(d, lo, hi);
+      const cost = baseline * confidence + 2.4 * (d / preferred - speed) ** 2;
+      for (let start = lo; start <= hi; start++) {
+        const t = start + d;
+        const score = values[start] + scores[start] * confidence - cost;
+        if (score <= next[t]) continue;
+        next[t] = score;
+        back[2 * t] = origins[start];
+        back[2 * t + 1] = start;
+      }
+    }
+  };
+}
+
 // 全曲比较多条路径。小节可以正常推进、跳过，或在录音后面重新进入。
 // 每一行只留回溯所需的两个索引，避免在主线程构造音符 × 采样点矩阵。
 export function matchBars(sound: Features, request: MatchRequest, progress = (_fraction: number) => {}) {
@@ -75,13 +124,14 @@ export function matchBars(sound: Features, request: MatchRequest, progress = (_f
   const pinned = (i: number) => pins[i] === undefined ? undefined : col(pins[i]);
   const trace: Int32Array[] = [];
   const grid = evidenceGrid(sound, strength, origin, columns, step);
-  const values = new Float64Array(columns), origins = new Int32Array(columns);
   const pause = Math.max(2, Math.round(.32 * FPS / step));
   const holdAt = (i: number) => Math.round((bars[i]?.hold ?? 0) * FPS / step);
   const omissions = new Omissions(columns);
   // 相似乐句可能对应多种起点。保留明显的前奏或尾奏，仅对额外切断的演奏计一次代价。
   const edges = activeEdges(sound.attack, origin, end, pause * step);
+  // 回溯只需要每小节的索引，分数只保留前后两行。
   let previous = new Float64Array(columns);
+  let next = new Float64Array(columns);
   previous.fill(-CUT, Math.floor((edges.start - origin) / step) + 1);
   // 选段首拍之前的停留仅决定在工程里的位置，不计入演奏时长。
   const duration = bars.reduce((s, b, i) => s + b.duration + (i ? b.hold : 0), 0);
@@ -89,10 +139,10 @@ export function matchBars(sound: Features, request: MatchRequest, progress = (_f
   // 录音首尾允许留白；长度相近时仅作弱先验，不能强制拉满录音。
   const speed = ratio > .87 && ratio < 1.13 ? 1 + .3 * (ratio - 1) : 1;
 
+  const search = createBarSearch(grid, columns, pause, speed);
   let earliest = 0;
   for (const [i, bar] of bars.entries()) {
     progress(i / bars.length);
-    const next = new Float64Array(columns).fill(NONE);
     const back = new Int32Array(columns * 2);
     const preferred = bar.duration * FPS / step;
     const hold = i ? holdAt(i) : 0;
@@ -101,41 +151,16 @@ export function matchBars(sound: Features, request: MatchRequest, progress = (_f
     omissions.advance(previous, next, back, i === 0, final, anchor !== undefined);
 
     const low = Math.max(1, Math.round(preferred * .66));
-    const high = Math.min(columns - 1, Math.ceil(preferred * 1.55));
-    const stride = Math.max(1, Math.round(preferred / 32));
     const limit = following === undefined ? columns - 1 : following - holdAt(i + 1);
     const first = Math.max(hold, earliest, anchor ?? 0);
     const last = Math.min(anchor ?? limit, limit - low);
     if (first <= last) {
-      entryScores(previous, values, origins, first, last, hold, pause, preferred);
-      const evaluate = grid(bar, first, Math.min(limit, last + high));
-      // 给平均分加一份中性证据。单音偶然重合的说服力应低于多个起音一致的整小节。
-      const count = bar.hits.length;
-      const confidence = count ? count / (count + 1) : 1;
-      const baseline = count ? .62 : .43;
-      // 谱速附近逐格比较，远处粗采样。下一锚点前仍比较精确衔接的时长，避免取整制造假停顿。
-      for (let d = high; d >= low; d--) {
-        const coarse = Math.abs(d / preferred - speed) > .10 && (d - low) % stride !== 0;
-        const exact = (final && following !== undefined) || coarse;
-        if (exact && following === undefined) continue;
-        const lo = exact ? limit - d : first;
-        const hi = Math.min(last, limit - d);
-        if (lo < first || lo > hi) continue;
-        const scores = evaluate(d, lo, hi);
-        const cost = baseline * confidence + 2.4 * (d / preferred - speed) ** 2;
-        for (let start = lo; start <= hi; start++) {
-          const t = start + d;
-          const score = values[start] + scores[start] * confidence - cost;
-          if (score <= next[t]) continue;
-          next[t] = score;
-          back[2 * t] = origins[start];
-          back[2 * t + 1] = start;
-        }
-      }
+      search(bar, { first, last, limit, hold, preferred, low, pinnedEnd: following !== undefined, final },
+        previous, next, back);
     }
     if (anchor !== undefined) earliest = anchor + low;
     trace.push(back);
-    previous = next;
+    [previous, next] = [next, previous];
   }
   let at = pinned(bars.length) ?? 0;
   if (pins[bars.length] === undefined) {

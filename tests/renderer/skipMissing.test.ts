@@ -1,10 +1,11 @@
+import { TempoMap } from '@core/tempo/tempoMap';
 import { beforeAll, expect, it } from 'vitest';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { applyAnalysis, changeOrder, createDraft, stageFill, undoFill, undoOrder,
   type ReviewDraft } from '@core/alignment/reviewDraft';
 import { planOrderRemoval } from '@core/alignment/orderRemoval';
 import { previewAlignment } from '@core/alignment/proposal';
-import { buildRequest } from '@core/alignment/request';
+import { createRequestBuilder } from '@core/alignment/request';
 import { playbackScore } from '@core/score/playOrder';
 import { edgeReference } from '@core/alignment/edgeFill';
 import { middlePlan } from '@core/alignment/middleFill';
@@ -113,7 +114,8 @@ it('受保护的原小节线、拍内关键帧和终点不提前，剪切产生�
   expect(result.tempo.beatToTimeSec(20)).toBeCloseTo(12);
   expect(result.tempo.getScoreEndTimeSec()).toBeCloseTo(18);
   const score = playbackScore(useProjectStore.getState().scoreBundle!, next.snapshot.playOrder);
-  const request = buildRequest(score, next.snapshot, next.range, { 2: 5.012 }, undefined, next.results!.protection);
+  const buildRequest = createRequestBuilder(score, new TempoMap(next.snapshot));
+  const request = buildRequest(next.snapshot.externalAudio, next.range, { 2: 5.012 }, undefined, next.results!.protection);
   expect(request.pins).toEqual({ 0: 0, 2: 5.012, 5: 12, 8: 18 });
 });
 
@@ -123,7 +125,8 @@ it('拍位存在浮点误差时，手动锁定、原有关键帧与新裁切接�
   base.snapshot.keyframes.splice(1, 0, { id: 'near', beat: 24 - 6e-9, leftBpm: 120, rightBpm: 120 });
   const next = changeOrder(changeOrder(base, 1, 2, 'skip'), 3, 4, 'skip');
   const score = playbackScore(useProjectStore.getState().scoreBundle!, next.snapshot.playOrder);
-  const request = buildRequest(score, next.snapshot, next.range, { 1: 2.1 }, undefined, next.results!.protection);
+  const buildRequest = createRequestBuilder(score, new TempoMap(next.snapshot));
+  const request = buildRequest(next.snapshot.externalAudio, next.range, { 1: 2.1 }, undefined, next.results!.protection);
   expect(request.pins[1]).toBe(2.1);
   expect(request.pins[3]).toBeUndefined();
   expect(request.pins[4]).toBeCloseTo(12, 7);
