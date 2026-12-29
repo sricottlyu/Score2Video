@@ -107,6 +107,7 @@ app.once('browser-window-created', (_, window) => {
         await visible('input[name="anchorRatio"]');
       })()`);
       await checkSlider(page);
+      await require('./desktop/pausedHold.cjs')(page);
       await require('./desktop/tempoCurve.cjs')(page);
       await require('./desktop/tempoBalance.cjs')(page);
       await require('./desktop/keyframePosition.cjs')(page);

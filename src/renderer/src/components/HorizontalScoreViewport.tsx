@@ -329,11 +329,11 @@ export function HorizontalScoreViewport() {
     drawFrameAtTime(useProjectStore.getState().currentTimeSec);
   }, [scoreBundle, videoPreviewSnapToken, drawFrameAtTime]);
 
-  // 暂停时同一时间戳在调速后可能对应另一拍，须同步刷新游标。
+  // 暂停时增删停留或调速会改变同一秒对应的拍位，时间映射变化也要重画。
   useEffect(() => {
     return useProjectStore.subscribe((state, prevState) => {
       if (state.currentTimeSec !== prevState.currentTimeSec ||
-          state.snapshot.keyframes !== prevState.snapshot.keyframes) {
+          state.tempoEngine !== prevState.tempoEngine) {
         drawFrameAtTime(state.currentTimeSec);
       }
     });
