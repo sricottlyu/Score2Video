@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { startBankCatalog } from '@renderer/banks/catalog';
 import { HorizontalScoreViewport } from '@renderer/components/HorizontalScoreViewport';
 import { InspectorPanel } from '@renderer/components/InspectorPanel';
 import { TimelinePanel } from '@renderer/components/TimelinePanel';
@@ -41,6 +42,7 @@ function useProjectWindow() {
 }
 
 export default function App() {
+  useEffect(() => startBankCatalog(useProjectStore), []);
   const title = useProjectWindow();
   usePlaybackFrames();
   const undo = useProjectStore((s) => s.undo);

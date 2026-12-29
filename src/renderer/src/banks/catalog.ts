@@ -1,20 +1,25 @@
-import { create } from 'zustand';
+import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { BankInfo, BankRef, SoundSettings } from '@core/audio/mixSettings';
 import type { BankCatalog } from '@shared/banks';
-import { useProjectStore } from '@renderer/store/projectStore';
-import { projectRefs } from './bindings';
+import { projectBanks } from './bindings';
+
+type ProjectSource = Pick<StoreApi<{
+  projectId: string;
+  snapshot: { sound: SoundSettings };
+}>, 'getState' | 'subscribe'>;
 
 const empty = { banks: [], directory: '', warnings: [], loading: false };
-export const useCatalog = create<BankCatalog & { loading: boolean }>(() => empty);
-export const useBanks = () => useCatalog(state => state.banks);
+export const bankCatalog = createStore<BankCatalog & { loading: boolean }>(() => empty);
 
 const samples = new Map<string, Promise<Uint8Array>>();
+const unused: ReturnType<typeof projectBanks> = { refs: [], used: new Set() };
+let usage = unused;
 let generation = 0;
 let loading: Promise<void> | undefined;
 let retry: ReturnType<typeof setTimeout> | undefined;
 
 export function resolveBank(ref: BankRef): BankInfo | undefined {
-  return useCatalog.getState().banks.find(bank => bank.id === ref.id && !bank.error);
+  return bankCatalog.getState().banks.find(bank => bank.id === ref.id && !bank.error);
 }
 
 export function bankApi() {
@@ -23,18 +28,15 @@ export function bankApi() {
   return api;
 }
 
-function usedBanks(sound: SoundSettings) {
-  const ids = new Set([sound.font.id]);
-  for (const { binding } of Object.values(sound.tracks)) {
-    if (binding.mode === 'manual') ids.add(binding.font.id);
-  }
-  return ids;
+function sameRefs(a: BankRef[], b: BankRef[]) {
+  return a.length === b.length && a.every(({ id, name, path }, i) =>
+    id === b[i].id && name === b[i].name && path === b[i].path);
 }
 
 // 目录检查不加载采样。并发请求共享同一个 Promise，试听临时使用的字节交给引擎后即可释放。
 export async function getBankBytes(ref: BankRef): Promise<Uint8Array> {
-  if (!resolveBank(ref) && loading) await loading;
-  const item = useCatalog.getState().banks.find(bank => bank.id === ref.id);
+  while (loading && !resolveBank(ref)) await loading;
+  const item = bankCatalog.getState().banks.find(bank => bank.id === ref.id);
   if (!item || item.error) throw new Error(item?.error ?? `音源不可用 · ${ref.name}`);
   const current = samples.get(ref.id);
   if (current) return current;
@@ -42,7 +44,7 @@ export async function getBankBytes(ref: BankRef): Promise<Uint8Array> {
   samples.set(ref.id, request);
   try {
     const bytes = await request;
-    if (!usedBanks(useProjectStore.getState().snapshot.sound).has(ref.id)) samples.delete(ref.id);
+    if (!usage.used.has(ref.id) && samples.get(ref.id) === request) samples.delete(ref.id);
     return bytes;
   } catch (error) {
     if (samples.get(ref.id) === request) samples.delete(ref.id);
@@ -53,41 +55,50 @@ export async function getBankBytes(ref: BankRef): Promise<Uint8Array> {
 export function refreshBanks(retryWriting = true): Promise<void> {
   const version = ++generation;
   clearTimeout(retry);
-  useCatalog.setState({ loading: true });
-  const refs = projectRefs(useProjectStore.getState().snapshot.sound);
+  bankCatalog.setState({ loading: true });
   async function scan() {
     try {
-      const catalog = await bankApi().scan(refs);
+      const catalog = await bankApi().scan(usage.refs);
       if (version !== generation) return;
       const valid = new Set(catalog.banks.filter(bank => !bank.error).map(bank => bank.id));
       for (const id of samples.keys()) if (!valid.has(id)) samples.delete(id);
-      useCatalog.setState({ ...catalog, loading: false });
+      bankCatalog.setState({ ...catalog, loading: false });
       if (retryWriting && catalog.banks.some(bank => bank.error?.includes('写入'))) {
         retry = setTimeout(() => void refreshBanks(false), 1500);
       }
     } catch (error) {
       if (version !== generation) return;
       const message = error instanceof Error ? error.message : String(error);
-      useCatalog.setState({ loading: false, warnings: [message] });
+      bankCatalog.setState({ loading: false, warnings: [message] });
     }
   }
-  loading = scan();
+  loading = scan().finally(() => {
+    if (version === generation) loading = undefined;
+  });
   return loading;
 }
 
-export function startBankCatalog(): () => void {
+// 工程订阅会同步触发扫描。仅入库而未改变引用时，仍需主动刷新一次。
+export function commitBankChange(update: () => void) {
+  const previous = loading;
+  update();
+  return loading && loading !== previous ? loading : refreshBanks();
+}
+
+export function startBankCatalog(project: ProjectSource): () => void {
   const refresh = () => { void refreshBanks(); };
-  const unsubscribe = useProjectStore.subscribe((next, previous) => {
+  usage = projectBanks(project.getState().snapshot.sound);
+  const unsubscribe = project.subscribe((next, previous) => {
     const sound = next.snapshot.sound;
     const before = previous.snapshot.sound;
-    if (next.scoreBundle !== previous.scoreBundle) {
-      samples.clear();
-      refresh();
-    } else if (sound !== before) {
-      const used = usedBanks(sound);
-      for (const id of samples.keys()) if (!used.has(id)) samples.delete(id);
-      if (JSON.stringify(projectRefs(sound)) !== JSON.stringify(projectRefs(before))) refresh();
-    }
+    const switched = next.projectId !== previous.projectId;
+    if (!switched && sound.font === before.font && sound.temporary === before.temporary &&
+      sound.tracks === before.tracks) return;
+
+    const refs = usage.refs;
+    usage = projectBanks(sound);
+    for (const id of samples.keys()) if (switched || !usage.used.has(id)) samples.delete(id);
+    if (switched || !sameRefs(refs, usage.refs)) refresh();
   });
   window.addEventListener('focus', refresh);
   refresh();
@@ -97,7 +108,8 @@ export function startBankCatalog(): () => void {
     clearTimeout(retry);
     generation++;
     loading = undefined;
+    usage = unused;
     samples.clear();
-    useCatalog.setState(empty);
+    bankCatalog.setState(empty);
   };
 }

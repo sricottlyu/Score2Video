@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FileMusic, Palette, RotateCcw, RotateCw, Volume2, X } from 'lucide-react';
 import { trackMix } from '@core/audio/mixSettings';
-import { startBankCatalog } from '@renderer/banks/catalog';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { AppearancePanel } from './AppearancePanel';
 import { ProjectPanel } from './ProjectPanel';
@@ -31,8 +30,6 @@ export function InspectorPanel() {
     t.program === null && trackMix(sound, t.index).binding.mode === 'auto'
   ).length ?? 0;
 
-  // 播放也需要音源目录，无需用户先打开「声音」。
-  useEffect(startBankCatalog, []);
   useEffect(() => select(0), [projectId]);
 
   return (

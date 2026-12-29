@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useStore } from 'zustand';
 import { FolderOpen, Library, RefreshCw, Square, Volume2, X } from 'lucide-react';
 import { trackMix, type BankInfo, type BankRef, type Binding, type Preset } from '@core/audio/mixSettings';
 import { previewVoice, stopVoicePreview } from '@renderer/audio/previewVoice';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { describeError, useBankActions } from './actions';
 import { bankRef, describeVoice, withBinding } from './bindings';
-import { refreshBanks, useCatalog } from './catalog';
+import { bankCatalog, refreshBanks } from './catalog';
 import { fileLabel, includesText, presetCode, sizeLabel } from './presentation';
 
 interface DialogProps {
@@ -17,7 +18,7 @@ interface DialogProps {
 
 export function BankDialog({ initial, index, close }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { banks, directory, loading, warnings } = useCatalog();
+  const { banks, directory, loading, warnings } = useStore(bankCatalog);
   const { busy, notice, add, promote, locate, reveal, changeDirectory } = useBankActions();
   const [selected, setSelected] = useState(initial.id);
   const [filter, setFilter] = useState('');

@@ -1,23 +1,24 @@
 import { useState } from 'react';
+import { useStore } from 'zustand';
 import { ChevronRight, Library, Plus } from 'lucide-react';
 import { trackMix, type BankRef } from '@core/audio/mixSettings';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { useBankActions } from './actions';
-import { bankRef, describeVoice, projectRefs } from './bindings';
-import { useBanks, useCatalog } from './catalog';
+import { bankRef, describeVoice, projectBanks } from './bindings';
+import { bankCatalog } from './catalog';
 import { BankDialog } from './BankDialog';
 import { bankLabel, presetCode } from './presentation';
 import './banks.css';
 
 export function BankControls() {
-  const { banks, loading, warnings } = useCatalog();
+  const { banks, loading, warnings } = useStore(bankCatalog);
   const sound = useProjectStore(state => state.snapshot.sound);
   const loaded = useProjectStore(state => !!state.scoreBundle);
   const update = useProjectStore(state => state.updateSound);
   const [editing, setEditing] = useState<BankRef | null>(null);
   const actions = useBankActions();
   const selected = banks.find(bank => bank.id === sound.font.id);
-  const missing = projectRefs(sound).filter(ref => !banks.some(bank => bank.id === ref.id && !bank.error));
+  const missing = projectBanks(sound).refs.filter(ref => !banks.some(bank => bank.id === ref.id && !bank.error));
   if (sound.font.id === 'builtin' && selected?.error) missing.unshift(sound.font);
 
   return (
@@ -64,7 +65,7 @@ export function VoicePicker({ index }: { index: number }) {
   const binding = useProjectStore(state => trackMix(state.snapshot.sound, index).binding);
   const fallback = useProjectStore(state => state.snapshot.sound.font);
   const font = binding.mode === 'manual' ? binding.font : fallback;
-  const bank = useBanks().find(item => item.id === font.id);
+  const bank = useStore(bankCatalog, state => state.banks.find(item => item.id === font.id));
   const { preset, reason } = describeVoice(binding, track, bank);
   const mode = binding.mode === 'manual' ? '手动' : '自动';
   const label = preset ? `${mode} · ${preset.name}` :

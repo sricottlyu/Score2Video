@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { BankRef } from '@core/audio/mixSettings';
 import type { BankDestination, BankResult } from '@shared/banks';
 import { useProjectStore } from '@renderer/store/projectStore';
-import { bankApi, refreshBanks, resolveBank } from './catalog';
+import { bankApi, commitBankChange, refreshBanks, resolveBank } from './catalog';
 import { replaceRefs } from './bindings';
 
 export function describeError(error: unknown) {
@@ -29,18 +29,20 @@ export function useBankActions() {
   function apply(
     task: () => Promise<BankResult | null>, action: 'promote' | 'locate' | 'temporary', show?: (ref: BankRef) => void
   ) {
-    const project = get().scoreBundle;
+    const { projectId } = get();
     return run(async () => {
       const result = await task();
       if (!result) return;
       const { refs, errors } = result;
       const state = get();
-      if (state.scoreBundle !== project) return;
+      if (state.projectId !== projectId) return;
       if (refs.length) {
         const relevant = action === 'temporary'
           ? refs.filter(ref => resolveBank(ref)?.source !== 'library') : refs;
-        if (project && relevant.length) state.updateSound(replaceRefs(state.snapshot.sound, relevant, action));
-        await refreshBanks();
+        await commitBankChange(() => {
+          if (state.scoreBundle && relevant.length) state.updateSound(replaceRefs(state.snapshot.sound, relevant, action));
+        });
+        if (get().projectId !== projectId) return;
         show?.(refs[0]);
       }
       const success = action === 'promote' ? '已入库或已存在' : action === 'locate' ? '已重新定位' : '已在工程中可用';

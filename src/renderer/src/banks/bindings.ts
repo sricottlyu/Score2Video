@@ -8,14 +8,18 @@ export function bankRef(bank: BankRef): BankRef {
   return bank.id === BUILTIN.id ? BUILTIN : { id: bank.id, name: bank.name, path: bank.path };
 }
 
-export function projectRefs(sound: SoundSettings): BankRef[] {
+// 临时导入但未绑定的音源参与目录检查，只有实际绑定的音源需要保留采样。
+export function projectBanks(sound: SoundSettings) {
+  const used = new Set([sound.font.id]);
   const refs = new Map<string, BankRef>();
   for (const ref of [sound.font, ...sound.temporary]) refs.set(ref.id, ref);
   for (const { binding } of Object.values(sound.tracks)) {
-    if (binding.mode === 'manual') refs.set(binding.font.id, binding.font);
+    if (binding.mode !== 'manual') continue;
+    refs.set(binding.font.id, binding.font);
+    used.add(binding.font.id);
   }
   refs.delete(BUILTIN.id);
-  return [...refs.values()];
+  return { refs: [...refs.values()], used };
 }
 
 export function withBinding(sound: SoundSettings, index: number, binding: Binding) {
