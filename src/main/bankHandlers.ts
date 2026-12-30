@@ -16,12 +16,9 @@ async function choose(event: IpcMainInvokeEvent, title: string, folder = false, 
   return result.canceled ? [] : result.filePaths;
 }
 
-export function registerBankHandlers() {
+export function registerBankHandlers(renderer: string) {
   const portable = process.env.PORTABLE_EXECUTABLE_DIR;
   const fallback = defaultLibraryPath(process.env.LOCALAPPDATA || app.getPath('appData'), portable);
-  const renderer = process.env.ELECTRON_RENDERER_URL
-    ? path.join(app.getAppPath(), 'src/renderer/public')
-    : path.join(__dirname, '../renderer');
   const library = new BankLibrary(
     path.join(renderer, 'builtin/MuseScore_General.sf3'), fallback, portable || app.getPath('userData')
   );

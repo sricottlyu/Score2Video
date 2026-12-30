@@ -72,6 +72,7 @@ export interface ProjectList {
 }
 
 export interface Score2VideoDesktopApi {
+  mediaExport: import('./export').ExportApi;
   banks: import('./banks').BankApi;
   // 打开系统文件选择器并读取选中的曲谱字节流（用户取消时返回 null）
   openScoreDialog: () => Promise<ScoreFilePayload | null>;
