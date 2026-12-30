@@ -6,6 +6,12 @@ import type { BinaryFilePayload } from '@shared/ipcTypes';
 
 export const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'];
 
+export async function recordingHash(file: string, signal?: AbortSignal) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file, { signal })) hash.update(chunk);
+  return hash.digest('hex');
+}
+
 export async function readBinaryFile(filePath: string, extensions: string[]): Promise<BinaryFilePayload> {
   if (!extensions.includes(path.extname(filePath).slice(1).toLowerCase())) {
     throw new Error('不支持的文件类型。');
@@ -28,9 +34,7 @@ export async function findRecording(root: string, fingerprint: string): Promise<
       if (entry.isDirectory()) directories.push(file);
       if (!entry.isFile() || !AUDIO_EXTENSIONS.includes(path.extname(file).slice(1).toLowerCase())) continue;
       try {
-        const hash = createHash('sha256');
-        for await (const chunk of createReadStream(file)) hash.update(chunk);
-        if (hash.digest('hex') === fingerprint) return await readBinaryFile(file, AUDIO_EXTENSIONS);
+        if (await recordingHash(file) === fingerprint) return await readBinaryFile(file, AUDIO_EXTENSIONS);
       } catch {
         // 其余文件仍可能命中。
       }

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { changed, readBank, type BankSource } from './source';
 import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -19,7 +19,6 @@ function failure(ref: BankRef, source: BankInfo['source'], error: string): BankI
   return { ...ref, source, error, presets: [], size: 0 };
 }
 
-const changed = '文件内容已变化，请重新定位原音源或手动改选';
 const missing = '找不到音源，请重新定位';
 
 export class BankLibrary {
@@ -193,13 +192,14 @@ export class BankLibrary {
     return item.path;
   }
 
-  // 目录缓存只加快列表刷新。读取采样后再核对实际内容，拒绝扫描后被替换的文件。
-  async bytes(id: string): Promise<Uint8Array> {
+  source(id: string): BankSource {
     const bank = this.all.get(id);
-    if (!bank?.path || bank.error) throw new Error(bank?.error ?? missing);
-    const expected = id === BUILTIN.id ? this.builtinHash : id;
-    const bytes = await fs.readFile(bank.path);
-    if (createHash('sha256').update(bytes).digest('hex') !== expected) throw new Error(changed);
-    return bytes;
+    const fingerprint = id === BUILTIN.id ? this.builtinHash : id;
+    if (!bank?.path || bank.error || !fingerprint) throw new Error(bank?.error ?? missing);
+    return { id, path: bank.path, fingerprint };
+  }
+
+  async bytes(id: string): Promise<Uint8Array> {
+    return readBank(this.source(id));
   }
 }

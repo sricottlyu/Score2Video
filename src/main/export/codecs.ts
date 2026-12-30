@@ -34,7 +34,10 @@ export function encodeArgs(p: ExportProfile, mix?: string): string[] {
   return args;
 }
 
-export function decodeArgs(file: string) {
+export function decodeArgs(file: string, channels: number, firstFrame: number) {
+  // 单声道与 Web Audio 一致地复制到左右，避免自动分配声道时产生约 3 dB 衰减。
+  const copyMono = channels === 1 ? 'pan=stereo|c0=c0|c1=c0,' : '';
+  const filter = copyMono + 'aresample=' + MIX_RATE + ',atrim=start_sample=' + firstFrame;
   return ['-protocol_whitelist', 'file,pipe', '-format_whitelist', 'wav,mp3,flac,ogg,aac,mov',
-    '-i', file, '-map', '0:a:0', '-vn', '-sn', '-dn', ...pcm, 'pipe:1'];
+    '-i', file, '-map', '0:a:0', '-vn', '-sn', '-dn', '-af', filter, ...pcm, 'pipe:1'];
 }

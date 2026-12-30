@@ -16,7 +16,7 @@ async function choose(event: IpcMainInvokeEvent, title: string, folder = false, 
   return result.canceled ? [] : result.filePaths;
 }
 
-export function registerBankHandlers(): void {
+export function registerBankHandlers() {
   const portable = process.env.PORTABLE_EXECUTABLE_DIR;
   const fallback = defaultLibraryPath(process.env.LOCALAPPDATA || app.getPath('appData'), portable);
   const renderer = process.env.ELECTRON_RENDERER_URL
@@ -56,4 +56,5 @@ export function registerBankHandlers(): void {
     await update(() => library.setDirectory(directory));
     return true;
   });
+  return library;
 }
