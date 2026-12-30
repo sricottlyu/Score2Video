@@ -1,6 +1,19 @@
 import { pulseLength } from '../tempo/measureTiming';
 import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 
+export const MIX_RATE = 48000;
+
+export interface AudioOptions {
+  source: 'mix' | 'recording' | 'synth' | 'silent';
+  countClick: boolean;
+  songClick: boolean;
+}
+
+export function requireSource(s: EditableProjectSnapshot, source: AudioOptions['source']) {
+  if (source === 'synth' && !s.sound.enabled) throw new Error('请先在「声音」中开启合成音轨。');
+  if (source === 'recording' && !s.externalAudio?.enabled) throw new Error('请先在工程中导入并开启录音。');
+}
+
 // 工程只引用音源；音色目录、采样、解码状态属于运行时。
 export interface BankRef { id: string; name: string; path?: string }
 export interface Preset { bank: number; program: number; name: string }

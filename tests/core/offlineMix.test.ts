@@ -141,6 +141,8 @@ describe('48 kHz 交错立体声', () => {
     expect([...out]).toEqual([0, 0, 0, 0, 0.25, 0, 0.5, 0, 0.75, 0, 0, 0]);
     const cut = await render(mix, 1.2 / 48000, 4.2 / 48000, noBank, data, 1);
     expect([...cut]).toEqual([0.25, 0, 0.5, 0, 0.75, 0]);
+    const later = await render(mix, 2.2 / 48000, 4.2 / 48000, noBank, data, 1);
+    expect(later).toEqual(cut.subarray(2));
   });
 
   it('录音按 48 kHz 文件位置读取，导出入点不是整帧时不能用输出边界反推文件帧号', async () => {

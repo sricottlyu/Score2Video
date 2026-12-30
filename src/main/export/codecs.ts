@@ -1,0 +1,40 @@
+import { MIX_RATE } from '@core/audio/mixSettings';
+import type { ExportProfile } from '@core/video/exportProfile';
+
+const pcm = ['-f', 'f32le', '-ar', String(MIX_RATE), '-ac', '2'];
+
+// 命令行只由受限选项生成。文件名作为独立参数传递，不经过命令解释器。
+export function encodeArgs(p: ExportProfile, mix?: string): string[] {
+  const args: string[] = ['-filter_threads', '2'];
+  if (p.videoCodec) {
+    args.push('-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', p.width + 'x' + p.height,
+      '-framerate', String(p.fps), '-i', 'pipe:0');
+    if (mix && p.audioCodec) args.push(...pcm, '-i', mix);
+    args.push('-map', '0:v:0', '-c:v', p.videoCodec, '-threads:v', '4');
+    if (p.videoCodec === 'libx264') {
+      const crf = { standard: '22', high: '18', best: '14' }[p.quality];
+      args.push('-preset', 'veryfast', '-crf', crf, '-pix_fmt', 'yuv420p');
+    } else if (p.videoCodec === 'prores_ks') {
+      args.push('-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-alpha_bits', '16', '-vendor', 'apl0');
+    } else {
+      const crf = { standard: '32', high: '24', best: '16' }[p.quality];
+      args.push('-pix_fmt', 'yuva420p', '-auto-alt-ref', '0', '-row-mt', '1', '-deadline', 'good',
+        '-cpu-used', '4', '-b:v', '0', '-crf', crf);
+    }
+  } else {
+    args.push(...pcm, '-i', 'pipe:0', '-rf64', 'auto');
+  }
+  if (p.audioCodec) {
+    args.push('-map', p.videoCodec ? '1:a:0' : '0:a:0', '-c:a', p.audioCodec);
+    if (p.audioCodec !== 'pcm_s24le') args.push('-b:a', '192k');
+  } else {
+    args.push('-an');
+  }
+  if (p.format === 'mp4' || p.format === 'mov') args.push('-movflags', '+faststart');
+  return args;
+}
+
+export function decodeArgs(file: string) {
+  return ['-protocol_whitelist', 'file,pipe', '-format_whitelist', 'wav,mp3,flac,ogg,aac,mov',
+    '-i', file, '-map', '0:a:0', '-vn', '-sn', '-dn', ...pcm, 'pipe:1'];
+}

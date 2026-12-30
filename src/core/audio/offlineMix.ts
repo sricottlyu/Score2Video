@@ -3,19 +3,13 @@ import type { EditableProjectSnapshot, ExternalAudioSnapshot } from '../project/
 import type { LoadedScoreBundle } from '../score/scoreLoader';
 import { frameCount } from '../video/frameCount';
 import { dbToLinearGain } from './gain';
-import type { BankRef } from './mixSettings';
+import { MIX_RATE, requireSource, type AudioOptions, type BankRef } from './mixSettings';
 import { clickGains, clickPlan, mixedVoiceRoutes, performanceEvents, type PerformanceEvent, type VoiceRoute } from './performancePlan';
 import { SynthEngine, type SynthPlan } from './synthEngine';
 
-export const MIX_RATE = 48000;
+export type { AudioOptions } from './mixSettings';
 const SYNTH_FRAMES = 128;
 const MAX_BLOCK_FRAMES = 65536; // 每块最多 512 KiB 的双声道浮点采样。
-
-export interface AudioOptions {
-  source: 'mix' | 'recording' | 'synth' | 'silent';
-  countClick: boolean;
-  songClick: boolean;
-}
 
 export interface PreparedMix {
   plan: SynthPlan;
@@ -39,27 +33,27 @@ function soundingRoutes(routes: VoiceRoute[], events: PerformanceEvent[], end: n
 }
 
 export function prepareMix(
-  snapshot: EditableProjectSnapshot, score: LoadedScoreBundle, timing: ProjectTiming, options: AudioOptions
+  snapshot: EditableProjectSnapshot, score: LoadedScoreBundle, timing: ProjectTiming, options: AudioOptions,
+  range = { start: timing.renderStartSec, end: timing.renderEndSec }
 ): PreparedMix {
   const { sound, externalAudio } = snapshot;
   const { tempoEngine, effectiveAudioWindow: window } = timing;
   const { source } = options;
-  if (source === 'synth' && !sound.enabled) throw new Error('请先开启工程的合成音轨。');
-  if (source === 'recording' && !externalAudio?.enabled) throw new Error('请先导入并开启工程的录音。');
+  requireSource(snapshot, source);
 
   // 声源选择只影响发声，不重算起止秒数、预备段或谱尾。
   const recording = (source === 'mix' || source === 'recording') && externalAudio?.enabled &&
-    window && window.startSec < window.endSec ? { ...externalAudio, ...window } : null;
+    window && Math.max(window.startSec, range.start) < Math.min(window.endSec, range.end) ? { ...externalAudio, ...window } : null;
   const clicks = source === 'silent' ? [] : clickPlan(snapshot, tempoEngine, options);
   const voices = source === 'mix' || source === 'synth'
     ? mixedVoiceRoutes(score.tracks, sound).filter(route => route.gain > 0) : [];
   const performance = voices.length ? performanceEvents(score, tempoEngine) : [];
-  const routes = soundingRoutes(voices, performance, timing.renderEndSec);
+  const routes = soundingRoutes(voices, performance, range.end);
   const tracks = new Set(routes.map(route => route.track));
   const events = performance.filter(event => tracks.has(event.track));
   const plan = { routes, events, clicks, end: timing.renderEndSec, ...clickGains(sound) };
   const warnings: string[] = [];
-  if (source !== 'silent' && !routes.length && !recording && !clicks.length) {
+  if (source !== 'silent' && !routes.length && !recording && !clicks.some(c => c.time >= range.start && c.time < range.end)) {
     warnings.push('没有可发声的音轨或节拍，导出音频将为静音。');
   }
   return { plan, recording, warnings };
@@ -119,14 +113,14 @@ function prepareRecording(
   recording: PreparedMix['recording'], start: number, total: number, data?: RecordingReader | Float32Array | null
 ) {
   if (!recording) return;
-  // 输出和录音文件的第零帧对应不同的工程时刻。分别确定两边的合法窗口，
-  // 不能把向上取整后的输出帧号取负，当成反向换算的文件帧号。
+  // 保留选段入点之前的负帧号，先确定文件帧与输出帧的差值，再截取窗口。
+  // 文件侧不能早于录音裁剪线，选段每后移一帧，读取位置也应恰好后移一帧。
   const { startSec, endSec, offsetSec } = recording;
-  const from = Math.max(0, frameCount(startSec - start, MIX_RATE));
-  const source = Math.max(frameCount(startSec - offsetSec, MIX_RATE),
-    Math.round((start - offsetSec) * MIX_RATE) + from);
-  const to = Math.min(total, frameCount(endSec - start, MIX_RATE),
-    from + frameCount(endSec - offsetSec, MIX_RATE) - source);
+  const boundary = frameCount(startSec - start, MIX_RATE);
+  const delta = Math.max(frameCount(startSec - offsetSec, MIX_RATE) - boundary,
+    Math.round((start - offsetSec) * MIX_RATE));
+  const from = Math.max(0, boundary);
+  const to = Math.min(total, frameCount(endSec - start, MIX_RATE), frameCount(endSec - offsetSec, MIX_RATE) - delta);
   if (from >= to) return;
   if (!data) throw new Error('缺少所需录音，请重新关联录音文件。');
   const gain = dbToLinearGain(recording.gainDb);
@@ -134,7 +128,7 @@ function prepareRecording(
     const begin = Math.max(from, frame);
     const count = Math.min(to, frame + out.length / 2) - begin;
     if (count <= 0) return;
-    const first = source + (begin - from);
+    const first = begin + delta;
     const pcm = typeof data === 'function' ? await data(first, count)
       : data.subarray(2 * first, 2 * (first + count));
     if (pcm.length % 2 || pcm.length > count * 2) throw new Error('录音解码后的双声道采样长度无效。');
