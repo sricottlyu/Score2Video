@@ -8,6 +8,8 @@ export const IPC_CHANNELS = {
   FIND_RECORDING: 'score2video:find-recording',
   SAVE_PROJECT_DIALOG: 'score2video:save-project-dialog',
   OPEN_PROJECT_DIALOG: 'score2video:open-project-dialog',
+  PROJECT_LAUNCH: 'score2video:project-launch',
+  PROJECT_LAUNCH_READY: 'score2video:project-launch-ready',
   CONFIRM_CHANGE: 'score2video:confirm-change',
   PROJECT_LIST: 'score2video:project-list',
   PROJECT_RECENT: 'score2video:project-recent',
@@ -86,6 +88,7 @@ export interface Score2VideoDesktopApi {
   findRecording: (fingerprint: string) => Promise<BinaryFilePayload | null>;
   saveProjectDialog: (params: SaveProjectRequest) => Promise<SavedProjectInfo | null>;
   openProjectDialog: (filePath?: string) => Promise<LoadedProjectPayload | null>;
+  onProjectLaunch: (open: (filePath: string) => void) => () => void;
   confirmChange: (name: string) => Promise<'save' | 'discard' | 'cancel'>;
   listProjects: () => Promise<ProjectList>;
   rememberProject: (filePath: string) => Promise<void>;

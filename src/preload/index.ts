@@ -14,6 +14,12 @@ const desktopApi: Score2VideoDesktopApi = {
   readAudioBytes: (filePath: string) => ipcRenderer.invoke(IPC_CHANNELS.READ_AUDIO_BYTES, filePath),
   saveProjectDialog: (params) => ipcRenderer.invoke(IPC_CHANNELS.SAVE_PROJECT_DIALOG, params),
   openProjectDialog: file => ipcRenderer.invoke(IPC_CHANNELS.OPEN_PROJECT_DIALOG, file),
+  onProjectLaunch: open => {
+    const receive = (_: Electron.IpcRendererEvent, file: string) => open(file);
+    ipcRenderer.on(IPC_CHANNELS.PROJECT_LAUNCH, receive);
+    ipcRenderer.send(IPC_CHANNELS.PROJECT_LAUNCH_READY);
+    return () => { ipcRenderer.removeListener(IPC_CHANNELS.PROJECT_LAUNCH, receive); };
+  },
   findRecording: hash => ipcRenderer.invoke(IPC_CHANNELS.FIND_RECORDING, hash),
   confirmChange: name => ipcRenderer.invoke(IPC_CHANNELS.CONFIRM_CHANGE, name),
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_LIST),

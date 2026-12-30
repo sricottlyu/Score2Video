@@ -7,6 +7,7 @@ import { InspectorPanel } from '@renderer/components/InspectorPanel';
 import { TimelinePanel } from '@renderer/components/TimelinePanel';
 import { ProjectRecovery } from '@renderer/components/ProjectControls';
 import { useProjectStore } from '@renderer/store/projectStore';
+import { listenForProjectLaunch } from '@renderer/store/projectLaunch';
 import { projectName } from '@renderer/store/projectPersistence';
 
 // 窗口刷新只负责请求当前帧，播放时间由独立时钟决定。
@@ -30,11 +31,8 @@ function useProjectWindow() {
   const interval = useProjectStore(s => s.projectList.interval);
   const title = (dirty ? '* ' : '') + name;
   useEffect(() => { document.title = title + ' · Score2Video'; }, [title]);
-  useEffect(() => {
-    const { refreshProjects, requestClose } = useProjectStore.getState();
-    void refreshProjects(true);
-    return window.score2videoApi?.onClose(requestClose);
-  }, []);
+  useEffect(listenForProjectLaunch, []);
+  useEffect(() => window.score2videoApi?.onClose(useProjectStore.getState().requestClose), []);
   useEffect(() => {
     if (!interval || !window.score2videoApi) return;
     const timer = window.setInterval(() => void useProjectStore.getState().writeRecovery(), interval * 1000);

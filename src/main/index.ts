@@ -6,6 +6,7 @@ import { app, BrowserWindow, dialog } from 'electron';
 import { IPC_CHANNELS } from '@shared/ipcTypes';
 import { registerBankHandlers } from './bankHandlers';
 import { registerIpcHandlers } from './ipcHandlers';
+import { prepareProjectLaunch } from './projectLaunch';
 import { monitorRenderer } from './rendererExit';
 
 let mainWindow: BrowserWindow | null = null;
@@ -65,6 +66,7 @@ function createMainWindow(banks: BankLibrary, renderer: string): void {
 
   // 隐藏默认顶部英文菜单栏，保持工作区简洁
   mainWindow.removeMenu();
+  connectProjectLaunch?.(mainWindow);
   protectClose(mainWindow, registerExports(mainWindow, banks, renderer));
   monitorRenderer(mainWindow);
 
@@ -80,7 +82,9 @@ function createMainWindow(banks: BankLibrary, renderer: string): void {
   });
 }
 
-app.whenReady().then(() => {
+const connectProjectLaunch = prepareProjectLaunch(app);
+if (!connectProjectLaunch) app.quit();
+else app.whenReady().then(() => {
   const renderer = process.env.ELECTRON_RENDERER_URL
     ? path.join(app.getAppPath(), 'src/renderer/public') : path.join(__dirname, '../renderer');
   const banks = registerBankHandlers(renderer);
