@@ -29,7 +29,7 @@ export function exportProfile(s: EditableProjectSnapshot, sheet: ScoreGeometry |
   const frames = wav ? 0 : frameCount(duration, o.fps);
   if (!Number.isSafeInteger(samples) || samples < 1) throw new Error('导出时长无效，请检查入点和出点。');
   if (!wav && !sheet) throw new Error('请等待曲谱排版完成。');
-  const layout = !wav && sheet ? videoLayout(sheet, visual.videoMode, visual.canvas) : null;
+  const layout = !wav && sheet ? videoLayout(sheet, s) : null;
   const width = layout?.width ?? 0;
   const height = layout?.height ?? 0;
   const audio = audioOptions(s);

@@ -39,7 +39,7 @@ it('透明横条默认无声，切换格式时音轨与容器匹配，WAV 不依
   const p = project();
   p.visual.videoMode = 'overlayStrip';
   const strip = exportProfile(p, sheet);
-  expect(strip).toMatchObject({ format: 'mov', width: 1920, height: 320, audioCodec: null, transparent: true });
+  expect(strip).toMatchObject({ format: 'mov', width: 1920, height: 368, audioCodec: null, transparent: true });
   expect(encodeArgs(strip)).toContain('yuva444p10le');
   p.output.stripSource = 'mix';
   expect(exportProfile(p, sheet).audioCodec).toBe('pcm_s24le');

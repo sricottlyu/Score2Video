@@ -16,6 +16,10 @@ const project = (version: number) => parseS2vProject(JSON.stringify({
     visual: { canvas: { width: 3840, height: 2160 }, videoMode: 'overlayStrip' } }
 }));
 
+function layoutFor(videoMode: 'fullscreen' | 'overlayStrip', canvas: ReturnType<typeof canvasSettings>) {
+  return videoLayout(score, { visual: appearance({ videoMode, canvas }), sound: defaultSound(), countInEnabled: true });
+}
+
 describe('离线视频设置', () => {
   it('第五版使用画布默认值，第六版保留编辑设置', () => {
     expect(S2V_PROJECT_VERSION).toBe(6);
@@ -27,26 +31,42 @@ describe('离线视频设置', () => {
     expect(outputSettings({ fps: 600, fullFormat: '-vf', quality: 'bad' })).toEqual(outputSettings());
     expect(canvasSettings({ width: 1921, height: -1, scale: Infinity })).toMatchObject({ width: 1922, height: 64 });
   });
+  it('贴底和紧凑横条的拍灯留在衬底内，独立留白不会盖住谱面', () => {
+    for (const compact of [true, false]) {
+      for (const meterPosition of ['top', 'bottom']) {
+        const l = layoutFor('overlayStrip', canvasSettings({ compact, meterPosition, stripHeight: 180, meterSize: 200 }));
+        expect(l.meterHeight).toBeGreaterThan(0);
+        expect(l.meterTop).toBeGreaterThanOrEqual(l.stripTop);
+        expect(l.meterTop + l.meterHeight).toBeLessThanOrEqual(l.stripTop + l.stripHeight);
+        if (meterPosition === 'top') expect(l.meterTop + l.meterHeight).toBeLessThanOrEqual(l.y);
+        else expect(l.meterTop).toBeGreaterThanOrEqual(l.y + score.height * l.scale - 1e-6);
+      }
+    }
+    const visual = appearance({ videoMode: 'overlayStrip', canvas: { scale: 100 } });
+    const sound = defaultSound();
+    sound.songMode = 'audio';
+    expect(videoLayout(score, { visual, sound, countInEnabled: false }).height).toBe(score.height);
+  });
   it('1080p 和 4K 使用相同构图', () => {
-    const a = videoLayout(score, 'fullscreen', canvasSettings());
-    const b = videoLayout(score, 'fullscreen', canvasSettings({ width: 3840, height: 2160 }));
+    const a = layoutFor('fullscreen', canvasSettings());
+    const b = layoutFor('fullscreen', canvasSettings({ width: 3840, height: 2160 }));
     expect(a.width).toBe(1920);
     expect(b.scale).toBeCloseTo(a.scale * 2);
     expect(b.y).toBeCloseTo(a.y * 2);
     expect(b.inset).toBe(a.inset * 2);
   });
   it('自动紧凑、完整画幅贴底、固定高度和竖屏均完整容纳总谱', () => {
-    const compact = videoLayout(score, 'overlayStrip', canvasSettings({ scale: 100 }));
+    const compact = layoutFor('overlayStrip', canvasSettings({ scale: 100 }));
     expect(compact.height % 2).toBe(0);
     expect(compact.height).toBeLessThan(1080);
-    const full = videoLayout(score, 'overlayStrip', canvasSettings({ compact: false, scale: 100 }));
+    const full = layoutFor('overlayStrip', canvasSettings({ compact: false, scale: 100 }));
     expect(full.height).toBe(1080);
     expect(full.stripTop + full.stripHeight).toBe(1080);
     expect(full.stripHeight).toBe(compact.height);
-    const small = videoLayout(score, 'overlayStrip', canvasSettings({ stripHeight: 180 }));
+    const small = layoutFor('overlayStrip', canvasSettings({ stripHeight: 180 }));
     expect(small.reduced).toBe(true);
     expect(small.height).toBe(180);
-    const portrait = videoLayout(score, 'fullscreen', canvasSettings({ width: 1080, height: 1920 }));
+    const portrait = layoutFor('fullscreen', canvasSettings({ width: 1080, height: 1920 }));
     expect(portrait.width).toBe(1080);
     for (const layout of [compact, full, small, portrait]) {
       expect(layout.y).toBeGreaterThanOrEqual(0);

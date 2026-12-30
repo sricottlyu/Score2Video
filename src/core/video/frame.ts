@@ -21,7 +21,7 @@ export function createScene(
 ) {
   const { tempoEngine: tempo, scoreEndTimeSec } = timing;
   const { visual } = snapshot;
-  const layout = videoLayout(sheet, visual.videoMode, visual.canvas);
+  const layout = videoLayout(sheet, snapshot);
   const { scale, width, inset } = layout;
   const spatial = spatialFromData(sheet.map);
   const startScoreX = spatial.startScoreX * scale + inset;

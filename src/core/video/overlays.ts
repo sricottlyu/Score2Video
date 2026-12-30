@@ -47,13 +47,13 @@ function badges(ctx: Painter, scene: VideoScene) {
 }
 
 function drawMeter(ctx: Painter, scene: VideoScene, meter: NonNullable<VideoFrame['meter']>) {
-  const { visual: { canvas }, layout: l } = scene;
+  const { layout: l } = scene;
   const n = meter.totalBeats;
-  const u = Math.min(l.unit * canvas.meterSize / 100, l.width / (104 + n * 24), l.height / 120);
+  const u = Math.min(l.meterHeight / 48, l.width / (104 + n * 24));
   const w = (84 + n * 24) * u;
   const h = 36 * u;
   const x = (l.width - w) / 2;
-  const y = canvas.meterPosition === 'top' ? 6 * u : l.height - h - 6 * u;
+  const y = l.meterTop + (l.meterHeight - h) / 2;
   pill(ctx, x, y, w, h);
   ctx.fillStyle = '#e2e8f0';
   ctx.font = '600 ' + 16 * u + 'px "Microsoft YaHei UI", "Segoe UI", sans-serif';
@@ -78,7 +78,7 @@ export function drawOverlay(ctx: Painter, scene: VideoScene, frame: VideoFrame) 
   }
   const thickness = visual.canvas.cursorWidth * l.unit;
   const arrow = Math.min(9 * l.unit, h * .08);
-  const top = Math.max(0, l.top - arrow / 2);
+  const top = Math.max(l.y, l.top - arrow / 2);
   ctx.fillStyle = visual.cursorColor;
   ctx.fillRect(cursor - thickness / 2, l.top, thickness, h);
   ctx.beginPath();
