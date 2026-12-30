@@ -1,4 +1,5 @@
-import { clickGains, clickPlan, mixedVoiceRoutes, performanceEvents, type Click, type VoiceRoute } from '@core/audio/performancePlan';
+import { clickGains, clickPlan, performanceEvents, type Click } from '@core/audio/performancePlan';
+import { mixedVoiceRoutes, type VoiceRoute } from '@core/audio/voiceRoutes';
 import type { SynthPlan } from '@core/audio/synthEngine';
 import type { SoundSettings } from '@core/audio/mixSettings';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';

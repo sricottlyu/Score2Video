@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSound, trackMix } from '@core/audio/mixSettings';
-import { clickPlan, mixedVoiceRoutes, performanceEvents, voiceRoutes } from '@core/audio/performancePlan';
+import { clickPlan, performanceEvents } from '@core/audio/performancePlan';
+import { mixedVoiceRoutes, voiceRoutes } from '@core/audio/voiceRoutes';
 import { loadAndPrepareAlphaTex } from '@core/score/scoreLoader';
 import { TempoMap, type MeasureTimingInfo } from '@core/tempo/tempoMap';
 import { DEMO_ROCK_SCORE_TEX } from '../../src/renderer/src/sample/demoRockScore';

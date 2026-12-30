@@ -1,7 +1,8 @@
 import { frameCount } from '../video/frameCount';
 import { dbToLinearGain } from './gain';
 import { MIX_RATE, type BankRef } from './mixSettings';
-import { soundingRoutes, type PreparedMix } from './mixPlan';
+import type { PreparedMix } from './mixPlan';
+import { soundingRoutes } from './voiceRoutes';
 import { SynthEngine, type SynthPlan } from './synthEngine';
 
 const SYNTH_FRAMES = 128;

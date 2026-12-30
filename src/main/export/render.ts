@@ -42,7 +42,7 @@ async function* audio(job: RenderJob, signal: AbortSignal, report: Reporter) {
     const source = banks.find(bank => bank.id === ref.id);
     if (!source) throw new Error('请重新关联音源「' + ref.name + '」。');
     const bytes = await readBank(source, signal);
-    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    return bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer as ArrayBuffer : Uint8Array.from(bytes).buffer;
   };
   const recording = mix.recording ? await openRecording(encoder, mix.recording, recordingChannels, signal) : null;
   let done = 0;

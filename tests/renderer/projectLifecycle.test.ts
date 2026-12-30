@@ -3,7 +3,7 @@ import { useProjectStore } from '@renderer/store/projectStore';
 import { BEZIER_PRESETS } from '@core/tempo/cubicBezier';
 import type { LoadedProjectPayload, RecoveryCopy, SaveProjectRequest } from '@shared/ipcTypes';
 import { decodeScore } from '@core/project/embeddedScore';
-import { voiceRoutes } from '@core/audio/performancePlan';
+import { voiceRoutes } from '@core/audio/voiceRoutes';
 import { trackMix } from '@core/audio/mixSettings';
 import { DEMO_ROCK_SCORE_TEX } from '@renderer/sample/demoRockScore';
 

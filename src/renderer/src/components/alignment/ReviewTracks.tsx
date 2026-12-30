@@ -1,6 +1,6 @@
 import { useId, useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { voiceRoutes } from '@core/audio/performancePlan';
+import { voiceRoutes } from '@core/audio/voiceRoutes';
 import type { Editor } from './useAlignment';
 
 // 自动模式只根据编辑目标挑选乐器。连续播放跨过小节线时不切换乐器或重新排版。

@@ -6,7 +6,7 @@ import { alphaTab } from '@coderline/alphatab-vite';
 // electron-vite 主配置：统一主进程、预加载脚本与渲染进程的构建规则
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: ['spessasynth_core'] })],
+    plugins: [externalizeDepsPlugin({ exclude: ['spessasynth_core', 'fflate'] })],
     build: {
       rollupOptions: { input: {
         index: path.resolve(__dirname, 'src/main/index.ts'),

@@ -3,22 +3,13 @@ import type { EditableProjectSnapshot, ExternalAudioSnapshot } from '../project/
 import type { LoadedScoreBundle } from '../score/scoreLoader';
 import { requireSource, type AudioOptions } from './mixSettings';
 import type { SynthPlan } from './synthEngine';
-import { clickGains, clickPlan, mixedVoiceRoutes, performanceEvents, type PerformanceEvent, type VoiceRoute } from './performancePlan';
+import { clickGains, clickPlan, performanceEvents } from './performancePlan';
+import { mixedVoiceRoutes, soundingRoutes } from './voiceRoutes';
 
 export interface PreparedMix {
   plan: SynthPlan;
   recording: (ExternalAudioSnapshot & { startSec: number; endSec: number }) | null;
   warnings: string[];
-}
-
-// 只检查出点前真实触键的轨道。入点前已松键的音符仍可能有余韵。
-export function soundingRoutes(routes: VoiceRoute[], events: PerformanceEvent[], end: number) {
-  const notes = new Set<number>();
-  for (const event of events) {
-    if (event.time >= end) break;
-    if (event.type === 'note' && event.velocity) notes.add(event.track);
-  }
-  return routes.filter(route => notes.has(route.track));
 }
 
 export function prepareMix(

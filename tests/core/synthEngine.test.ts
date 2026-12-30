@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SynthEngine, type SynthPlan } from '@core/audio/synthEngine';
-import type { PerformanceEvent, VoiceRoute } from '@core/audio/performancePlan';
+import type { PerformanceEvent } from '@core/audio/performancePlan';
+import type { VoiceRoute } from '@core/audio/voiceRoutes';
 
 const rate = 48000;
 const font = (ext: 'sf2' | 'sf3') => Uint8Array.from(

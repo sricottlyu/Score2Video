@@ -1,6 +1,7 @@
 import { SoundBankLoader, SpessaSynthProcessor, type BasicPreset, type MIDIController } from 'spessasynth_core';
 import { frameCount } from '../video/frameCount';
-import type { Click, PerformanceEvent, VoiceRoute } from './performancePlan';
+import type { Click, PerformanceEvent } from './performancePlan';
+import type { VoiceRoute } from './voiceRoutes';
 import { clickSamples } from './clickSamples';
 import { soundFontBank } from './mixSettings';
 

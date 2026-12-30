@@ -2,10 +2,10 @@ import { midi } from '@coderline/alphatab';
 import { floorIndex } from '../floorIndex';
 import { dbToLinearGain } from './gain';
 import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
-import type { LoadedScoreBundle, ScoreTrackMetadata } from '../score/scoreLoader';
+import type { LoadedScoreBundle } from '../score/scoreLoader';
 import { mapWrittenOffset, pulseCount, pulseLength } from '../tempo/measureTiming';
 import type { TempoMap } from '../tempo/tempoMap';
-import { countInQuarters, groupSize, trackMix, type BankRef, type ClickMode, type SoundSettings } from './mixSettings';
+import { countInQuarters, groupSize, type ClickMode, type SoundSettings } from './mixSettings';
 
 export type PerformanceEvent = { time: number; track: number; channel: number } & (
   | { type: 'note'; key: number; velocity: number; end: number }
@@ -15,48 +15,10 @@ export type PerformanceEvent = { time: number; track: number; channel: number } 
   | { type: 'program'; program: number }
 );
 
-export interface VoiceRoute {
-  track: number;
-  font: BankRef;
-  bank: number;
-  program: number;
-  manual: boolean;
-  gain: number;
-}
-
 export interface Click {
   time: number;
   strong: boolean;
   countIn: boolean;
-}
-
-export function voiceRoutes(tracks: ScoreTrackMetadata[], sound: SoundSettings): VoiceRoute[] {
-  if (!sound.enabled) return [];
-  const routes: VoiceRoute[] = [];
-  for (const { index, program, bank } of tracks) {
-    const mix = trackMix(sound, index);
-    const gain = mix.mute ? 0 : dbToLinearGain(mix.gainDb);
-    const binding = mix.binding;
-    if (binding.mode === 'manual') {
-      routes.push({ track: index, font: binding.font, bank: binding.preset.bank,
-        program: binding.preset.program, manual: true, gain });
-    } else if (binding.mode === 'auto' && program !== null) {
-      routes.push({ track: index, font: sound.font, bank, program, manual: false, gain });
-    }
-  }
-  // 解除音色绑定后仍保留用户的独奏偏好，只有已绑定的轨道参与独奏判断。
-  if (routes.some(route => trackMix(sound, route.track).solo)) {
-    for (const route of routes) if (!trackMix(sound, route.track).solo) route.gain = 0;
-  }
-  return routes;
-}
-
-// 编辑器单独显示分轨电平。只有实际发声时才乘合成总增益。
-export function mixedVoiceRoutes(tracks: ScoreTrackMetadata[], sound: SoundSettings) {
-  const routes = voiceRoutes(tracks, sound);
-  const master = dbToLinearGain(sound.gainDb);
-  for (const route of routes) route.gain *= master;
-  return routes;
 }
 
 export function clickGains(sound: SoundSettings, songGain = dbToLinearGain(sound.songGainDb)) {
