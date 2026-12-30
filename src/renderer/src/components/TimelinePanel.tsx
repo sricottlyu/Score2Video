@@ -12,6 +12,7 @@ import { TimelineToolbar } from '@renderer/components/TimelineToolbar';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { drawTimelineBase, drawOverlay, type CachedTimelineLayout } from './timelineCanvas';
 import { useTimelineGestures } from './useTimelineGestures';
+import { useExportRangeRuler } from './ExportRangeRuler';
 
 function LocatePlayheadButton() {
   const locate = useProjectStore(s => s.centerTimelineOnPlayhead);
@@ -57,6 +58,9 @@ export function TimelinePanel() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const layoutRef = useRef<CachedTimelineLayout | null>(null);
+  const exportRange = useExportRangeRuler(snapshot, {
+    tempoEngine, renderStartSec, renderEndSec, scoreEndTimeSec, effectiveAudioWindow
+  }, layoutRef);
   const hold = useHoldEditor(tempoEngine, layoutRef);
   const { dragRef, dragBpmRange, hoverBarline, snapGuide, audioDropPreview, contextPopover,
     setContextPopover, applyBarlineTime, editPosition, dropHandlers, canvasHandlers } = useTimelineGestures(layoutRef, canvasRef);
@@ -133,7 +137,7 @@ export function TimelinePanel() {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      if (dragRef.current) return;
+      if (dragRef.current || exportRange.dragging) return;
       if (e.ctrlKey || e.metaKey) {
         const rect = el.getBoundingClientRect();
         const cursorX = e.clientX - rect.left;
@@ -152,6 +156,7 @@ export function TimelinePanel() {
     return () => el.removeEventListener('wheel', onWheel);
   }, [
     scoreBundle,
+    exportRange.dragging,
     setTimelineViewport,
     maxScrollStart,
     minScrollStart,
@@ -284,6 +289,7 @@ export function TimelinePanel() {
         </div>
       )}
 
+      {exportRange.ruler}
       <div
         ref={canvasWrapRef}
         className="timeline-canvas-wrap"
@@ -404,6 +410,7 @@ export function TimelinePanel() {
       </div>
 
       <div className="timeline-scrollbar-row">
+        {exportRange.controls}
         <input
           type="range"
           min={minScrollStart}

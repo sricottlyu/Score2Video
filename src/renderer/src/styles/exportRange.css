@@ -1,0 +1,96 @@
+.export-range-controls, .export-range-modes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.export-range-modes {
+  gap: 1px;
+  padding: 2px;
+  background: var(--bg-root);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+
+.export-range-controls button {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  line-height: 15px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.export-range-controls button:hover {
+  background: #334155;
+  color: white;
+}
+
+.export-range-modes button[aria-pressed="true"] {
+  background: #234264;
+  color: #dbeafe;
+}
+
+.export-range-controls .export-range-point {
+  padding-inline: 4px;
+  color: #cbd5e1;
+}
+
+.export-range-controls .export-range-point[data-visible="false"] {
+  color: #93c5fd;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.export-range-controls [role="alert"] {
+  color: #fbbf24;
+}
+
+.export-range-ruler {
+  position: relative;
+  height: 22px;
+  flex: none;
+  overflow: clip;
+  background: #11151d;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.export-range-span {
+  position: absolute;
+  inset-block: 4px;
+  min-width: 1px;
+  background: #234264;
+  border-block: 1px solid #396693;
+}
+
+.export-range-ruler button {
+  position: absolute;
+  top: 1px;
+  transform: translateX(-50%);
+  width: 20px;
+  height: 19px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid #93c5fd;
+  background: #335d8a;
+  color: #fff;
+  font-size: 11px;
+  touch-action: none;
+  cursor: ew-resize;
+}
+
+.export-range-ruler button[aria-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.export-range-ruler button:is(:hover, :active, :focus-visible) {
+  background: var(--accent-primary);
+  border-color: #fff;
+}
