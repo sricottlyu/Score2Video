@@ -1,6 +1,5 @@
-import { clickPlan, performanceEvents, voiceRoutes, type Click, type VoiceRoute } from '@core/audio/performancePlan';
+import { clickGains, clickPlan, mixedVoiceRoutes, performanceEvents, type Click, type VoiceRoute } from '@core/audio/performancePlan';
 import type { SoundSettings } from '@core/audio/mixSettings';
-import { dbToLinearGain } from '@core/audio/gain';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import type { ProjectTiming } from '@core/project/projectTiming';
 import type { LoadedScoreBundle } from '@core/score/scoreLoader';
@@ -21,10 +20,7 @@ interface PlaybackState extends PlaybackSource {
 }
 
 function routesFor({ snapshot, scoreBundle }: PlaybackSource) {
-  const routes = voiceRoutes(scoreBundle?.tracks ?? [], snapshot.sound);
-  const master = dbToLinearGain(snapshot.sound.gainDb);
-  for (const route of routes) route.gain *= master;
-  return routes;
+  return mixedVoiceRoutes(scoreBundle?.tracks ?? [], snapshot.sound);
 }
 
 function sameVoices(a: VoiceRoute[], b: VoiceRoute[]) {
@@ -127,7 +123,7 @@ export class PlaybackClock {
     const start = this.renderPosition();
     const end = Math.min(this.end ?? Infinity, renderEndSec);
     const clicks = this.metronome?.clicks ?? clickPlan(snapshot, tempoEngine);
-    const songGain = this.metronome?.gain ?? dbToLinearGain(snapshot.sound.songGainDb);
+    const gains = clickGains(snapshot.sound, this.metronome?.gain);
     // 首次播放等合成就绪再同时启动录音与时钟。播放中改速沿用原点，录音保持原速。
     const begin = (lead = 0) => {
       if (this.origin === null) {
@@ -137,7 +133,7 @@ export class PlaybackClock {
       return this.origin + start;
     };
     if (!this.ctx || !canStream(this.ctx) || !scoreBundle ||
-        (!routes.length && !clicks.some(click => (click.countIn || songGain > 0) && click.time >= start && click.time < end))) {
+        (!routes.length && !clicks.some(click => (click.countIn || gains.songGain > 0) && click.time >= start && click.time < end))) {
       this.stream?.close();
       this.stream = undefined;
       begin();
@@ -147,9 +143,7 @@ export class PlaybackClock {
     const stream = this.stream ??= new SynthStream(this.ctx, this.warn);
     const play = async () => {
       const events = routes.length ? performanceEvents(scoreBundle, tempoEngine) : [];
-      await stream.play({
-        events, routes, clicks, end, countGain: dbToLinearGain(snapshot.sound.countGainDb), songGain
-      }, start, () => begin(0.015));
+      await stream.play({ events, routes, clicks, end, ...gains }, start, () => begin(0.015));
     };
     void play().catch(error => {
       if (revision === this.revision) this.warn(`合成播放失败 · ${String(error)}`);
@@ -159,10 +153,10 @@ export class PlaybackClock {
   }
 
   // 拖动增益、静音和独奏不重排 MIDI，长音仍能自然延续。
-  private mix(routes: VoiceRoute[], sound: SoundSettings, songGain = dbToLinearGain(sound.songGainDb)) {
+  private mix(routes: VoiceRoute[], sound: SoundSettings, songGain?: number) {
     const gains: number[] = [];
     for (const route of routes) gains[route.track] = route.gain;
-    this.stream?.update({ gains, countGain: dbToLinearGain(sound.countGainDb), songGain });
+    this.stream?.update({ gains, ...clickGains(sound, songGain) });
   }
 
   update(next: PlaybackState, prev: PlaybackState) {

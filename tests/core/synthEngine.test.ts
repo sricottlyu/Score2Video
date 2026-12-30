@@ -95,4 +95,14 @@ describe('48 kHz 每次 128 帧的真实合成', () => {
     expect(peaks[3]).toBeGreaterThan(0.01);
     expect(peaks[4]).toBe(0);
   });
+
+  it('相邻等待拍不足 35 毫秒时，前一拍尾音不能遮掉后一拍起音', () => {
+    const synth = new SynthEngine(rate);
+    const click = { time: 0, strong: true, countIn: false };
+    synth.play({ ...plan([], []), clicks: [click] });
+    const one = render(synth, 0, 0.06);
+    synth.play({ ...plan([], []), clicks: [click, { ...click, time: 0.01 }] });
+    const two = render(synth, 0, 0.06);
+    expect(two.every((value, i) => value === Math.fround(one[i] + (one[i - 480] ?? 0)))).toBe(true);
+  });
 });

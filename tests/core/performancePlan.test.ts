@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSound, trackMix } from '@core/audio/mixSettings';
-import { clickPlan, performanceEvents, voiceRoutes } from '@core/audio/performancePlan';
+import { clickPlan, mixedVoiceRoutes, performanceEvents, voiceRoutes } from '@core/audio/performancePlan';
 import { loadAndPrepareAlphaTex } from '@core/score/scoreLoader';
 import { TempoMap, type MeasureTimingInfo } from '@core/tempo/tempoMap';
 import { DEMO_ROCK_SCORE_TEX } from '../../src/renderer/src/sample/demoRockScore';
@@ -73,6 +73,15 @@ describe('展开谱到演奏事件', () => {
     expect(voiceRoutes(score.tracks, sound).map(v => v.gain)).toEqual([1, 1]);
     sound.tracks[0].binding = { mode: 'auto' };
     expect(voiceRoutes(score.tracks, sound).map(v => v.gain)).toEqual([1, 0, 0]);
+  });
+
+  it('合成总音量和分轨音量分别换算后相乘，叠加衰减不受单个推子的下限限制', () => {
+    const sound = { ...defaultSound(), gainDb: -20 };
+    sound.tracks[0] = { ...trackMix(sound, 0), gainDb: -20 };
+    const routes = mixedVoiceRoutes(score.tracks, sound);
+    expect(routes[0].gain).toBeCloseTo(0.01, 6);
+    expect(routes[1].gain).toBeCloseTo(0.1, 6);
+    expect(voiceRoutes(score.tracks, sound)[0].gain).toBeCloseTo(0.1, 6);
   });
 
   it('自动只取明确声明，手动允许跨库，静音及多轨独奏不影响绑定', () => {

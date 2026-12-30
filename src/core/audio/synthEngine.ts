@@ -94,7 +94,7 @@ export class SynthEngine {
   private cursor = 0;
   private nextClick = 0;
 
-  constructor(private readonly rate: number) {
+  constructor(private readonly rate: number, private readonly onMissingPreset?: (time: number, message: string) => void) {
     this.accent = clickSamples(rate, true);
     this.weak = clickSamples(rate, false);
   }
@@ -114,6 +114,14 @@ export class SynthEngine {
       bank.synth.reset();
       bank.channels = 0;
     }
+  }
+
+  // 离线任务结束或中途取消后，不再保留采样缓存供下一次播放。
+  close() {
+    this.plan = null;
+    this.parts.clear();
+    for (const bank of this.banks.values()) bank.synth.destroy();
+    this.banks.clear();
   }
 
   play(plan: SynthPlan) {
@@ -168,12 +176,19 @@ export class SynthEngine {
         this.renderBanks(left, right, offset, frame - offset);
         offset = frame;
       }
+      // 有些谱在首音前会切换音色，实际触键时才知道需要哪个预设。
+      if (event.type === 'note' && event.velocity && !part.synth.midiChannels[part.index].preset) {
+        this.onMissingPreset?.(event.time, `第 ${event.track + 1} 轨的音源「${part.route.font.name}」缺少音色 ` +
+          `${part.bank}/${part.program}，请重新绑定音色。`);
+        continue;
+      }
       dispatch(part, event);
     }
     this.renderBanks(left, right, offset, length - offset);
 
-    while (this.nextClick < plan.clicks.length) {
-      const click = plan.clicks[this.nextClick];
+    // 等待拍间隔可能比拍声短。同一块内所有起音都要叠加，下一块从尚未结束的第一拍续算。
+    for (let index = this.nextClick; index < plan.clicks.length; index++) {
+      const click = plan.clicks[index];
       const frame = Math.round((click.time - time) * this.rate);
       if (frame >= length) break;
       const data = click.strong ? this.accent : this.weak;
@@ -183,8 +198,7 @@ export class SynthEngine {
         left[i] += value;
         right[i] += value;
       }
-      if (frame + data.length > length) break;
-      this.nextClick++;
+      if (frame + data.length <= length) this.nextClick = index + 1;
     }
   }
 

@@ -51,14 +51,27 @@ export function voiceRoutes(tracks: ScoreTrackMetadata[], sound: SoundSettings):
   return routes;
 }
 
+// 编辑器单独显示分轨电平。只有实际发声时才乘合成总增益。
+export function mixedVoiceRoutes(tracks: ScoreTrackMetadata[], sound: SoundSettings) {
+  const routes = voiceRoutes(tracks, sound);
+  const master = dbToLinearGain(sound.gainDb);
+  for (const route of routes) route.gain *= master;
+  return routes;
+}
+
+export function clickGains(sound: SoundSettings, songGain = dbToLinearGain(sound.songGainDb)) {
+  return { countGain: dbToLinearGain(sound.countGainDb), songGain };
+}
+
 export function clickPlan(
   s: Pick<EditableProjectSnapshot, 'measures' | 'countInEnabled' | 'countInBars' | 'sound'>,
-  tempo: TempoMap
+  tempo: TempoMap,
+  selection?: { countClick: boolean; songClick: boolean }
 ): Click[] {
   const clicks: Click[] = [];
   const audible = (mode: ClickMode) => mode === 'both' || mode === 'audio';
   const first = s.measures[0];
-  if (first && s.countInEnabled && audible(s.sound.countMode)) {
+  if (first && s.countInEnabled && (selection?.countClick ?? audible(s.sound.countMode))) {
     const unit = pulseLength(first.denominator);
     const length = countInQuarters(s);
     const step = groupSize(first.numerator, first.denominator, s.sound.grouped);
@@ -67,7 +80,7 @@ export function clickPlan(
       clicks.push({ time: tempo.beatToTimeSec(i * unit - length), strong: i % first.numerator === 0, countIn: true });
     }
   }
-  if (audible(s.sound.songMode)) {
+  if (selection?.songClick ?? audible(s.sound.songMode)) {
     for (let bar = 0; bar < tempo.measureCount; bar++) {
       const m = tempo.measureAt(bar)!;
       const unit = pulseLength(m.denominator);
