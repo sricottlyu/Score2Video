@@ -1,6 +1,7 @@
 import type { ProjectTiming } from '../project/projectTiming';
 import type { EditableProjectSnapshot, ExternalAudioSnapshot } from '../project/s2vProjectFile';
 import type { LoadedScoreBundle } from '../score/scoreLoader';
+import { frameCount } from '../video/frameCount';
 import { dbToLinearGain } from './gain';
 import type { BankRef } from './mixSettings';
 import { clickGains, clickPlan, mixedVoiceRoutes, performanceEvents, type PerformanceEvent, type VoiceRoute } from './performancePlan';
@@ -8,6 +9,7 @@ import { SynthEngine, type SynthPlan } from './synthEngine';
 
 export const MIX_RATE = 48000;
 const SYNTH_FRAMES = 128;
+const MAX_BLOCK_FRAMES = 65536; // 每块最多 512 KiB 的双声道浮点采样。
 
 export interface AudioOptions {
   source: 'mix' | 'recording' | 'synth' | 'silent';
@@ -22,7 +24,8 @@ export interface PreparedMix {
 }
 
 export type BankLoader = (ref: BankRef) => ArrayBuffer | Promise<ArrayBuffer>;
-// 从原录音文件起点计数。每帧两个浮点值，先左后右，末尾允许短读。
+// 输入须已解码为 48 kHz，即使原文件采样率不同，帧号也按 48 kHz 从文件起点计。
+// 每帧两个交错浮点值，先左后右。仅在文件末尾允许短读，缺失部分补零。
 export type RecordingReader = (firstFrame: number, frames: number) => Float32Array | Promise<Float32Array>;
 
 // 只检查出点前真实触键的轨道。入点前已松键的音符仍可能有余韵。
@@ -62,10 +65,6 @@ export function prepareMix(
   return { plan, recording, warnings };
 }
 
-function frameAt(time: number, start: number) {
-  return Math.round((time - start) * MIX_RATE);
-}
-
 async function prepareSynth(
   engine: SynthEngine, plan: SynthPlan, start: number, end: number, loadBank: BankLoader, signal?: AbortSignal
 ) {
@@ -90,7 +89,7 @@ async function prepareSynth(
   // 选段入点、写文件的分块大小改变包络和控制器的计算位置。
   const left = new Float32Array(SYNTH_FRAMES);
   const right = new Float32Array(SYNTH_FRAMES);
-  const first = routes.length ? frameAt(plan.events[0].time, start) : 0;
+  const first = routes.length ? frameCount(plan.events[0].time - start, MIX_RATE) : 0;
   let next = first > 0 ? first - Math.ceil(first / SYNTH_FRAMES) * SYNTH_FRAMES : first;
   function render() {
     engine.render(start + next / MIX_RATE, left.fill(0), right.fill(0));
@@ -120,9 +119,14 @@ function prepareRecording(
   recording: PreparedMix['recording'], start: number, total: number, data?: RecordingReader | Float32Array | null
 ) {
   if (!recording) return;
-  const origin = frameAt(recording.offsetSec, start);
-  const from = Math.max(0, origin, frameAt(recording.startSec, start));
-  const to = Math.min(total, frameAt(recording.endSec, start));
+  // 输出和录音文件的第零帧对应不同的工程时刻。分别确定两边的合法窗口，
+  // 不能把向上取整后的输出帧号取负，当成反向换算的文件帧号。
+  const { startSec, endSec, offsetSec } = recording;
+  const from = Math.max(0, frameCount(startSec - start, MIX_RATE));
+  const source = Math.max(frameCount(startSec - offsetSec, MIX_RATE),
+    Math.round((start - offsetSec) * MIX_RATE) + from);
+  const to = Math.min(total, frameCount(endSec - start, MIX_RATE),
+    from + frameCount(endSec - offsetSec, MIX_RATE) - source);
   if (from >= to) return;
   if (!data) throw new Error('缺少所需录音，请重新关联录音文件。');
   const gain = dbToLinearGain(recording.gainDb);
@@ -130,7 +134,7 @@ function prepareRecording(
     const begin = Math.max(from, frame);
     const count = Math.min(to, frame + out.length / 2) - begin;
     if (count <= 0) return;
-    const first = begin - origin;
+    const first = source + (begin - from);
     const pcm = typeof data === 'function' ? await data(first, count)
       : data.subarray(2 * first, 2 * (first + count));
     if (pcm.length % 2 || pcm.length > count * 2) throw new Error('录音解码后的双声道采样长度无效。');
@@ -155,9 +159,11 @@ export async function* createOfflineMix(
   mix: PreparedMix, start: number, end: number, loadBank: BankLoader,
   readRecording?: RecordingReader | Float32Array | null, blockFrames = 4096, signal?: AbortSignal
 ): AsyncGenerator<Float32Array> {
-  const total = frameAt(end, start);
+  const total = frameCount(end - start, MIX_RATE);
   if (!Number.isSafeInteger(total) || total <= 0) throw new Error('音频导出范围无效。');
-  if (!Number.isSafeInteger(blockFrames) || blockFrames <= 0) throw new Error('音频分块帧数无效。');
+  if (!Number.isInteger(blockFrames) || blockFrames <= 0 || blockFrames > MAX_BLOCK_FRAMES) {
+    throw new Error(`音频分块帧数应为 1 至 ${MAX_BLOCK_FRAMES} 之间的整数。`);
+  }
   signal?.throwIfAborted();
   const addRecording = prepareRecording(mix.recording, start, total, readRecording);
   const engine = mix.plan.routes.length || mix.plan.clicks.length ? new SynthEngine(MIX_RATE, (time, message) => {

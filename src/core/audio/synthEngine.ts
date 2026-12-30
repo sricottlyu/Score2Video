@@ -1,4 +1,5 @@
 import { SoundBankLoader, SpessaSynthProcessor, type BasicPreset, type MIDIController } from 'spessasynth_core';
+import { frameCount } from '../video/frameCount';
 import type { Click, PerformanceEvent, VoiceRoute } from './performancePlan';
 import { clickSamples } from './clickSamples';
 import { soundFontBank } from './mixSettings';
@@ -159,13 +160,13 @@ export class SynthEngine {
   render(time: number, left: Float32Array, right: Float32Array) {
     const plan = this.plan;
     if (!plan) return;
-    const length = Math.min(left.length, Math.round((plan.end - time) * this.rate));
+    const length = Math.min(left.length, frameCount(plan.end - time, this.rate));
     if (length <= 0) return;
 
     let offset = 0;
     while (this.cursor < plan.events.length) {
       const event = plan.events[this.cursor];
-      const frame = Math.round((event.time - time) * this.rate);
+      const frame = frameCount(event.time - time, this.rate);
       if (frame >= length) break;
       this.cursor++;
       const part = this.parts.get(event.track)?.get(event.channel);
@@ -189,7 +190,7 @@ export class SynthEngine {
     // 等待拍间隔可能比拍声短。同一块内所有起音都要叠加，下一块从尚未结束的第一拍续算。
     for (let index = this.nextClick; index < plan.clicks.length; index++) {
       const click = plan.clicks[index];
-      const frame = Math.round((click.time - time) * this.rate);
+      const frame = frameCount(click.time - time, this.rate);
       if (frame >= length) break;
       const data = click.strong ? this.accent : this.weak;
       const gain = click.countIn ? plan.countGain : plan.songGain;

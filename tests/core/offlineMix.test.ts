@@ -126,6 +126,34 @@ describe('导出声源与工程开关', () => {
 });
 
 describe('48 kHz 交错立体声', () => {
+  it('85 BPM 一拍覆盖 33883 个采样时刻，短于一个采样周期的选段也包含起点', async () => {
+    const mix = prepare(project(), { source: 'silent' });
+    expect((await render(mix, 0, 60 / 85, noBank)).length).toBe(2 * 33883);
+    expect((await render(mix, -0.1 / 48000, 0, noBank)).length).toBe(2);
+  });
+
+  it('非整帧裁剪保留首个不早于入点的录音帧，并且读到出点前的最后一帧', async () => {
+    const s = project();
+    s.externalAudio = { ...recording, offsetSec: 0, clipStartSec: 1.2 / 48000, clipEndSec: 4.2 / 48000 };
+    const mix = prepare(s, { source: 'recording' });
+    const data = new Float32Array([0, 0, 1, -1, 0.25, 0, 0.5, 0, 0.75, 0, 1, -1]);
+    const out = await render(mix, 0, 6 / 48000, noBank, data, 2);
+    expect([...out]).toEqual([0, 0, 0, 0, 0.25, 0, 0.5, 0, 0.75, 0, 0, 0]);
+    const cut = await render(mix, 1.2 / 48000, 4.2 / 48000, noBank, data, 1);
+    expect([...cut]).toEqual([0.25, 0, 0.5, 0, 0.75, 0]);
+  });
+
+  it('录音按 48 kHz 文件位置读取，导出入点不是整帧时不能用输出边界反推文件帧号', async () => {
+    const s = project();
+    s.externalAudio = { ...recording, sampleRate: 44100, offsetSec: 0, clipStartSec: 0 };
+    const reads: number[][] = [];
+    await render(prepare(s, { source: 'recording' }), 2.8 / 48000, 5.8 / 48000, noBank, (first, count) => {
+      reads.push([first, count]);
+      return new Float32Array(2 * count);
+    }, 2);
+    expect(reads).toEqual([[3, 2], [5, 1]]);
+  });
+
   it('负偏移与裁剪按工程秒换算，只按需读取保留窗口内的录音文件帧', async () => {
     const s = project();
     s.externalAudio = { ...recording, gainDb: -20 };
@@ -227,6 +255,7 @@ describe('48 kHz 交错立体声', () => {
     await expect(render(mix, 1, 1, noBank)).rejects.toThrow(/范围/);
     await expect(render(mix, 0, Infinity, noBank)).rejects.toThrow(/范围/);
     await expect(render(mix, 0, 1, noBank, null, 0)).rejects.toThrow(/分块/);
+    await expect(render(mix, 0, 1, noBank, null, Number.MAX_SAFE_INTEGER)).rejects.toThrow(/分块/);
     await expect(render(mix, 0, 0.01, noBank, () => new Float32Array(3))).rejects.toThrow(/双声道/);
     await expect(render(mix, 0, 0.01, noBank, () => new Float32Array([0, NaN]))).rejects.toThrow(/无效采样/);
     const controller = new AbortController();

@@ -105,4 +105,14 @@ describe('48 kHz 每次 128 帧的真实合成', () => {
     const two = render(synth, 0, 0.06);
     expect(two.every((value, i) => value === Math.fround(one[i] + (one[i - 480] ?? 0)))).toBe(true);
   });
+
+  it('拍声在首个不早于拍点的采样开始，出点前不足一个采样周期的尾帧仍发声', () => {
+    const synth = new SynthEngine(rate);
+    const cue = { time: 0.2 / rate, strong: true, countIn: false };
+    synth.play({ ...plan([], []), clicks: [cue], end: 2.2 / rate });
+    const pcm = render(synth, 0, 4 / rate);
+    expect(pcm[1]).toBe(0);
+    expect(pcm[2]).toBeGreaterThan(0.1);
+    expect(pcm[3]).toBe(0);
+  });
 });
