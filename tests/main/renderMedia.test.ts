@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { projectTiming } from '@core/project/projectTiming';
 import { parseS2vProject, S2V_PROJECT_FORMAT, S2V_PROJECT_VERSION } from '@core/project/s2vProjectFile';
 import { defaultSound } from '@core/audio/mixSettings';
-import { prepareMix } from '@core/audio/offlineMix';
+import { prepareMix } from '@core/audio/mixPlan';
 import { loadAndPrepareAlphaTex } from '@core/score/scoreLoader';
 import type { VideoSheet } from '@core/video/frame';
 import { exportProfile } from '@core/video/exportProfile';

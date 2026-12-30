@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
-import type { PreparedMix, RecordingReader } from '@core/audio/offlineMix';
+import type { PreparedMix } from '@core/audio/mixPlan';
+import type { RecordingReader } from '@core/audio/offlineMix';
 import { AUDIO_EXTENSIONS, recordingHash } from '../recordings';
 import { decodeArgs } from './codecs';
 

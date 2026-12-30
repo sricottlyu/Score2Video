@@ -1,0 +1,100 @@
+.app-header {
+  gap: 14px;
+  padding-block: 6px;
+}
+.app-header .brand-group { min-width: 0; margin-right: auto; }
+.app-header .brand-group strong, .app-header .header-tips { white-space: nowrap; }
+.app-header:has(.export-job) .header-tips { display: none; }
+.app-header .project-title, .export-job .export-error {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.export-open, .export-submit, .export-heading, .export-line, .export-kind button,
+.export-dialog h3, .export-summary > div, .export-job, .export-playback, .export-summary [role=alert] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.export-open, .export-submit { white-space: nowrap; flex-shrink: 0; }
+.export-job { color: #bdcff0; font-size: 12px; white-space: nowrap; }
+.export-job[data-state=completed] { color: #82dbb2; }
+.export-job .export-error { max-width: 45vw; }
+.export-job progress { width: 115px; height: 9px; accent-color: var(--accent-primary); }
+.export-job :is(button, .icon-btn) { padding-block: 4px; height: 26px; }
+.export-dialog {
+  color: var(--text-primary);
+  background: var(--bg-panel);
+  border: 1px solid #394150;
+  padding: 0;
+  border-radius: 14px;
+  width: min(1160px, calc(100vw - 64px));
+  height: min(800px, calc(100vh - 56px));
+  box-shadow: 0 24px 95px #0009;
+  overflow: hidden;
+}
+.export-dialog::backdrop { background: #06080dbd; }
+.export-shell {
+  display: grid;
+  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.export-heading, .export-footer {
+  justify-content: space-between;
+  padding: 12px 20px;
+}
+.export-heading { border-bottom: 1px solid var(--border-subtle); }
+.export-heading h2 { font-size: 16px; margin: 0; }
+.export-kind { width: 204px; }
+.export-kind button { justify-content: center; }
+.export-content { display: grid; grid-template-columns: minmax(0, 1fr) 344px; min-height: 0; }
+.export-left {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  min-height: 0;
+  background: var(--bg-root);
+}
+.export-screen { display: grid; place-items: center; position: relative; min-height: 0; }
+.export-screen .video-preview { inset: 14px 16px 0; background: transparent; }
+.export-screen .video-fit-note { bottom: 6px; }
+.preview-warning { position: absolute; bottom: 4px; background: #181b22ee; padding: 8px; }
+.export-player { padding: 10px 20px 14px; }
+.export-player input { display: block; margin: 8px 0 0; width: 100%; accent-color: var(--accent-primary); }
+.export-playback time, .export-summary, .export-range small, .export-job { font-variant-numeric: tabular-nums; }
+.export-playback time { margin-left: auto; color: #c5d0e5; font-size: 12px; }
+.export-playback .icon-btn { border-radius: 50%; }
+.export-playback .export-play { background: var(--accent-primary); border-color: transparent; }
+.export-range, .export-fields { display: flex; flex-direction: column; gap: 11px; padding: 16px 20px; }
+.export-range { border-top: 1px solid var(--border-subtle); gap: 8px; }
+.export-range .segmented-control {
+  grid-template-columns: repeat(3, 64px);
+  background: var(--bg-elevated);
+  margin-left: auto;
+}
+.export-options { min-height: 0; overflow: auto; border-left: 1px solid var(--border-subtle); }
+.export-dialog h3 { font-size: 13px; margin: 0 0 2px; }
+.export-dialog h3 svg { color: #80afff; }
+.export-fields + .export-fields { border-top: 1px solid var(--border-subtle); }
+.export-dialog :is(p, small) { margin: 0; font-size: 12px; color: var(--text-secondary); line-height: 1.55; }
+.export-pair, .export-codecs { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.export-codecs { grid-template-columns: minmax(0, 1fr) 95px; }
+.export-dialog :is(.field-label input, .compact-select) { width: 100%; height: 32px; min-width: 0; }
+.export-footer {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  background: #1b202a;
+  border-top: 1px solid #31394a;
+}
+.export-summary > div { gap: 16px; font-size: 12px; }
+.export-summary strong { color: #90b9ff; }
+.export-summary p { margin-top: 4px; overflow-wrap: anywhere; }
+.export-job .export-error, .export-dialog .export-error { color: #ff9c9c; }
+.export-dialog .export-warning, .preview-warning { color: #eeb868; }
+.export-summary svg { flex-shrink: 0; }
+.export-submit { height: 36px; }
+@media (max-height: 760px) {
+  .export-dialog { height: calc(100vh - 30px); }
+  .export-heading, .export-footer, .export-fields, .export-range { padding-block: 10px; }
+  .export-fields { gap: 8px; }
+}

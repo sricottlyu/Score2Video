@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { startBankCatalog } from '@renderer/banks/catalog';
+import { ExportControl } from '@renderer/components/export/ExportControl';
 import { HorizontalScoreViewport } from '@renderer/components/HorizontalScoreViewport';
 import { useVideoSheet } from '@renderer/components/VideoPreview';
 import { InspectorPanel } from '@renderer/components/InspectorPanel';
@@ -141,6 +142,7 @@ export default function App() {
             快捷键：空格 播放 · V 指针 · W 对轨 · S 磁吸 · Ctrl+S 保存 · Ctrl+Z/Y 撤回重做
           </span>
         </div>
+        <ExportControl sheet={sheet} />
       </header>
 
       <main className="workspace-main">

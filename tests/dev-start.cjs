@@ -111,6 +111,7 @@ app.once('browser-window-created', (_, window) => {
       await require('./desktop/tempoCurve.cjs')(page);
       await require('./desktop/tempoBalance.cjs')(page);
       await require('./desktop/keyframePosition.cjs')(page);
+      await require('./desktop/exportRange.cjs')(page);
       // 合成器在后台线程首次载入。若开发服务器临时重建依赖，整页重载会丢失未保存的修改。
       await require('./desktop/output.cjs')(page);
       page.once('did-start-loading', () => finish('首次启用合成时工作站重新加载'));

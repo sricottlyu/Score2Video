@@ -1,4 +1,4 @@
-import type { PreparedMix } from '@core/audio/offlineMix';
+import type { PreparedMix } from '@core/audio/mixPlan';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import type { VideoSheet } from '@core/video/frame';
 

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { defaultSound, trackMix } from '@core/audio/mixSettings';
-import { createOfflineMix, prepareMix, type AudioOptions } from '@core/audio/offlineMix';
+import { defaultSound, trackMix, type AudioOptions } from '@core/audio/mixSettings';
+import { prepareMix } from '@core/audio/mixPlan';
+import { createOfflineMix } from '@core/audio/offlineMix';
 import { projectTiming } from '@core/project/projectTiming';
 import { parseS2vProject, S2V_PROJECT_FORMAT, type ExternalAudioSnapshot } from '@core/project/s2vProjectFile';
 import { loadAndPrepareAlphaTex } from '@core/score/scoreLoader';

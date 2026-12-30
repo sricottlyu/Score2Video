@@ -1,4 +1,5 @@
 import { clickGains, clickPlan, mixedVoiceRoutes, performanceEvents, type Click, type VoiceRoute } from '@core/audio/performancePlan';
+import type { SynthPlan } from '@core/audio/synthEngine';
 import type { SoundSettings } from '@core/audio/mixSettings';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import type { ProjectTiming } from '@core/project/projectTiming';
@@ -10,6 +11,8 @@ import { outputPosition } from './outputPosition';
 export interface PlaybackSource extends Pick<ProjectTiming, 'tempoEngine' | 'renderEndSec' | 'effectiveAudioWindow'> {
   snapshot: Pick<EditableProjectSnapshot, 'sound' | 'externalAudio' | 'measures' | 'countInEnabled' | 'countInBars'>;
   scoreBundle: LoadedScoreBundle | null;
+  // 导出试听沿用当前选段的合成轨与拍声计划，不更改工程的播放设置。
+  plan?: SynthPlan;
   audioAsset: { audioBuffer: AudioBuffer } | null;
 }
 
@@ -19,8 +22,8 @@ interface PlaybackState extends PlaybackSource {
   auditionEndSec: number | null;
 }
 
-function routesFor({ snapshot, scoreBundle }: PlaybackSource) {
-  return mixedVoiceRoutes(scoreBundle?.tracks ?? [], snapshot.sound);
+function routesFor({ snapshot, scoreBundle, plan }: PlaybackSource) {
+  return plan?.routes ?? mixedVoiceRoutes(scoreBundle?.tracks ?? [], snapshot.sound);
 }
 
 function sameVoices(a: VoiceRoute[], b: VoiceRoute[]) {
@@ -118,11 +121,11 @@ export class PlaybackClock {
   }
 
   private schedule(routes: VoiceRoute[]) {
-    const { scoreBundle, snapshot, tempoEngine, renderEndSec } = this.state();
+    const { scoreBundle, snapshot, tempoEngine, renderEndSec, plan } = this.state();
     const revision = ++this.revision;
     const start = this.renderPosition();
     const end = Math.min(this.end ?? Infinity, renderEndSec);
-    const clicks = this.metronome?.clicks ?? clickPlan(snapshot, tempoEngine);
+    const clicks = this.metronome?.clicks ?? plan?.clicks ?? clickPlan(snapshot, tempoEngine);
     const gains = clickGains(snapshot.sound, this.metronome?.gain);
     // 首次播放等合成就绪再同时启动录音与时钟。播放中改速沿用原点，录音保持原速。
     const begin = (lead = 0) => {
@@ -142,7 +145,7 @@ export class PlaybackClock {
     this.followOutput = true;
     const stream = this.stream ??= new SynthStream(this.ctx, this.warn);
     const play = async () => {
-      const events = routes.length ? performanceEvents(scoreBundle, tempoEngine) : [];
+      const events = plan?.events ?? (routes.length ? performanceEvents(scoreBundle, tempoEngine) : []);
       await stream.play({ events, routes, clicks, end, ...gains }, start, () => begin(0.015));
     };
     void play().catch(error => {
