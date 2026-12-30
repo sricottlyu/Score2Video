@@ -182,8 +182,7 @@ body,
   pointer-events: none;
 }
 
-/* alphaTab 渲染前会读取宿主容器 offsetWidth，若为 0 会直接跳过渲染，因此宿主必须有确定非零宽度；
-   采用绝对定位与 transform-origin: 0 0 配合 translate3d + scale 实现多轨纵向自适应与平滑滚谱 */
+/* 谱片始终按成片坐标变换。 */
 .score-scroll-layer {
   position: absolute;
   left: 0;
@@ -207,53 +206,6 @@ body,
   height: 100%;
   z-index: 2;
   pointer-events: none;
-}
-
-/* 顶部视觉节拍器悬浮胶囊 */
-.visual-metronome-pill {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: rgba(17, 19, 24, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(6px);
-}
-
-.metronome-tag {
-  font-size: 11px;
-  color: #cbd5e1;
-}
-
-.metronome-dots {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.metronome-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: rgba(148, 163, 184, 0.35);
-}
-
-.metronome-dot.is-active {
-  background: #38bdf8;
-  transform: scale(1.25);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
-}
-
-.metronome-dot.is-strong.is-active {
-  background: #f59e0b;
-  transform: scale(1.45);
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.85);
 }
 
 /* 空状态卡片 */

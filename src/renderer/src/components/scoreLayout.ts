@@ -2,41 +2,41 @@ import * as alphaTab from '@coderline/alphatab';
 import type { LoadedScoreBundle } from '@core/score/scoreLoader';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import { buildSpatialMap } from '@core/spatial/spatialMap';
+import { assertScoreSvg, type ScoreChunk, type ScoreGeometry } from '@core/video/sheet';
 
-interface TrackBadgeLayout {
-  shortName: string;
-  yCenter: number;
-}
-
-export function createScoreApi(hostEl: HTMLElement, options: { useWorkers?: boolean; lazy?: boolean } = {}) {
+function horizontalSettings() {
   const settings = new alphaTab.Settings();
   settings.core.engine = 'svg';
   settings.core.fontDirectory = './font/';
-  settings.core.enableLazyLoading = options.lazy ?? false;
-  settings.core.useWorkers = options.useWorkers ?? false;
   settings.display.layoutMode = alphaTab.LayoutMode.Horizontal;
-  settings.display.scale = 1.0;
   settings.display.padding = [28, 40, 28, 40];
   settings.player.enablePlayer = false;
+  return settings;
+}
 
+// 对轨核对窗口需要后台分页，主画面则复用一份完整的矢量排版。
+export function createScoreApi(hostEl: HTMLElement) {
+  const settings = horizontalSettings();
+  settings.core.enableLazyLoading = true;
+  settings.core.useWorkers = true;
   return new alphaTab.AlphaTabApi(hostEl, settings);
 }
 
-// 排版完成时采集一次分片范围和轨道位置，播放和翻谱直接读取。
 export function readScoreLayout(
   api: alphaTab.AlphaTabApi, hostEl: HTMLElement, scoreBundle: LoadedScoreBundle,
   { measures, visual }: Pick<EditableProjectSnapshot, 'measures' | 'visual'>
 ) {
   if (!api.boundsLookup) return null;
-  const spatial = buildSpatialMap(
-    api.boundsLookup,
-    measures,
-    visual.scrollMappingMode
-  );
+  return {
+    ...geometry(api.boundsLookup, scoreBundle, hostEl.offsetHeight),
+    spatial: buildSpatialMap(api.boundsLookup, measures, visual.scrollMappingMode)
+  };
+}
 
+function geometry(bounds: alphaTab.rendering.BoundsLookup, scoreBundle: LoadedScoreBundle, rawHeight: number): ScoreGeometry {
   let minSysTop = Number.POSITIVE_INFINITY;
   let maxSysBottom = 0;
-  for (const sys of api.boundsLookup.staffSystems) {
+  for (const sys of bounds.staffSystems) {
     minSysTop = Math.min(minSysTop, sys.realBounds.y, sys.visualBounds.y);
     maxSysBottom = Math.max(
       maxSysBottom,
@@ -44,30 +44,15 @@ export function readScoreLayout(
       sys.visualBounds.y + sys.visualBounds.h
     );
   }
-  const height = Math.max(maxSysBottom, hostEl.offsetHeight);
+  const height = Math.max(maxSysBottom, rawHeight);
   const band =
     Number.isFinite(minSysTop) && maxSysBottom > minSysTop
       ? { top: minSysTop, bottom: maxSysBottom }
       : null;
 
-  // 采集横向 SVG 分片盒模型供视口裁剪提速使用
-  const rawSvgs = Array.from(hostEl.querySelectorAll<HTMLElement>('.at-surface-svg'));
-  const chunks = rawSvgs
-    .map((el) => {
-      const left = el.offsetLeft;
-      const widthVal = el.offsetWidth;
-      return {
-        el,
-        left,
-        right: left + widthVal,
-        visible: true
-      };
-    })
-    .filter((chunk) => chunk.right > chunk.left);
-
-  const firstSys = api.boundsLookup.staffSystems[0];
+  const firstSys = bounds.staffSystems[0];
   const firstMasterBar = firstSys?.bars[0];
-  const badges: TrackBadgeLayout[] = [];
+  const badges: ScoreGeometry['badges'] = [];
   if (firstMasterBar) {
     const trackSpanMap = new Map<number, { minY: number; maxY: number }>();
     for (const barBounds of firstMasterBar.bars) {
@@ -93,13 +78,17 @@ export function readScoreLayout(
       }
     }
   }
-  return { spatial, height, band, chunks, badges };
+  return { height, band, badges };
 }
 
-export function renderScore(
-  api: alphaTab.AlphaTabApi, scoreBundle: LoadedScoreBundle, snapshot: EditableProjectSnapshot
-) {
-  const { visual, visibleTrackIndices, trackStaffModes } = snapshot;
+export function engrave(
+  scoreBundle: LoadedScoreBundle, visibleTrackIndices: number[],
+  trackStaffModes: EditableProjectSnapshot['trackStaffModes'], staffLineColor: string, noteAndTabColor: string
+): ScoreGeometry & { chunks: ScoreChunk[]; bounds: alphaTab.rendering.BoundsLookup; fontSize: number } {
+  const settings = horizontalSettings();
+  settings.core.useWorkers = false;
+  settings.core.enableLazyLoading = false;
+  settings.display.barCountPerPartial = 6;
   const score = scoreBundle.unrolledScore;
   for (const track of score.tracks) {
     const mode = trackStaffModes[track.index] ?? 'both';
@@ -119,9 +108,9 @@ export function renderScore(
     }
   }
 
-  const res = api.settings.display.resources;
-  const staffColor = alphaTab.model.Color.fromJson(visual.staffLineColor);
-  const noteColor = alphaTab.model.Color.fromJson(visual.noteAndTabColor);
+  const res = settings.display.resources;
+  const staffColor = alphaTab.model.Color.fromJson(staffLineColor);
+  const noteColor = alphaTab.model.Color.fromJson(noteAndTabColor);
   if (staffColor) {
     res.staffLineColor = staffColor;
     res.barSeparatorColor = staffColor;
@@ -133,7 +122,26 @@ export function renderScore(
     res.barNumberColor = noteColor;
   }
 
-  api.updateSettings();
-  const renderTracks = visibleTrackIndices.length > 0 ? visibleTrackIndices : [0];
-  api.renderScore(score, renderTracks);
+  const renderer = new alphaTab.rendering.ScoreRenderer(settings);
+  renderer.width = 1920;
+  const chunks: ScoreChunk[] = [];
+  let height = 0;
+  let failure: Error | undefined;
+  renderer.error.on(error => { failure = error; });
+  renderer.partialRenderFinished.on(({ x, y, width, height, renderResult }) => {
+    if (typeof renderResult === 'string') chunks.push({ x, y, width, height, svg: renderResult });
+  });
+  renderer.renderFinished.on(result => { height = result.totalHeight; });
+  try {
+    renderer.renderScore(score, visibleTrackIndices);
+    if (failure) throw failure;
+    const bounds = renderer.boundsLookup;
+    if (!bounds?.staffSystems.length || !chunks.length) throw new Error('没有可绘制的谱面。');
+    for (const chunk of chunks) assertScoreSvg(chunk.svg);
+    chunks.sort((a, b) => a.x - b.x);
+    const geometryData = geometry(bounds, scoreBundle, height);
+    return { ...geometryData, chunks, bounds, fontSize: res.engravingSettings.musicFontSize };
+  } finally {
+    renderer.destroy();
+  }
 }

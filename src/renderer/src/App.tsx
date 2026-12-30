@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { startBankCatalog } from '@renderer/banks/catalog';
 import { HorizontalScoreViewport } from '@renderer/components/HorizontalScoreViewport';
+import { useVideoSheet } from '@renderer/components/VideoPreview';
 import { InspectorPanel } from '@renderer/components/InspectorPanel';
 import { TimelinePanel } from '@renderer/components/TimelinePanel';
 import { ProjectRecovery } from '@renderer/components/ProjectControls';
@@ -44,6 +45,7 @@ function useProjectWindow() {
 export default function App() {
   useEffect(() => startBankCatalog(useProjectStore), []);
   const title = useProjectWindow();
+  const sheet = useVideoSheet();
   usePlaybackFrames();
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
@@ -143,7 +145,7 @@ export default function App() {
 
       <main className="workspace-main">
         <div className="viewport-column">
-          <HorizontalScoreViewport />
+          <HorizontalScoreViewport sheet={sheet} />
           <TimelinePanel />
         </div>
         <InspectorPanel />

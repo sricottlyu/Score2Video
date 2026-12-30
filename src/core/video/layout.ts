@@ -1,4 +1,4 @@
-import type { VideoMode } from '../project/s2vProjectFile';
+import type { VideoMode } from './appearance';
 import { MAX_SIDE, MIN_SIDE, type CanvasSettings } from './settings';
 import type { ScoreGeometry } from './sheet';
 

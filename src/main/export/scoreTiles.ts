@@ -1,5 +1,5 @@
 import { loadImage, type Image, type SKRSContext2D } from '@napi-rs/canvas';
-import type { ScoreChunk } from '@core/video/sheet';
+import { assertScoreSvg, type ScoreChunk } from '@core/video/sheet';
 import { floorIndex } from '@core/floorIndex';
 
 interface Tile {
@@ -18,11 +18,11 @@ function split(chunks: ScoreChunk[], scale: number, fontSize: number): Tile[] {
     const { x, y, width, height, svg } = part;
     if (![x, y, width, height, scale, fontSize].every(Number.isFinite) ||
       x < 0 || y < 0 || width <= 0 || height <= 0 || scale <= 0 || fontSize <= 0 ||
-      width * scale > 1e7 || height * scale > 8192 || !svg.startsWith('<svg ') || !svg.endsWith('</svg>') ||
-      /<\s*(?:script|foreignObject|image|style)\b|\bhref\s*=|url\s*\(/i.test(svg)) {
+      width * scale > 1e7 || height * scale > 8192) {
       throw new Error('曲谱分片无效，请重新加载曲谱。');
     }
 
+    assertScoreSvg(svg);
     // 保留 alphaTab 原生路径（含署名），给乐谱字形补上编辑器用的同一份 Bravura 字体。
     const content = svg.slice(svg.indexOf('>') + 1, -6)
       .replaceAll('class="at"', 'font-family="Bravura" font-size="' + fontSize + '"');

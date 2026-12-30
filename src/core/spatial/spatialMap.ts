@@ -21,7 +21,15 @@ export interface MeasureHighlightRect {
   height: number;
 }
 
+// 纯坐标可跨进程传递。预览和离线逐帧绘制从同一份数据建立查询函数。
+export interface SpatialData {
+  totalWidth: number;
+  points: SpatialPoint[];
+  measureEntries: MeasureSpatialEntry[];
+}
+
 export interface SpatialMap {
+  data: SpatialData;
   totalWidth: number;
   startScoreX: number;
   endScoreX: number;
@@ -269,6 +277,11 @@ export function buildSpatialMap(
     totalWidth = last.x + last.width;
   }
 
+  return spatialFromData({ totalWidth, points, measureEntries });
+}
+
+export function spatialFromData(data: SpatialData): SpatialMap {
+  const { totalWidth, points, measureEntries } = data;
   const startScoreX = points.length > 0 ? points[0].x : 0;
   const endScoreX = points.length > 0 ? points[points.length - 1].x : totalWidth;
 
@@ -316,6 +329,7 @@ export function buildSpatialMap(
   };
 
   return {
+    data,
     totalWidth,
     startScoreX,
     endScoreX,

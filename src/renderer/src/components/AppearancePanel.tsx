@@ -1,4 +1,6 @@
-import { Layers, Palette } from 'lucide-react';
+import { withOpacity, type THEME_PRESETS } from '@core/video/appearance';
+import { CanvasPosition, CanvasSize, IndicatorControls, Slider, VideoModeButtons } from './CanvasControls';
+import { Focus, Layers, Palette, Ratio } from 'lucide-react';
 import type { StaffDisplayMode } from '@core/score/scoreLoader';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { EditInput } from './EditInput';
@@ -12,6 +14,18 @@ export function AppearancePanel() {
   const setTrackStaffMode = useProjectStore((s) => s.setTrackStaffMode);
   const updateVisual = useProjectStore((s) => s.updateVisual);
   const applyThemePreset = useProjectStore((s) => s.applyThemePreset);
+
+  const strip = visual.videoMode === 'overlayStrip';
+  const highlightOpacity = parseInt(visual.highlightColor.slice(7), 16) / 255;
+  const swatch = (key: keyof typeof THEME_PRESETS.lightPaper, label: string) => (
+    <label className="color-item">
+      <span>{label}</span>
+      <EditInput name={key} type="color" value={visual[key].slice(0, 7)}
+        onValue={(color, commit) => updateVisual({
+          themePreset: 'custom', [key]: key === 'highlightColor' ? withOpacity(color, highlightOpacity) : color
+        }, commit)} />
+    </label>
+  );
 
   return (
     <>
@@ -58,148 +72,55 @@ export function AppearancePanel() {
         </section>
       )}
 
-      {/* 画面模式与游标参数 */}
       <section className="panel-section">
-        <div className="panel-section-header">
-          <span className="section-title">
-            <Palette size={15} /> 画面模式与样式
-          </span>
-        </div>
+        <span className="section-title"><Ratio size={15} /> 成片画幅</span>
+        <VideoModeButtons />
+        <CanvasSize />
+        <CanvasPosition />
+      </section>
 
+      <section className="panel-section">
+        <span className="section-title"><Focus size={15} /> 滚谱与指示</span>
         <div className="segmented-control">
-          <button
-            type="button"
-            className={visual.videoMode === 'fullscreen' ? 'is-active' : ''}
-            onClick={() => updateVisual({ videoMode: 'fullscreen' })}
-          >
-            全屏视频模式
+          <button type="button" className={visual.scrollMappingMode === 'measureUniform' ? 'is-active' : ''}
+            title="同一小节内保持恒定滚谱速度" onClick={() => updateVisual({ scrollMappingMode: 'measureUniform' })}>
+            小节内匀速
           </button>
-          <button
-            type="button"
-            className={visual.videoMode === 'overlayStrip' ? 'is-active' : ''}
-            onClick={() => updateVisual({ videoMode: 'overlayStrip' })}
-          >
-            透明叠加横条
+          <button type="button" className={visual.scrollMappingMode === 'noteAligned' ? 'is-active' : ''}
+            title="游标逐拍对准符头，跨小节线的留白平摊到两侧" onClick={() => updateVisual({ scrollMappingMode: 'noteAligned' })}>
+            逐音符对位
           </button>
         </div>
+        <IndicatorControls />
+      </section>
 
-        <div className="field-label">
-          <span>滚谱对位模式</span>
-          <div className="segmented-control">
-            <button
-              type="button"
-              className={visual.scrollMappingMode === 'measureUniform' ? 'is-active' : ''}
-              title="同一小节内保持严格恒定滚谱速度，视觉最平稳（推荐）"
-              onClick={() => updateVisual({ scrollMappingMode: 'measureUniform' })}
-            >
-              小节内匀速
-            </button>
-            <button
-              type="button"
-              className={visual.scrollMappingMode === 'noteAligned' ? 'is-active' : ''}
-              title="游标逐拍对准符头，并将跨小节线额外留白平摊到上一小节末尾与本小节开头"
-              onClick={() => updateVisual({ scrollMappingMode: 'noteAligned' })}
-            >
-              逐音符对位
-            </button>
-          </div>
-        </div>
-
-        <label className="slider-field">
-          <div className="slider-header">
-            <span>游标巡航驻留位置</span>
-            <strong>{Math.round(visual.anchorRatio * 100)}%</strong>
-          </div>
-          <EditInput
-            type="range"
-            name="anchorRatio"
-            min={10}
-            max={50}
-            step={1}
-            value={Math.round(visual.anchorRatio * 100)}
-            onValue={(value, commit) => updateVisual({ anchorRatio: Number(value) / 100 }, commit)}
-          />
-        </label>
-
-        {visual.videoMode === 'overlayStrip' && (
-          <label className="slider-field">
-            <div className="slider-header">
-              <span>横条衬底不透明度</span>
-              <strong>{Math.round(visual.overlayBackdropOpacity * 100)}%</strong>
-            </div>
-            <EditInput
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={Math.round(visual.overlayBackdropOpacity * 100)}
-              onValue={(value, commit) => updateVisual({ overlayBackdropOpacity: Number(value) / 100 }, commit)}
-            />
-          </label>
-        )}
-
-        <div className="toggle-stack">
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={visual.showMeasureHighlight}
-              onChange={(e) => updateVisual({ showMeasureHighlight: e.target.checked })}
-            />
-            <span>当前小节高亮底色框</span>
-          </label>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={visual.showPinnedTrackBadges}
-              onChange={(e) => updateVisual({ showPinnedTrackBadges: e.target.checked })}
-            />
-            <span>最左侧常驻轨道名角标</span>
-          </label>
-        </div>
-
+      <section className="panel-section">
+        <span className="section-title"><Palette size={15} /> 色彩与高亮</span>
         <div className="preset-row">
-          <button
-            type="button"
-            className={`btn-chip ${visual.themePreset === 'lightPaper' ? 'is-active' : ''}`}
-            onClick={() => applyThemePreset('lightPaper')}
-          >
-            亮色白底黑谱
-          </button>
-          <button
-            type="button"
-            className={`btn-chip ${visual.themePreset === 'darkStudio' ? 'is-active' : ''}`}
-            onClick={() => applyThemePreset('darkStudio')}
-          >
-            暗色深底白谱
-          </button>
+          <button type="button" className={'btn-chip' + (visual.themePreset === 'lightPaper' ? ' is-active' : '')}
+            onClick={() => applyThemePreset('lightPaper')}>亮色白底黑谱</button>
+          <button type="button" className={'btn-chip' + (visual.themePreset === 'darkStudio' ? ' is-active' : '')}
+            onClick={() => applyThemePreset('darkStudio')}>暗色深底白谱</button>
         </div>
-
         <div className="color-pickers">
-          <label className="color-item">
-            <span>谱线</span>
-            <EditInput
-              type="color"
-              value={visual.staffLineColor}
-              onValue={(value, commit) => updateVisual({ themePreset: 'custom', staffLineColor: value }, commit)}
-            />
-          </label>
-          <label className="color-item">
-            <span>音符品格</span>
-            <EditInput
-              type="color"
-              value={visual.noteAndTabColor}
-              onValue={(value, commit) => updateVisual({ themePreset: 'custom', noteAndTabColor: value }, commit)}
-            />
-          </label>
-          <label className="color-item">
-            <span>游标</span>
-            <EditInput
-              type="color"
-              value={visual.cursorColor}
-              onValue={(value, commit) => updateVisual({ themePreset: 'custom', cursorColor: value }, commit)}
-            />
-          </label>
+          {swatch('staffLineColor', '谱线')}
+          {swatch('noteAndTabColor', '音符品格')}
+          {swatch('cursorColor', '游标')}
+          {strip ? swatch('backdropCardColor', '衬底') : swatch('backgroundColor', '背景')}
+          {swatch('highlightColor', '高亮')}
         </div>
+        {strip && <Slider label="横条衬底不透明度" name="overlayBackdropOpacity"
+          value={Math.round(visual.overlayBackdropOpacity * 100)}
+          onValue={(v, commit) => updateVisual({ overlayBackdropOpacity: v / 100 }, commit)} />}
+        <label className="checkbox-label">
+          <input type="checkbox" checked={visual.showMeasureHighlight}
+            onChange={e => updateVisual({ showMeasureHighlight: e.target.checked })} />
+          高亮当前小节
+        </label>
+        {visual.showMeasureHighlight && <Slider name="highlightOpacity" label="高亮不透明度"
+          value={Math.round(highlightOpacity * 100)} onValue={(v, commit) => updateVisual({
+            themePreset: 'custom', highlightColor: withOpacity(visual.highlightColor, v / 100)
+          }, commit)} />}
       </section>
     </>
   );

@@ -1,10 +1,9 @@
-import { canvasSettings, outputSettings, type CanvasSettings, type OutputSettings } from '../video/settings';
+import { appearance, type VisualAppearanceState } from '../video/appearance';
+import { outputSettings, type OutputSettings } from '../video/settings';
 import { clampAudioGainDb } from '../audio/gain';
 import type { SoundSettings } from '../audio/mixSettings';
 import { readSound } from './readSound';
 import type { StaffDisplayMode } from '@core/score/scoreLoader';
-import type { ScrollMappingMode } from '@core/spatial/spatialMap';
-import { clampAnchorRatio } from '@core/spatial/playheadChoreography';
 import { BEZIER_PRESETS, clampBezierControlPoints, type BezierPresetName } from '@core/tempo/cubicBezier';
 import { validateHolds, type ScoreHold } from '../tempo/scoreHolds';
 import { isUniform } from '@core/tempo/tempoSegment';
@@ -18,26 +17,6 @@ import {
 
 export const S2V_PROJECT_FORMAT = 'score2video-project' as const;
 export const S2V_PROJECT_VERSION = 6 as const;
-
-export type VideoMode = 'fullscreen' | 'overlayStrip';
-export type ThemePreset = 'lightPaper' | 'darkStudio' | 'custom';
-
-export interface VisualAppearanceState {
-  videoMode: VideoMode;
-  canvas: CanvasSettings;
-  scrollMappingMode: ScrollMappingMode;
-  anchorRatio: number;
-  showMeasureHighlight: boolean;
-  showPinnedTrackBadges: boolean;
-  overlayBackdropOpacity: number;
-  themePreset: ThemePreset;
-  backgroundColor: string;
-  backdropCardColor: string;
-  staffLineColor: string;
-  noteAndTabColor: string;
-  cursorColor: string;
-  highlightColor: string;
-}
 
 export interface ExternalAudioSnapshot {
   fingerprint?: string;
@@ -284,26 +263,7 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
   }
 
   const rawVisual = assertRecord(rawSnap.visual ?? {}, 'visual');
-  const visual: VisualAppearanceState = {
-    canvas: canvasSettings(root.version >= 6 ? rawVisual.canvas : undefined),
-    videoMode: rawVisual.videoMode === 'overlayStrip' ? 'overlayStrip' : 'fullscreen',
-    scrollMappingMode: rawVisual.scrollMappingMode === 'noteAligned' ? 'noteAligned' : 'measureUniform',
-    anchorRatio: clampAnchorRatio(asFiniteNumber(rawVisual.anchorRatio, 0.25)),
-    showMeasureHighlight: rawVisual.showMeasureHighlight !== false,
-    showPinnedTrackBadges: rawVisual.showPinnedTrackBadges !== false,
-    overlayBackdropOpacity: Math.min(1, Math.max(0, asFiniteNumber(rawVisual.overlayBackdropOpacity, 0.7))),
-    themePreset:
-      rawVisual.themePreset === 'darkStudio' || rawVisual.themePreset === 'custom'
-        ? rawVisual.themePreset
-        : 'lightPaper',
-    backgroundColor: typeof rawVisual.backgroundColor === 'string' ? rawVisual.backgroundColor : '#f4f4f2',
-    backdropCardColor: typeof rawVisual.backdropCardColor === 'string' ? rawVisual.backdropCardColor : '#ffffff',
-    staffLineColor: typeof rawVisual.staffLineColor === 'string' ? rawVisual.staffLineColor : '#9095a0',
-    noteAndTabColor: typeof rawVisual.noteAndTabColor === 'string' ? rawVisual.noteAndTabColor : '#16181d',
-    cursorColor: typeof rawVisual.cursorColor === 'string' ? rawVisual.cursorColor : '#2563eb',
-    highlightColor:
-      typeof rawVisual.highlightColor === 'string' ? rawVisual.highlightColor : 'rgba(250, 204, 21, 0.24)'
-  };
+  const visual = appearance({ ...rawVisual, canvas: root.version >= 6 ? rawVisual.canvas : undefined });
 
   const visibleTrackIndices = Array.isArray(rawSnap.visibleTrackIndices)
     ? rawSnap.visibleTrackIndices.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0)

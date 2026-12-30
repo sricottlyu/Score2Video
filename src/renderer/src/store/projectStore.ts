@@ -1,10 +1,10 @@
 import { create, type StoreApi } from 'zustand';
-import { canvasSettings, outputSettings, type OutputSettings } from '@core/video/settings';
+import { appearance, THEME_PRESETS, type ThemePreset, type VisualAppearanceState } from '@core/video/appearance';
+import { outputSettings, type OutputSettings } from '@core/video/settings';
 import { defaultSound, type SoundSettings } from '@core/audio/mixSettings';
 import type { ProjectList, RecoveryCopy, SavedProjectInfo } from '@shared/ipcTypes';
-import type { EditableProjectSnapshot, ThemePreset, VisualAppearanceState } from '@core/project/s2vProjectFile';
+import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
 import type { LoadedScoreBundle, StaffDisplayMode } from '@core/score/scoreLoader';
-import { DEFAULT_ANCHOR_RATIO, clampAnchorRatio } from '@core/spatial/playheadChoreography';
 import { projectTiming, type ProjectTiming } from '@core/project/projectTiming';
 import type { Alignment, CurveLock, DurationMode, PointerSpeedEdit, SpeedEdit, SpeedSide } from '@core/tempo/tempoSegment';
 import type { BezierControlPoints, BezierPresetName } from '@core/tempo/cubicBezier';
@@ -25,43 +25,6 @@ export interface ProjectAccess {
 
 export type TimelineToolMode = 'pointer' | 'barline';
 
-export const THEME_PRESETS: Record<
-  Exclude<ThemePreset, 'custom'>,
-  Pick<
-    VisualAppearanceState,
-    'backgroundColor' | 'backdropCardColor' | 'staffLineColor' | 'noteAndTabColor' | 'cursorColor' | 'highlightColor'
-  >
-> = {
-  lightPaper: {
-    backgroundColor: '#f4f4f2',
-    backdropCardColor: '#ffffff',
-    staffLineColor: '#9095a0',
-    noteAndTabColor: '#16181d',
-    cursorColor: '#2563eb',
-    highlightColor: 'rgba(250, 204, 21, 0.24)'
-  },
-  darkStudio: {
-    backgroundColor: '#12151c',
-    backdropCardColor: '#181c26',
-    staffLineColor: '#5c6475',
-    noteAndTabColor: '#f1f5f9',
-    cursorColor: '#38bdf8',
-    highlightColor: 'rgba(56, 189, 248, 0.18)'
-  }
-};
-
-const INITIAL_VISUAL_STATE: VisualAppearanceState = {
-  videoMode: 'fullscreen',
-  canvas: canvasSettings(),
-  scrollMappingMode: 'measureUniform',
-  anchorRatio: DEFAULT_ANCHOR_RATIO,
-  showMeasureHighlight: true,
-  showPinnedTrackBadges: true,
-  overlayBackdropOpacity: 0.70,
-  themePreset: 'lightPaper',
-  ...THEME_PRESETS.lightPaper
-};
-
 function createEmptySnapshot(): EditableProjectSnapshot {
   return {
     visibleTrackIndices: [],
@@ -76,7 +39,7 @@ function createEmptySnapshot(): EditableProjectSnapshot {
     recordingImported: false,
     sound: defaultSound(),
     externalAudio: null,
-    visual: { ...INITIAL_VISUAL_STATE },
+    visual: appearance(),
     output: outputSettings()
   };
 }
@@ -295,10 +258,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
     updateVisual: (patch, commit = true) => {
       const snapshot = edits.baseFor(commit)?.snapshot;
       if (!snapshot) return;
-      const visual = { ...snapshot.visual, ...patch };
-      if (patch.canvas) visual.canvas = canvasSettings(patch.canvas);
-      visual.anchorRatio = clampAnchorRatio(visual.anchorRatio);
-      visual.overlayBackdropOpacity = Math.min(1, Math.max(0, visual.overlayBackdropOpacity));
+      const visual = appearance({ ...snapshot.visual, ...patch });
       edits.apply({ ...snapshot, visual }, { commit });
     },
 

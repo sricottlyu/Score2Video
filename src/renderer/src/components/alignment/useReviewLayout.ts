@@ -67,7 +67,7 @@ export function useReviewLayout(host: RefObject<HTMLDivElement | null>, { score,
       queued = undefined;
       try {
         if (!api) {
-          api = createScoreApi(element, { useWorkers: true, lazy: true });
+          api = createScoreApi(element);
           api.settings.notation.elements.set(NotationElement.BarNumber, false);
           api.settings.display.padding = [10, 10, 10, 10];
           off.push(api.error.on(fail), api.postRenderFinished.on(finished));
