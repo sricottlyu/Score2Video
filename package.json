@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@coderline/alphatab": "^1.9.0",
+    "@napi-rs/canvas": "1.2.1",
     "fflate": "0.8.3",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
