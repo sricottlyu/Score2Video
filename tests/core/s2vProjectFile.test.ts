@@ -1,6 +1,7 @@
 import { defaultSound, countInQuarters, groupSize } from '@core/audio/mixSettings';
 import { encodeScore, decodeScore } from '@core/project/embeddedScore';
 import { describe, expect, it } from 'vitest';
+import { canvasSettings, outputSettings } from '@core/video/settings';
 import { TempoMapEngine } from '@core/tempo/tempoMap';
 import {
   S2V_PROJECT_FORMAT,
@@ -69,7 +70,9 @@ describe('s2vProjectFile 工程序列化与安全校验', () => {
           clipStartSec: -0.8,
           clipEndSec: 118.2
         },
+        output: outputSettings(),
         visual: {
+          canvas: canvasSettings(),
           videoMode: 'overlayStrip',
           scrollMappingMode: 'measureUniform',
           anchorRatio: 0.3,

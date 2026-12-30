@@ -1,3 +1,4 @@
+import { canvasSettings, outputSettings, type CanvasSettings, type OutputSettings } from '../video/settings';
 import { clampAudioGainDb } from '../audio/gain';
 import type { SoundSettings } from '../audio/mixSettings';
 import { readSound } from './readSound';
@@ -16,13 +17,14 @@ import {
 } from '@core/tempo/tempoMap';
 
 export const S2V_PROJECT_FORMAT = 'score2video-project' as const;
-export const S2V_PROJECT_VERSION = 5 as const;
+export const S2V_PROJECT_VERSION = 6 as const;
 
 export type VideoMode = 'fullscreen' | 'overlayStrip';
 export type ThemePreset = 'lightPaper' | 'darkStudio' | 'custom';
 
 export interface VisualAppearanceState {
   videoMode: VideoMode;
+  canvas: CanvasSettings;
   scrollMappingMode: ScrollMappingMode;
   anchorRatio: number;
   showMeasureHighlight: boolean;
@@ -67,6 +69,7 @@ export interface EditableProjectSnapshot {
   sound: SoundSettings;
   externalAudio: ExternalAudioSnapshot | null;
   visual: VisualAppearanceState;
+  output: OutputSettings;
 }
 
 export interface S2vScoreSourceRef {
@@ -205,7 +208,7 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
   if (root.format !== S2V_PROJECT_FORMAT) {
     throw new Error('不是有效的 Score2Video 工程文件（缺少 format 标识）。');
   }
-  if (root.version !== 1 && root.version !== 2 && root.version !== 3 && root.version !== 4 && root.version !== S2V_PROJECT_VERSION) {
+  if (typeof root.version !== 'number' || !Number.isInteger(root.version) || root.version < 1 || root.version > S2V_PROJECT_VERSION) {
     throw new Error(`不支持的工程版本号：${String(root.version)}`);
   }
 
@@ -282,6 +285,7 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
 
   const rawVisual = assertRecord(rawSnap.visual ?? {}, 'visual');
   const visual: VisualAppearanceState = {
+    canvas: canvasSettings(root.version >= 6 ? rawVisual.canvas : undefined),
     videoMode: rawVisual.videoMode === 'overlayStrip' ? 'overlayStrip' : 'fullscreen',
     scrollMappingMode: rawVisual.scrollMappingMode === 'noteAligned' ? 'noteAligned' : 'measureUniform',
     anchorRatio: clampAnchorRatio(asFiniteNumber(rawVisual.anchorRatio, 0.25)),
@@ -338,6 +342,7 @@ export function parseS2vProject(rawJson: string): S2vProjectDocument {
       sound: readSound(rawSnap.sound, root.version < 4),
       countInBars: Math.min(16, Math.max(1, Math.round(asFiniteNumber(rawSnap.countInBars, 1)))),
       externalAudio,
+      output: outputSettings(root.version >= 6 ? rawSnap.output : undefined),
       visual
     }
   };

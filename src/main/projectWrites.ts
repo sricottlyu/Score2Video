@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { parseS2vProject, S2V_PROJECT_FORMAT } from '@core/project/s2vProjectFile';
+import { parseS2vProject, S2V_PROJECT_FORMAT, S2V_PROJECT_VERSION } from '@core/project/s2vProjectFile';
 import type { SavedProjectInfo } from '@shared/ipcTypes';
 
 export function pathKey(file: string): string {
@@ -71,7 +71,8 @@ async function keepLegacy(file: string, data: Buffer) {
   } catch {
     return;
   }
-  if (previous?.format !== S2V_PROJECT_FORMAT || ![1, 2, 3, 4].includes(previous.version)) return;
+  if (previous?.format !== S2V_PROJECT_FORMAT || !Number.isInteger(previous.version) ||
+      previous.version < 1 || previous.version >= S2V_PROJECT_VERSION) return;
   // 不覆盖旧版留档，即使用户之后又用旧软件重新编辑过该工程。
   const suffix = '.v' + previous.version + '.s2v';
   const legacy = file + suffix;

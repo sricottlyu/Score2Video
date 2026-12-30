@@ -95,7 +95,7 @@ app.once('browser-window-created', (_, win) => {
       await key('s');
       await wait('document.title.startsWith("演奏 1.s2v")');
       const original = JSON.parse(readFileSync(target(1), 'utf8'));
-      assert.equal(original.version, 5);
+      assert.equal(original.version, 6);
       assert(original.scoreSource.embedded.length > 100);
 
       await run(`document.querySelector('.timeline-play-btn').click()`);

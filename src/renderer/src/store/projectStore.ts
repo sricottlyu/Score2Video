@@ -1,4 +1,5 @@
 import { create, type StoreApi } from 'zustand';
+import { canvasSettings, outputSettings, type OutputSettings } from '@core/video/settings';
 import { defaultSound, type SoundSettings } from '@core/audio/mixSettings';
 import type { ProjectList, RecoveryCopy, SavedProjectInfo } from '@shared/ipcTypes';
 import type { EditableProjectSnapshot, ThemePreset, VisualAppearanceState } from '@core/project/s2vProjectFile';
@@ -51,6 +52,7 @@ export const THEME_PRESETS: Record<
 
 const INITIAL_VISUAL_STATE: VisualAppearanceState = {
   videoMode: 'fullscreen',
+  canvas: canvasSettings(),
   scrollMappingMode: 'measureUniform',
   anchorRatio: DEFAULT_ANCHOR_RATIO,
   showMeasureHighlight: true,
@@ -74,7 +76,8 @@ function createEmptySnapshot(): EditableProjectSnapshot {
     recordingImported: false,
     sound: defaultSound(),
     externalAudio: null,
-    visual: { ...INITIAL_VISUAL_STATE }
+    visual: { ...INITIAL_VISUAL_STATE },
+    output: outputSettings()
   };
 }
 
@@ -124,6 +127,7 @@ export interface ProjectStoreState extends TempoSelection, ProjectTiming {
   setCountInEnabled: (enabled: boolean) => void;
   setCountInBars: (bars: number) => void;
   updateVisual: (patch: Partial<VisualAppearanceState>, commit?: boolean) => void;
+  updateOutput: (patch: Partial<OutputSettings>, commit?: boolean) => void;
   updateSound: (patch: Partial<SoundSettings>, commit?: boolean) => void;
   applyThemePreset: (preset: Exclude<ThemePreset, 'custom'>) => void;
 
@@ -282,10 +286,17 @@ export const useProjectStore = create<ProjectStoreState>((set, get, api) => {
       edits.apply({ ...snapshot, sound: { ...snapshot.sound, ...patch } }, { commit });
     },
 
+    updateOutput: (patch, commit = true) => {
+      const snapshot = edits.baseFor(commit)?.snapshot;
+      if (!snapshot) return;
+      edits.apply({ ...snapshot, output: outputSettings({ ...snapshot.output, ...patch }) }, { commit });
+    },
+
     updateVisual: (patch, commit = true) => {
       const snapshot = edits.baseFor(commit)?.snapshot;
       if (!snapshot) return;
       const visual = { ...snapshot.visual, ...patch };
+      if (patch.canvas) visual.canvas = canvasSettings(patch.canvas);
       visual.anchorRatio = clampAnchorRatio(visual.anchorRatio);
       visual.overlayBackdropOpacity = Math.min(1, Math.max(0, visual.overlayBackdropOpacity));
       edits.apply({ ...snapshot, visual }, { commit });
