@@ -6,8 +6,9 @@ import { outputSettings } from '@core/video/settings';
 import { exportProfile, type ExportProfile } from '@core/video/exportProfile';
 import { EXPORT_CHANNELS as channels, type ExportRequest, type ExportStatus } from '@shared/export';
 import type { BankLibrary } from '../banks/library';
+import { protectClose } from '../windowClose';
 import { runInBackground } from './background';
-import { checkDestination, checkSpace, withDelivery } from './delivery';
+import { captureDestination, checkSpace, withDelivery } from './delivery';
 import { ExportSession } from './session';
 
 async function destination(window: BrowserWindow, request: ExportRequest, p: ExportProfile, directory: string) {
@@ -20,9 +21,8 @@ async function destination(window: BrowserWindow, request: ExportRequest, p: Exp
     properties: ['showOverwriteConfirmation']
   });
   if (selected.canceled || !selected.filePath) return null;
-  const file = selected.filePath;
-  checkDestination(file, p.format, request.snapshot.externalAudio?.filePath);
-  const volume = await statfs(path.dirname(file));
+  const target = await captureDestination(selected.filePath, p.format, request.snapshot.externalAudio?.filePath);
+  const volume = await statfs(path.dirname(target.file));
   if (!checkSpace(volume.bavail * volume.bsize, p)) {
     const answer = await dialog.showMessageBox(window, {
       type: 'warning', message: '磁盘可用空间小于预估用量',
@@ -31,7 +31,7 @@ async function destination(window: BrowserWindow, request: ExportRequest, p: Exp
     });
     if (answer.response !== 1) return null;
   }
-  return file;
+  return target;
 }
 
 export function registerExports(window: BrowserWindow, library: BankLibrary, renderer: string) {
@@ -40,6 +40,7 @@ export function registerExports(window: BrowserWindow, library: BankLibrary, ren
     if (!page.isDestroyed() && !page.isCrashed()) page.send(channels.status, status);
   };
   const session = new ExportSession(send);
+  const closing = protectClose(window, session);
   let choosing = false;
   // 首次让系统选择保存位置。全新或重定向过的用户配置可能没有「视频」目录。
   let directory = '';
@@ -48,6 +49,7 @@ export function registerExports(window: BrowserWindow, library: BankLibrary, ren
 
   page.ipc.on(channels.status, () => { if (session.status) send(session.status); });
   page.ipc.handle(channels.start, async (_, request: ExportRequest) => {
+    if (closing()) throw new Error('窗口正在关闭，请取消关闭后再导出。');
     if (session.busy || choosing) throw new Error('请等待当前导出结束。');
     choosing = true;
     try {
@@ -61,10 +63,10 @@ export function registerExports(window: BrowserWindow, library: BankLibrary, ren
       const banks = Array.from(ids, id => library.source(id));
       if (mix?.recording && (mix.recording.filePath !== snapshot.externalAudio?.filePath ||
           mix.recording.fingerprint !== snapshot.externalAudio.fingerprint)) throw new Error('请重新关联录音。');
-      const file = await destination(window, request, profile, directory);
-      if (!file || window.isDestroyed()) return false;
-      directory = path.dirname(file);
-      session.start(file, (signal, report) => withDelivery(file, signal,
+      const target = await destination(window, request, profile, directory);
+      if (!target || closing() || window.isDestroyed() || page.isCrashed()) return false;
+      directory = path.dirname(target.file);
+      session.start(target.file, (signal, report) => withDelivery(target, signal,
         files => runInBackground({ request, banks, profile, files, encoder,
           font: path.join(renderer, 'font/Bravura.otf') }, signal, report)));
       return true;
@@ -82,5 +84,4 @@ export function registerExports(window: BrowserWindow, library: BankLibrary, ren
     if (message) throw new Error(message);
   });
   window.once('closed', () => { void session.stop(); });
-  return session;
 }

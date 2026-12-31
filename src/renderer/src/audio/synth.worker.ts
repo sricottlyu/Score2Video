@@ -1,4 +1,5 @@
 import { SynthEngine } from '@core/audio/synthEngine';
+import { frameCount } from '@core/video/frameCount';
 import type { AudioBlock, WorkerCommand, WorkerReply } from './audioQueue';
 
 // 合成和 SF3 首次解压都在后台做。由音频线程直接补货，不依赖页面动画帧或定时器。
@@ -51,7 +52,7 @@ async function handle(command: WorkerCommand) {
       }
       for (const font of loaded) if (!plan.routes.some(r => r.font.id === font)) loaded.delete(font);
       engine.play(plan);
-      playing = { id, start, frame: 0, end: Math.round((plan.end - start) * rate) };
+      playing = { id, start, frame: 0, end: frameCount(plan.end - start, rate) };
       // 48 kHz 时预备约 85 ms，此后每播完一块才会生成下一块。
       for (let i = 0; i < 4; i++) sendBlock(id);
       postMessage({ id, loaded: [...loaded], errors } satisfies WorkerReply);

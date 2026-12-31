@@ -2,16 +2,14 @@ import { SoundBankLoader, SpessaSynthProcessor, type BasicPreset, type MIDIContr
 import { frameCount } from '../video/frameCount';
 import type { Click, PerformanceEvent } from './performancePlan';
 import type { VoiceRoute } from './voiceRoutes';
-import { clickSamples } from './clickSamples';
+import { clickSamples, clickWindow, type ClickGains } from './clickSamples';
 import { soundFontBank } from './mixSettings';
 
-export interface SynthPlan {
+export interface SynthPlan extends ClickGains {
   events: PerformanceEvent[];
   clicks: Click[];
   routes: VoiceRoute[];
   end: number;
-  countGain: number;
-  songGain: number;
 }
 
 interface Part {
@@ -191,16 +189,15 @@ export class SynthEngine {
     // 等待拍间隔可能比拍声短。同一块内所有起音都要叠加，下一块从尚未结束的第一拍续算。
     for (let index = this.nextClick; index < plan.clicks.length; index++) {
       const click = plan.clicks[index];
-      const frame = frameCount(click.time - time, this.rate);
-      if (frame >= length) break;
+      const { offset, first, end, gain } = clickWindow(click, plan, time, this.rate);
+      if (first >= length) break;
       const data = click.strong ? this.accent : this.weak;
-      const gain = click.countIn ? plan.countGain : plan.songGain;
-      for (let i = Math.max(0, frame); i < Math.min(length, frame + data.length); i++) {
-        const value = gain * data[i - frame];
+      for (let i = Math.max(0, first); i < Math.min(length, end); i++) {
+        const value = gain * data[i - offset];
         left[i] += value;
         right[i] += value;
       }
-      if (frame + data.length <= length) this.nextClick = index + 1;
+      if (end <= length) this.nextClick = index + 1;
     }
   }
 

@@ -14,7 +14,7 @@ import { exportProfile } from '@core/video/exportProfile';
 import type { ExportProgress, ExportRequest } from '@shared/export';
 import { DEMO_ROCK_SCORE_TEX } from '../../src/renderer/src/sample/demoRockScore';
 import { recordingHash } from '../../src/main/recordings';
-import { withDelivery } from '../../src/main/export/delivery';
+import { captureDestination, withDelivery } from '../../src/main/export/delivery';
 import { encode, writeChunk } from '../../src/main/export/ffmpeg';
 import { render } from '../../src/main/export/render';
 
@@ -71,7 +71,8 @@ describe.skipIf(!available)('本机 FFmpeg 编解码', () => {
     const file = path.join(dir, '成片.' + profile.format);
     const controller = new AbortController();
     let previous = 0;
-    await withDelivery(file, controller.signal, files => render({
+    const target = await captureDestination(file, profile.format);
+    await withDelivery(target, controller.signal, files => render({
       request, profile, files, banks: [], encoder,
       font: path.resolve('node_modules/@coderline/alphatab/dist/font/Bravura.otf')
     }, controller.signal, progress => {
@@ -132,7 +133,7 @@ describe.skipIf(!available)('本机 FFmpeg 编解码', () => {
   }, 30000);
 
   it('编码器异常和取消会终止编码，不会留下半成品', async () => {
-    const target = path.join(dir, '失败.mp4');
+    const target = await captureDestination(path.join(dir, '失败.mp4'), 'mp4');
     const c = new AbortController();
     async function* bytes() { yield new Uint8Array(65536); }
     await expect(withDelivery(target, c.signal, ({ output }) =>

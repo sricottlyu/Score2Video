@@ -52,6 +52,25 @@ function peak(samples: Float32Array) {
 }
 
 describe('导出声源与工程开关', () => {
+  it.each([
+    { start: .002, end: .1, audible: true },
+    { start: -.498, end: -.4, audible: true },
+    { start: .035 - .4 / 48000, end: .035, audible: true },
+    { start: .035, end: .1, audible: false },
+    { start: .1, end: .5, audible: false },
+    { start: .1, end: .5 + 1 / 48000, audible: false },
+    { start: .1, end: .5 + 1.2 / 48000, audible: true }
+  ])('仅拍声时预检与离线混音一致 · [$start, $end)', async ({ start, end, audible }) => {
+    const s = project();
+    s.sound.enabled = false;
+    const mix = prepareMix(s, demo, projectTiming(s), {
+      source: 'mix', countClick: start < 0, songClick: start >= 0
+    }, { start, end });
+    const samples = await render(mix, start, end, noBank);
+    expect(peak(samples) > 0).toBe(audible);
+    expect(mix.warnings.length === 0).toBe(audible);
+  });
+
   it('单选关闭的声源会报错，工程混音既不打开总开关也不读取无关资源', async () => {
     const s = project();
     s.sound.enabled = false;

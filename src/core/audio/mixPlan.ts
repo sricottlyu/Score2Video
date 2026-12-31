@@ -1,7 +1,8 @@
 import type { ProjectTiming } from '../project/projectTiming';
 import type { EditableProjectSnapshot, ExternalAudioSnapshot } from '../project/s2vProjectFile';
 import type { LoadedScoreBundle } from '../score/scoreLoader';
-import { requireSource, type AudioOptions } from './mixSettings';
+import { hasAudibleClick } from './clickSamples';
+import { MIX_RATE, requireSource, type AudioOptions } from './mixSettings';
 import type { SynthPlan } from './synthEngine';
 import { clickGains, clickPlan, performanceEvents } from './performancePlan';
 import { mixedVoiceRoutes, soundingRoutes } from './voiceRoutes';
@@ -33,7 +34,7 @@ export function prepareMix(
   const events = performance.filter(event => tracks.has(event.track));
   const plan = { routes, events, clicks, end: timing.renderEndSec, ...clickGains(sound) };
   const warnings: string[] = [];
-  if (source !== 'silent' && !routes.length && !recording && !clicks.some(c => c.time >= range.start && c.time < range.end)) {
+  if (source !== 'silent' && !routes.length && !recording && !hasAudibleClick(clicks, plan, range.start, range.end, MIX_RATE)) {
     warnings.push('没有可发声的音轨或节拍，导出音频将为静音。');
   }
   return { plan, recording, warnings };

@@ -1,3 +1,4 @@
+import { hasAudibleClick } from '@core/audio/clickSamples';
 import { clickGains, clickPlan, performanceEvents, type Click } from '@core/audio/performancePlan';
 import { mixedVoiceRoutes, type VoiceRoute } from '@core/audio/voiceRoutes';
 import type { SynthPlan } from '@core/audio/synthEngine';
@@ -127,7 +128,7 @@ export class PlaybackClock {
     const start = this.renderPosition();
     const end = Math.min(this.end ?? Infinity, renderEndSec);
     const clicks = this.metronome?.clicks ?? plan?.clicks ?? clickPlan(snapshot, tempoEngine);
-    const gains = clickGains(snapshot.sound, this.metronome?.gain);
+    const gains = plan && !this.metronome ? plan : clickGains(snapshot.sound, this.metronome?.gain);
     // 首次播放等合成就绪再同时启动录音与时钟。播放中改速沿用原点，录音保持原速。
     const begin = (lead = 0) => {
       if (this.origin === null) {
@@ -137,7 +138,7 @@ export class PlaybackClock {
       return this.origin + start;
     };
     if (!this.ctx || !canStream(this.ctx) || !scoreBundle ||
-        (!routes.length && !clicks.some(click => (click.countIn || gains.songGain > 0) && click.time >= start && click.time < end))) {
+        (!routes.length && !hasAudibleClick(clicks, gains, start, end, this.ctx.sampleRate))) {
       this.stream?.close();
       this.stream = undefined;
       begin();
@@ -147,7 +148,8 @@ export class PlaybackClock {
     const stream = this.stream ??= new SynthStream(this.ctx, this.warn);
     const play = async () => {
       const events = plan?.events ?? (routes.length ? performanceEvents(scoreBundle, tempoEngine) : []);
-      await stream.play({ events, routes, clicks, end, ...gains }, start, () => begin(0.015));
+      const { countGain, songGain } = gains;
+      await stream.play({ events, routes, clicks, end, countGain, songGain }, start, () => begin(0.015));
     };
     void play().catch(error => {
       if (revision === this.revision) this.warn(`合成播放失败 · ${String(error)}`);
