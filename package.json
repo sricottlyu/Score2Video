@@ -2,6 +2,7 @@
   "name": "score2video",
   "version": "0.1.0",
   "description": "面向摇滚乐队与乐手的横向滚动动态乐谱视频生成与音轨对齐桌面工具",
+  "author": "sricottlyu",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "main": "./out/main/index.js",
@@ -13,6 +14,11 @@
     "test": "vitest run",
     "test:desktop": "pnpm run build && electron tests/workstation.cjs",
     "test:recovery": "pnpm run build && electron tests/workstation.cjs --recovery",
+    "test:launch": "pnpm run build && node tests/launch.cjs",
+    "test:export": "pnpm run build && electron tests/export.cjs && electron tests/media.cjs && electron tests/sync.cjs",
+    "test:long": "pnpm run build && electron tests/sync.cjs --long",
+    "test:packaged": "node tests/packaged.cjs",
+    "dist:win": "pnpm run typecheck && pnpm run build && node scripts/package-win.cjs",
     "test:dev": "pnpm run dev --config tests/dev.config.mjs --entry tests/dev-start.cjs"
   },
   "dependencies": {
@@ -33,7 +39,9 @@
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^35.0.0",
+    "electron-builder": "26.18.0",
     "electron-vite": "^3.1.0",
+    "playwright-core": "1.66.1",
     "typescript": "^5.7.3",
     "vite": "^6.1.0",
     "vitest": "^3.0.7"

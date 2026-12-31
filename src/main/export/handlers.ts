@@ -41,7 +41,8 @@ export function registerExports(window: BrowserWindow, library: BankLibrary, ren
   };
   const session = new ExportSession(send);
   let choosing = false;
-  let directory = app.getPath('videos');
+  // 首次让系统选择保存位置。全新或重定向过的用户配置可能没有「视频」目录。
+  let directory = '';
   const encoder = app.isPackaged ? path.join(process.resourcesPath, 'tools', 'ffmpeg.exe')
     : process.env.S2V_FFMPEG || 'ffmpeg';
 
