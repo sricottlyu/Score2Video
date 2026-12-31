@@ -1,12 +1,11 @@
 import path from 'node:path';
 import { app, dialog, ipcMain, type BrowserWindow, type OpenDialogOptions } from 'electron';
 import {
-  IPC_CHANNELS as channels, type RecoveryCopy, type RecoveryRequest, type SaveProjectRequest
+  AUDIO_EXTENSIONS, SCORE_EXTENSIONS, IPC_CHANNELS as channels, type RecoveryCopy, type RecoveryRequest, type SaveProjectRequest
 } from '@shared/ipcTypes';
-import { AUDIO_EXTENSIONS, findRecording, readBinaryFile } from './recordings';
+import { findRecording, readBinaryFile } from './recordings';
 import { ProjectStorage } from './projectStorage';
 
-const SCORE_EXTENSIONS = ['gp', 'gpx', 'gp5', 'gp4', 'gp3', 'musicxml', 'xml', 'mxl'];
 const PROJECT_FILTER = [{ name: 'Score2Video 工程存档 (.s2v)', extensions: ['s2v'] }];
 
 export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): void {

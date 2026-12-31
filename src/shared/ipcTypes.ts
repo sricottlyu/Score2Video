@@ -1,5 +1,8 @@
 // 主进程与渲染进程共享的 IPC 通道名与数据结构定义
 
+export const SCORE_EXTENSIONS = ['gp', 'gpx', 'gp5', 'gp4', 'gp3', 'musicxml', 'xml', 'mxl'];
+export const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'];
+
 export const IPC_CHANNELS = {
   OPEN_SCORE_DIALOG: 'score2video:open-score-dialog',
   READ_FILE_BYTES: 'score2video:read-file-bytes',

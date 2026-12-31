@@ -3,7 +3,8 @@ import path from 'node:path';
 import type { Writable } from 'node:stream';
 import type { PreparedMix } from '@core/audio/mixPlan';
 import type { RecordingReader } from '@core/audio/offlineMix';
-import { AUDIO_EXTENSIONS, recordingHash } from '../recordings';
+import { AUDIO_EXTENSIONS } from '@shared/ipcTypes';
+import { recordingHash } from '../recordings';
 import { decodeArgs } from './codecs';
 
 // 不使用 shell，也不显示控制台。close 表示进程及两条管道均已结束，才能清理工作文件。

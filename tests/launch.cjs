@@ -1,7 +1,7 @@
 // node tests/launch.cjs。用多个真实 Electron 进程模拟资源管理器启动，所有读写使用同一份临时配置。
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { mkdtempSync, readFileSync, copyFileSync } = require('node:fs');
+const { mkdtempSync, readFileSync, copyFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { setTimeout: pause } = require('node:timers/promises');
@@ -127,7 +127,10 @@ async function testLaunch() {
 }
 
 if (!process.versions.electron) {
-  testLaunch().catch(error => { console.error(error, profile); process.exitCode = 1; });
+  testLaunch().then(() => {
+    // 只回收本次父进程新建的临时目录，失败时保留现场。
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }).catch(error => { console.error(error, profile); process.exitCode = 1; });
 } else {
   const { app } = electron;
   const stage = process.argv[2];

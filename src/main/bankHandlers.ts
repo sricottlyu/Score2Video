@@ -16,11 +16,10 @@ async function choose(event: IpcMainInvokeEvent, title: string, folder = false, 
   return result.canceled ? [] : result.filePaths;
 }
 
-export function registerBankHandlers(renderer: string) {
-  const portable = process.env.PORTABLE_EXECUTABLE_DIR;
+export function registerBankHandlers(renderer: string, portable?: string) {
   const fallback = defaultLibraryPath(process.env.LOCALAPPDATA || app.getPath('appData'), portable);
   const library = new BankLibrary(
-    path.join(renderer, 'builtin/MuseScore_General.sf3'), fallback, portable || app.getPath('userData')
+    path.join(renderer, 'builtin/MuseScore_General.sf3'), fallback, app.getPath('userData')
   );
 
   // 文件对话框切回、手动刷新和切换工程可能重叠。按请求顺序更新索引，播放独立读取上次完成的目录。

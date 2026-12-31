@@ -2,9 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
-import type { BinaryFilePayload } from '@shared/ipcTypes';
-
-export const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'];
+import { AUDIO_EXTENSIONS, type BinaryFilePayload } from '@shared/ipcTypes';
 
 export async function recordingHash(file: string, signal?: AbortSignal) {
   const hash = createHash('sha256');

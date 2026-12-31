@@ -1,11 +1,10 @@
 import type { ExternalAudioSnapshot } from '@core/project/s2vProjectFile';
 import { roundToMs } from '@core/timeline/magneticSnap';
 import { decodeAudioFileBytes } from '@renderer/audio/externalAudioPlayer';
-import type { BinaryFilePayload } from '@shared/ipcTypes';
+import { AUDIO_EXTENSIONS, SCORE_EXTENSIONS, type BinaryFilePayload } from '@shared/ipcTypes';
 import type { ProjectAccess } from './projectStore';
 import type { ProjectEdits } from './projectEdits';
 
-export const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg', 'aac', 'm4a'];
 export type Media = Omit<BinaryFilePayload, 'filePath'> & { filePath: string | null };
 export const desktop = () => globalThis.window?.score2videoApi;
 
@@ -15,8 +14,8 @@ export async function selectMedia(kind: 'score' | 'audio'): Promise<Media | null
   const file = await new Promise<File | null>(resolve => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = kind === 'audio' ? AUDIO_EXTENSIONS.map(ext => '.' + ext).join(',') :
-      '.gp,.gpx,.gp5,.gp4,.gp3,.musicxml,.xml,.mxl';
+    const extensions = kind === 'audio' ? AUDIO_EXTENSIONS : SCORE_EXTENSIONS;
+    input.accept = extensions.map(ext => '.' + ext).join(',');
     input.onchange = () => resolve(input.files?.[0] ?? null);
     input.oncancel = () => resolve(null);
     input.click();

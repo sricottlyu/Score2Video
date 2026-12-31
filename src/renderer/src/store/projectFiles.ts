@@ -1,9 +1,9 @@
 import type { StoreApi } from 'zustand';
 import type { EditableProjectSnapshot } from '@core/project/s2vProjectFile';
-import type { LoadedProjectPayload, RecoveryCopy } from '@shared/ipcTypes';
+import { AUDIO_EXTENSIONS, type LoadedProjectPayload, type RecoveryCopy } from '@shared/ipcTypes';
 import { demoMedia, emptyProject, restoreProject, startProject, type LoadedProject } from './projectArchive';
 import type { ProjectEdits } from './projectEdits';
-import { AUDIO_EXTENSIONS, createAudioImports, desktop, droppedMedia, selectMedia, type Media } from './projectMedia';
+import { createAudioImports, desktop, droppedMedia, selectMedia, type Media } from './projectMedia';
 import { createPersistence, projectName } from './projectPersistence';
 import type { ProjectAccess, ProjectStoreState } from './projectStore';
 
