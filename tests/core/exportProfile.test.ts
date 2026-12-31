@@ -6,11 +6,11 @@ import { outputSettings } from '@core/video/settings';
 import { encodeArgs } from '../../src/main/export/codecs';
 
 const sheet = { height: 220, band: null, badges: [] };
-function project() {
+function project(output?: unknown) {
   return parseS2vProject(JSON.stringify({
     format: S2V_PROJECT_FORMAT, version: S2V_PROJECT_VERSION,
     scoreSource: { kind: 'demo', embedded: 'YWJj' },
-    snapshot: { initialBpm: 120, measures: [{ numerator: 4, denominator: 4 }], sound: defaultSound() }
+    snapshot: { initialBpm: 120, measures: [{ numerator: 4, denominator: 4 }], sound: defaultSound(), output }
   })).snapshot;
 }
 
@@ -35,20 +35,54 @@ it('全段、无声和仅合成使用完全相同的帧轴，拍声单独跟随�
   expect(() => exportProfile(p, sheet)).toThrow(/录音/);
 });
 
-it('透明横条默认无声，切换格式时音轨与容器匹配，WAV 不依赖谱面绘制', () => {
+it('透明横条默认无声 WebM，异常的格式值同样回落到 VP9，带声时使用 Opus', () => {
   const p = project();
   p.visual.videoMode = 'overlayStrip';
   const strip = exportProfile(p, sheet);
-  expect(strip).toMatchObject({ format: 'mov', width: 1920, height: 368, audioCodec: null, transparent: true });
-  expect(encodeArgs(strip)).toContain('yuva444p10le');
+  expect(strip).toMatchObject({ format: 'webm', videoCodec: 'libvpx-vp9', width: 1920, height: 368,
+    audioCodec: null, transparent: true });
+  expect(encodeArgs(strip)).toContain('yuva420p');
+  expect(outputSettings({ stripFormat: '-vf' }).stripFormat).toBe('webm');
   p.output.stripSource = 'mix';
-  expect(exportProfile(p, sheet).audioCodec).toBe('pcm_s24le');
+  expect(exportProfile(p, sheet).audioCodec).toBe('libopus');
+});
+
+it.each([
+  ['mov-png', 'png', 'rgba'],
+  ['mov', 'prores_ks', 'yuva444p10le']
+] as const)('工程读回 %s 时使用相应的透明 MOV 编码，和全屏 MOV 互不影响', (id, codec, pixels) => {
+  const p = project({ stripFormat: id, stripSource: 'mix', fullFormat: 'mov' });
+  p.visual.videoMode = 'overlayStrip';
+  const strip = exportProfile(p, sheet);
+  expect(strip).toMatchObject({ format: 'mov', videoCodec: codec, audioCodec: 'pcm_s24le', transparent: true });
+  const args = encodeArgs(strip, '声音.raw');
+  expect(args[args.indexOf('-pix_fmt') + 1]).toBe(pixels);
+  expect(args).not.toContain('-crf');
+  p.output.quality = 'best';
+  expect(exportProfile(p, sheet).estimatedBytes).toBe(strip.estimatedBytes);
   p.output.movAudio = 'aac';
   expect(exportProfile(p, sheet).audioCodec).toBe('aac');
-  p.output.stripFormat = 'webm';
+  p.visual.videoMode = 'fullscreen';
+  p.output.movAudio = 'pcm';
+  expect(exportProfile(p, sheet)).toMatchObject({ format: 'mov', videoCodec: 'libx264',
+    audioCodec: 'aac', transparent: false });
+});
+
+it('同一透明画面按实际编码分别估算体积', () => {
+  const p = project();
+  p.visual.videoMode = 'overlayStrip';
   const webm = exportProfile(p, sheet);
-  expect(webm.audioCodec).toBe('libopus');
-  expect(encodeArgs(webm)).toContain('yuva420p');
+  p.output.stripFormat = 'mov-png';
+  const png = exportProfile(p, sheet);
+  p.output.stripFormat = 'mov';
+  const prores = exportProfile(p, sheet);
+  expect(png.estimatedBytes).toBeGreaterThan(webm.estimatedBytes);
+  expect(png.estimatedBytes).toBeLessThan(prores.estimatedBytes);
+});
+
+it('WAV 不依赖谱面绘制和当前视频格式', () => {
+  const p = project();
+  p.visual.videoMode = 'overlayStrip';
   p.output.kind = 'wav';
   const wav = exportProfile(p, null);
   expect(wav.format).toBe('wav');

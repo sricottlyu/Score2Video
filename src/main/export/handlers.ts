@@ -17,7 +17,7 @@ async function destination(window: BrowserWindow, request: ExportRequest, p: Exp
   const selected = await dialog.showSaveDialog(window, {
     title: '导出' + label,
     defaultPath: path.join(directory, name + ' - ' + label + '.' + p.format),
-    filters: [{ name: label + ' · ' + p.format.toUpperCase(), extensions: [p.format] }],
+    filters: [{ name: label + ' · ' + p.formatLabel, extensions: [p.format] }],
     properties: ['showOverwriteConfirmation']
   });
   if (selected.canceled || !selected.filePath) return null;

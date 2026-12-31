@@ -94,7 +94,7 @@ export function ExportDialog({ sheet, close }: { sheet: VideoSheet | null; close
       <footer className="export-footer">
         <div className="export-summary">
           {profile && <div>
-            <strong>{profile.format.toUpperCase()}</strong>
+            <strong>{profile.formatLabel}</strong>
             {!wav && <span>{profile.width} × {profile.height} · {profile.fps} fps</span>}
             <span>{audioLabel}{sound ? ' · 48 kHz' : ''}</span>
             <span>{formatTimeMs(profile.duration)}</span>

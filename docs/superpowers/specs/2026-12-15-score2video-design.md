@@ -47,7 +47,7 @@
 8. **内置音源合成与分轨混音台**：内置开源合规的高质量摇滚基础 `SoundFont`（`.sf2` / `.sf3`）音源库，支持加载用户自定义 `.sf2` / `.sf3` 音源文件；提供合成音源总开关以及分轨音量、静音、独奏控制（可轻松导出隐去某件乐器的跟练伴奏视频）。
 9. **双模式高清离线视频导出**：默认 `60fps`（可选 `30fps`），采用离线逐帧精确渲染管道编码：
    - **全屏视频模式**：默认输出 `.mp4 (H.264)`（兼容 `.mkv`、`.mov`），支持 `1080p`、`2K`、`4K` 及自定义分辨率。
-   - **叠加横条模式（真透明背景）**：输出原生携带透明通道的 `.mov (Apple ProRes 4444)`（默认）或 `.webm (VP9 Alpha)`；支持调节谱条衬底卡片的不透明度（`0%` 纯透明悬空至 `100%` 实心底板，默认 `70%`）以及自定义谱线、品格数字和音符颜色（内置亮色/暗色主题预设）。
+   - **叠加横条模式（真透明背景）**默认输出 `.webm (VP9 Alpha)`，也可选 `.mov (PNG)` 或 `.mov (Apple ProRes 4444)`。支持调节谱条衬底的不透明度（`0%` 完全透明至 `100%` 完全不透明，默认 `70%`）以及自定义谱线、品格数字和音符颜色（内置亮色和暗色主题预设）。
 
 ### 2.2 非目标（首版明确不做）
 1. **不做音符级制谱与改谱器**：不提供在软件内增删音符、修改品格数字或添加推弦记号的功能（曲谱内容本身的修改在制谱软件中完成）。
@@ -110,7 +110,7 @@ flowchart LR
     subgraph Engine["主进程离线渲染与音频管线 (Node.js + 原生模块)"]
         E1["离线混音器<br/>(SoundFont 变速重算合成 + 节拍器采样 + 外部音频毫秒混音)"]
         E2["高清谱面分块光栅化<br/>(@coderline/alphaskia 原生 RGBA 透明长卷切片)"]
-        E3["逐帧合成与编码管道<br/>(60fps 视口裁切叠加 → FFmpeg MP4 / ProRes 4444 MOV / WebM)"]
+        E3["逐帧合成与编码管道<br/>(60fps 视口裁切叠加 → FFmpeg MP4 / WebM / MOV（PNG 或 ProRes 4444）)"]
     end
 
     UI <--> Core
@@ -194,7 +194,7 @@ flowchart LR
    - 一首 5 分钟的摇滚曲目横向拉直后总宽度可达数万至十余万像素，单张巨型纹理会超出显存上限；因此导出器利用 `alphaTab` 原生支持的分块渲染回调（`partialRenderFinished` + `@coderline/alphaskia`），将整条透明底高清谱面切分为固定宽度的内存图像分片。
    - 逐帧合成器按 `60fps`（或 `30fps`）遍历每一帧时间戳 $t_k = k / \text{fps}$，反查拍位置 $s(t_k)$ 与像素坐标 $X(s(t_k))$，仅拼接当前视口命中的 1~2 张相邻谱面瓦片，叠加衬底卡片、当前小节高亮框、游标线、左侧轨道角标与顶部视觉节拍器，将原始 `RGBA` 帧字节流经标准输入管道直传 `FFmpeg`：
      - **全屏模式**：默认编码为 `H.264`（`yuv420p`，`.mp4` / `.mkv` / `.mov`）配 `AAC` 高码率音频。
-     - **透明叠加横条模式**：自动切换并锁定在支持透明通道的格式——默认 `.mov`（`prores_ks -profile:v 4444 -pix_fmt yuva444p10le` 配无损 `PCM` / `AAC` 音频），可选 `.webm`（`libvpx-vp9 -pix_fmt yuva420p`）。
+     - **透明叠加横条模式**默认使用 `.webm`（`libvpx-vp9 -pix_fmt yuva420p`），可选 `.mov` 的无损 PNG（`png -pix_fmt rgba`）或 ProRes 4444（`prores_ks -profile:v 4444 -pix_fmt yuva444p10le`）。默认无声，WebM 可附 Opus，两种 MOV 均可附 PCM 或 AAC。
    - 导出过程提供实时进度条、预计剩余时间与随时取消按钮。
 
 ---
@@ -255,7 +255,7 @@ Existing workflows suffer from major pain points:
 8. **Built-in SoundFont Synthesis & Per-Track Mixer**: Bundle a permissive, high-quality open-source rock `SoundFont` (`.sf2` / `.sf3`) bank and support loading custom `.sf2` / `.sf3` files; provide a master synth toggle plus per-track Volume, Mute, and Solo controls (enabling instant export of minus-one backing track playthrough videos).
 9. **Dual-Mode High-Frame-Rate Offline Video Export**: Default `60fps` (`30fps` optional) deterministic offline rendering pipeline:
    - **Full-Screen Video Mode**: Export `.mp4 (H.264)` by default (plus `.mkv`, `.mov`) at `1080p`, `2K`, `4K`, or custom resolutions.
-   - **Overlay Horizontal Strip Mode (True Transparent Background)**: Automatically switch to alpha-capable formats—`.mov (Apple ProRes 4444)` by default or `.webm (VP9 Alpha)`—with an adjustable backdrop card opacity slider (`0%` pure floating notation to `100%` solid backdrop, default `70%`) and customizable staff line, fret number, and note colors (with light/dark presets).
+   - **Overlay Horizontal Strip Mode (True Transparent Background)** defaults to `.webm (VP9 Alpha)` with `.mov (PNG)` and `.mov (Apple ProRes 4444)` as alternatives. The backdrop opacity ranges from `0%` (transparent) to `100%` (opaque) and defaults to `70%`. Staff lines, fret numbers and notes have customizable colors with built-in light and dark themes.
 
 ### 2.2 Non-Goals (Explicitly Out of Scope for v1)
 1. **No Note-Level Score Authoring**: Modifying pitches, fret numbers, or adding musical articulations is out of scope (authoring happens in dedicated notation tools).
@@ -318,7 +318,7 @@ flowchart LR
     subgraph Engine["Main Process Offline Audio/Video Pipeline (Node.js + Native)"]
         E1["Offline Audio Mixer<br/>(Tempo-Remapped SoundFont Synth + Metronome Clicks + External Audio)"]
         E2["Tiled High-Res Score Rasterizer<br/>(@coderline/alphaskia Native RGBA Transparent Tiles)"]
-        E3["Frame Compositor & Encoder Pipe<br/>(60fps Viewport Blit + Overlays → FFmpeg MP4 / ProRes 4444 MOV / WebM)"]
+        E3["Frame Compositor & Encoder Pipe<br/>(60fps Viewport Blit + Overlays → FFmpeg MP4 / WebM / MOV (PNG or ProRes 4444))"]
     end
 
     UI <--> Core
@@ -402,7 +402,7 @@ flowchart LR
    - Because a 5-minute horizontal score can span 50,000+ pixels in width (exceeding single-texture GPU limits), the exporter uses `@coderline/alphaskia`'s chunked rendering (`partialRenderFinished`) to rasterize the transparent score into bounded-width `RGBA` image tiles in memory.
    - For every frame $k$ at `60fps` (`30fps` optional), the compositor computes $t_k = k / \text{fps} \to s(t_k) \to X(s(t_k))$, blits only the 1–2 intersecting score tiles onto the target frame buffer, draws backdrop cards, measure highlights, playhead cursor, track badges, and visual metronome dots, and streams raw `RGBA` bytes directly into `FFmpeg` via `stdin`:
      - **Full-Screen Mode**: Encodes `H.264` (`yuv420p`, `.mp4` / `.mkv` / `.mov`) + high-bitrate `AAC` audio.
-     - **Transparent Overlay Strip Mode**: Locks format selection to alpha-preserving containers—`.mov` (`prores_ks -profile:v 4444 -pix_fmt yuva444p10le` + `PCM` / `AAC` audio) by default, or `.webm` (`libvpx-vp9 -pix_fmt yuva420p`).
+     - **Transparent Overlay Strip Mode** defaults to `.webm` (`libvpx-vp9 -pix_fmt yuva420p`). Both lossless PNG (`png -pix_fmt rgba`) and ProRes 4444 (`prores_ks -profile:v 4444 -pix_fmt yuva444p10le`) are available in `.mov`. Strips default to silence. WebM supports optional Opus and both MOV options support PCM or AAC.
    - Displays live export progress, estimated time remaining, and a cancel button.
 
 ---

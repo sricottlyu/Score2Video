@@ -3,6 +3,21 @@ import type { ExportProfile } from '@core/video/exportProfile';
 
 const pcm = ['-f', 'f32le', '-ar', String(MIX_RATE), '-ac', '2'];
 
+function videoArgs(codec: NonNullable<ExportProfile['videoCodec']>, quality: ExportProfile['quality']): string[] {
+  switch (codec) {
+    case 'libx264':
+      return ['-preset', 'veryfast', '-crf', { standard: '22', high: '18', best: '14' }[quality], '-pix_fmt', 'yuv420p'];
+    case 'libvpx-vp9':
+      return ['-pix_fmt', 'yuva420p', '-auto-alt-ref', '0', '-row-mt', '1', '-deadline', 'good',
+        '-cpu-used', '4', '-b:v', '0', '-crf', { standard: '32', high: '24', best: '16' }[quality]];
+    case 'png':
+      // 直接封装 RGBA 帧。谱面含大块纯色，关闭行预测可减小体积，压缩级别不改变像素。
+      return ['-pix_fmt', 'rgba', '-pred', 'none', '-compression_level', '7'];
+    case 'prores_ks':
+      return ['-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-alpha_bits', '16', '-vendor', 'apl0'];
+  }
+}
+
 // 命令行只由受限选项生成。文件名作为独立参数传递，不经过命令解释器。
 export function encodeArgs(p: ExportProfile, mix?: string): string[] {
   const args: string[] = ['-filter_threads', '2'];
@@ -10,17 +25,7 @@ export function encodeArgs(p: ExportProfile, mix?: string): string[] {
     args.push('-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', p.width + 'x' + p.height,
       '-framerate', String(p.fps), '-i', 'pipe:0');
     if (mix && p.audioCodec) args.push(...pcm, '-i', mix);
-    args.push('-map', '0:v:0', '-c:v', p.videoCodec, '-threads:v', '4');
-    if (p.videoCodec === 'libx264') {
-      const crf = { standard: '22', high: '18', best: '14' }[p.quality];
-      args.push('-preset', 'veryfast', '-crf', crf, '-pix_fmt', 'yuv420p');
-    } else if (p.videoCodec === 'prores_ks') {
-      args.push('-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-alpha_bits', '16', '-vendor', 'apl0');
-    } else {
-      const crf = { standard: '32', high: '24', best: '16' }[p.quality];
-      args.push('-pix_fmt', 'yuva420p', '-auto-alt-ref', '0', '-row-mt', '1', '-deadline', 'good',
-        '-cpu-used', '4', '-b:v', '0', '-crf', crf);
-    }
+    args.push('-map', '0:v:0', '-c:v', p.videoCodec, '-threads:v', '4', ...videoArgs(p.videoCodec, p.quality));
   } else {
     args.push(...pcm, '-i', 'pipe:0', '-rf64', 'auto');
   }

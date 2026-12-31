@@ -8,7 +8,8 @@
 
 ## 画面与声音
 
-- 全屏默认 1920×1080、60 帧每秒、H.264 与 AAC 的 MP4，可选 MKV、MOV、30 帧每秒、2560×1440、3840×2160、竖屏及自定义偶数尺寸。透明默认紧凑横条、无声、ProRes 4444 的 MOV，可附 PCM 或 AAC。WebM 用 VP9 透明通道和可选 Opus，提示部分解码器会忽略透明。完整透明画幅默认贴底，横条高自动适配也能手设。保留原生署名与直角通栏衬底，默认不透明度 70%。棋盘格、翻谱滑条和编辑按钮只在编辑器显示。
+- 全屏默认 1920×1080、60 帧每秒、H.264 与 AAC 的 MP4，可选 MKV、MOV、30 帧每秒、2560×1440、3840×2160、竖屏及自定义偶数尺寸。
+- 透明横条默认紧凑、无声，使用 WebM · VP9 Alpha，可附 Opus，提示部分解码器会忽略透明。另可选 MOV · PNG 或 MOV · ProRes 4444，两者均可附 PCM 或 AAC。PNG 逐帧无损保存 RGBA，封装为单个 MOV 文件。已有工程沿用保存的格式。完整透明画幅默认贴底，横条高自动适配也能手设。保留原生署名与直角通栏衬底，默认不透明度 70%。棋盘格、翻谱滑条和编辑按钮只在编辑器显示。
 - 按目标画布排版，窗口只缩放预览。预览、导出共用拍位、摄像机、可见轨道、谱表、颜色和图层几何。调整谱面大小、纵向位置、边距、游标粗细与颜色、高亮颜色和透明度、角标和拍灯的大小及位置。自由翻谱只改变编辑视角，拖动导出预览不改工程游标。
 - 沿用工程混音，也可单独选录音、合成或无声。预备和曲中拍声可分别选择，默认跟随工程，等待提示按曲中设置。单独输出 48 kHz 立体声 WAV。独奏只影响已绑定的合成轨。禁用声音不移动画面或裁切范围。缺少所需录音或音源时提示重新关联，主动静音或无声输出不检查无关资源，未绑定音色不推测。
 - 首拍固定在工程零秒。全曲范围沿用工程预备拍、谱前录音、裁剪、谱尾和合成余韵。时间范围以工程秒计，含入点不含出点，支持负时间、数字输入与时间轴拖动。小节范围按当前展开顺序，从一开始编号，包含两端小节，界面说明原谱编号。小节线使用停留恢复后的首拍。局部导出还原跨入点的延音和控制器。无额外片头、后延或时间拉伸。演奏顺序、变速、停留和录音偏移以已确认的编辑为准。
@@ -36,7 +37,8 @@ The timing, scrolling, performance and instrument rules in the [original design]
 
 ## Picture and sound
 
-- Full screen defaults to 1920×1080, 60 fps and H.264 with AAC in MP4. Offer MKV, MOV, 30 fps, 2560×1440, 3840×2160, portrait and custom even sizes. Transparent output defaults to a compact silent ProRes 4444 MOV with optional PCM or AAC. WebM uses VP9 alpha with optional Opus and warns that some decoders ignore transparency. Default to bottom placement on a transparent full canvas. Support automatic and explicit strip heights. Preserve native attribution and an edge-to-edge square backdrop at 70% opacity by default. Checkerboards, navigation and editing controls stay in the editor.
+- Full screen defaults to 1920×1080, 60 fps and H.264 with AAC in MP4. Offer MKV, MOV, 30 fps, 2560×1440, 3840×2160, portrait and custom even sizes.
+- Transparent strips default to compact, silent WebM · VP9 Alpha with optional Opus. Warn that some decoders ignore alpha. Offer MOV · PNG and MOV · ProRes 4444 with optional PCM or AAC. PNG preserves every RGBA frame losslessly in a single MOV file. Existing projects retain their saved selection. Default to bottom placement on a transparent full canvas. Support automatic and explicit strip heights. Preserve native attribution and an edge-to-edge square backdrop at 70% opacity by default. Checkerboards, navigation and editing controls stay in the editor.
 - Lay out at the target canvas size and scale the preview to the window. Preview and output share beat mapping, camera, visible tracks, staves, colors and overlay geometry. Adjust score scale, vertical placement, margins, cursor thickness and color, highlight color and opacity, and badge and meter sizes and positions. Browsing affects only the editing view. Scrubbing the export preview leaves the project playhead alone.
 - Use the project mix, recording only, synthesis only or silent video. Count-in and song clicks are independently selectable, following project settings by default. Wait cues follow the song setting. Provide standalone 48 kHz stereo WAV. Solo affects bound instrument tracks only. Disabling sound never moves or trims the picture. Request relinking for missing required assets, ignore unused resources for muted or silent output and never guess unbound presets.
 - Beat one stays at project time zero. Full length uses the project count-in, retained early recording, trims, score end and instrument tail. Time ranges use project seconds including negative values, with inclusive entry and exclusive exit, numeric input and timeline handles. Bar ranges are one-based and inclusive in the current expanded order, with source labels. Barlines refer to the first beat after a hold. Partial renders preserve sustained notes and controller state across the cut. Add no extra lead, tail or stretching. Use committed order, tempo edits, holds and recording offset.

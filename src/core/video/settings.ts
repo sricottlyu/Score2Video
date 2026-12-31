@@ -40,6 +40,17 @@ export function canvasSettings(value?: unknown) {
 
 export type CanvasSettings = ReturnType<typeof canvasSettings>;
 
+// 工程保存选项 ID，成片后缀取 format。已有工程的 mov 仍指向 ProRes 4444。
+export const STRIP_FORMATS = [
+  { id: 'webm', format: 'webm', videoCodec: 'libvpx-vp9', label: 'WebM · VP9 Alpha' },
+  { id: 'mov-png', format: 'mov', videoCodec: 'png', label: 'MOV · PNG' },
+  { id: 'mov', format: 'mov', videoCodec: 'prores_ks', label: 'MOV · ProRes 4444' }
+] as const;
+
+export function stripPreset(id: unknown) {
+  return STRIP_FORMATS.find(preset => preset.id === id) ?? STRIP_FORMATS[0];
+}
+
 export function outputSettings(value?: unknown) {
   const v = record(value);
   const click = (value: unknown) => typeof value === 'boolean' ? value : null;
@@ -47,7 +58,7 @@ export function outputSettings(value?: unknown) {
     kind: oneOf(v.kind, ['video', 'wav']),
     fps: v.fps === 30 ? 30 as const : 60 as const,
     fullFormat: oneOf(v.fullFormat, ['mp4', 'mkv', 'mov']),
-    stripFormat: oneOf(v.stripFormat, ['mov', 'webm']),
+    stripFormat: stripPreset(v.stripFormat).id,
     movAudio: oneOf(v.movAudio, ['pcm', 'aac']),
     quality: oneOf(v.quality, ['high', 'standard', 'best']),
     fullSource: oneOf(v.fullSource, ['mix', 'recording', 'synth', 'silent']),

@@ -8,6 +8,7 @@ require('./desktop/exportHarness.cjs')(async ({
 }) => {
   const heading = '.export-summary';
   const text = selector => run('document.querySelector(' + JSON.stringify(selector) + ').innerText');
+  const field = name => run('document.querySelector(".export-dialog [name=' + name + ']")?.value ?? null');
   const head = () => text('.timeline-timecode strong');
   const time = await head();
   await open();
@@ -40,23 +41,46 @@ require('./desktop/exportHarness.cjs')(async ({
   decode(['-i', full.file, '-ss', '0.4', '-frames:v', '1', local('预览与合成.png')]);
   console.log('Ctrl+E、独立试听、取消选址、后台继续编辑与冻结画面通过');
   await open();
-  assert.equal(await run('document.querySelector(".export-dialog [name=source]").value'), 'silent');
+  assert.equal(await field('source'), 'silent');
+  assert.equal(await field('format'), 'webm');
+  assert.equal(await field('quality'), 'high');
+  assert.match(await text(heading), /WebM · VP9 Alpha/);
   await set('heightMode', 'fixed');
   await set('stripHeight', 120);
   await wait('document.querySelector(".export-dialog .video-fit-note")');
+  await set('format', 'mov-png');
+  assert.equal(await field('quality'), null);
+  assert.equal(await field('movAudio'), null);
+  await set('source', 'mix');
+  assert.equal(await field('movAudio'), 'pcm');
+  await set('movAudio', 'aac');
+  await set('format', 'mov');
+  assert.equal(await field('movAudio'), 'aac');
+  assert.match(await text(heading), /MOV · ProRes 4444/);
   await set('format', 'webm');
+  assert.equal(await field('movAudio'), null);
+  assert.match(await text(heading), /Opus/);
+  await set('format', 'mov-png');
+  await set('source', 'silent');
   await click('.export-range .segmented-control button:nth-child(3)');
   await set('from', 2);
   await set('to', 3);
   await click('[aria-label="关闭导出"]');
   const persisted = await save();
   assert.deepEqual(persisted.snapshot.output.range, {kind:'bars', from:2, to:3});
+  assert.equal(persisted.snapshot.output.stripFormat, 'mov-png');
   assert.equal(persisted.snapshot.visual.canvas.stripHeight, 120);
   await load('重开', s => Object.assign(s, persisted.snapshot));
   await open();
-  assert.equal(await run('document.querySelector(".export-dialog [name=format]").value'), 'webm');
-  assert.equal(await run('document.querySelector(".export-dialog [name=from]").value'), '2');
-  await click('[aria-label="关闭导出"]');
+  assert.equal(await field('format'), 'mov-png');
+  assert.match(await text(heading), /MOV · PNG/);
+  assert.equal(await field('from'), '2');
+  const pngFile = '无损透明谱条.mov';
+  await submit(pngFile);
+  const png = await finish(pngFile);
+  assert.equal(png.streams.length, 1);
+  assert.deepEqual([png.streams[0].codec_name, png.streams[0].pix_fmt, png.streams[0].height], ['png', 'rgba', 120]);
+  console.log('默认 WebM、两种透明 MOV 的音频选项、PNG 工程重开与无声成片通过');
   await load('高亮层次', s => {
     s.visual.highlightColor = '#ff0000ff';
     s.visual.showMeasureHighlight = true;
@@ -92,6 +116,7 @@ require('./desktop/exportHarness.cjs')(async ({
   // 1.2 秒的 1080p60 透明 MOV 预估约 100 MiB，仅模拟空间查询，不填满实际磁盘。
   await load('空间警告', s => {
     s.visual.videoMode = 'overlayStrip';
+    s.output.stripFormat = 'mov';
     s.output.range = { kind: 'time', start: 0, end: 1.2 };
   });
   await open();

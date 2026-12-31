@@ -124,12 +124,16 @@ require('./desktop/exportHarness.cjs')(async ({ load, open, submit, finish, loca
   });
   assert.equal(webm.streams[0].height, 240);
   assert.equal(webm.streams[1].codec_name, 'opus');
-  const mov = await produce('透明和压缩音轨', 'mov', s => {
-    edit(s, -.5);
-    s.output.movAudio = 'aac';
-    s.output.range.end = -.2;
-  });
-  assert.equal(mov.streams[1].codec_name, 'aac');
+  for (const [id, codec] of [['mov', 'prores'], ['mov-png', 'png']]) {
+    const mov = await produce('透明和压缩音轨-' + codec, 'mov', s => {
+      edit(s, -.5);
+      s.output.stripFormat = id;
+      s.output.movAudio = 'aac';
+      s.output.range.end = -.2;
+    });
+    assert.equal(mov.streams[0].codec_name, codec);
+    assert.equal(mov.streams[1].codec_name, 'aac');
+  }
   for (const [width, height] of [[3840,2160],[1080,1920]]) {
     const video = await produce('分辨率-' + width, 'mp4', s => {
       Object.assign(s.visual.canvas, { width, height });

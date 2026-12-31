@@ -22,8 +22,9 @@ function environment(profile) {
   };
 }
 
-function checkMedia(exe, file, alpha) {
-  const decode = args => execFileSync(exe, ['-v', 'error', '-i', file, ...args, 'pipe:1'],
+function checkMedia(exe, file, decoder) {
+  // 通过指定的解码器核对实际编码。VP9 需要 libvpx 才会读出透明层。
+  const decode = args => execFileSync(exe, ['-v', 'error', '-c:v', decoder, '-i', file, ...args, 'pipe:1'],
     { windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
   const buffer = decode(['-vn', '-f', 'f32le']);
   const samples = new Float32Array(buffer.buffer, buffer.byteOffset, buffer.length / 4);
@@ -31,7 +32,7 @@ function checkMedia(exe, file, alpha) {
   const video = decode(['-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba']);
   assert.equal(video.length, 640 * 360 * 4);
   const alphaByte = video[3];
-  assert(alpha ? alphaByte < 3 : alphaByte === 255);
+  assert(decoder === 'h264' ? alphaByte === 255 : alphaByte < 3);
   let ink = 0;
   for (let i = 0; i < video.length; i += 4) {
     if (video[i] < 120 && video[i + 3] > 200) ink++;
@@ -42,7 +43,7 @@ function checkMedia(exe, file, alpha) {
 async function exercise(folder, portable) {
   const label = portable ? '便携版' : '安装版';
   const profile = path.join(root, label + '配置');
-  const file = path.join(root, label + (portable ? '.mp4' : '.mov'));
+  const base = path.join(root, label);
   fs.mkdirSync(profile);
   const app = await _electron.launch({
     executablePath: path.join(folder, 'Score2Video.exe'), cwd: folder, timeout: 30000,
@@ -55,16 +56,17 @@ async function exercise(folder, portable) {
     page.on('pageerror', error => console.error(error.message));
     page.on('console', msg => { if (msg.type() === 'error') console.error(msg.text().slice(0, 380)); });
     await page.context().setOffline(true);
-    const state = await app.evaluate(({ app, BrowserWindow, dialog }, { project, file }) => {
+    const state = await app.evaluate(({ app, BrowserWindow, dialog }, { project, base }) => {
       const win = BrowserWindow.getAllWindows()[0];
       win.hide();
       win.webContents.setBackgroundThrottling(false);
       win.webContents.setAudioMuted(true);
-      dialog.showSaveDialog = async (_, options) => ({
-        canceled: false, filePath: options.filters[0].extensions[0] === 's2v' ? project : file
-      });
+      dialog.showSaveDialog = async (_, options) => {
+        const ext = options.filters[0].extensions[0];
+        return { canceled: false, filePath: ext === 's2v' ? project : base + '.' + ext };
+      };
       return { packaged: app.isPackaged, data: app.getPath('userData'), archive: app.getAppPath() };
-    }, { project, file });
+    }, { project, base });
     assert(state.packaged);
     assert.equal(state.data, portable ? path.join(folder, 'Data') : profile);
     assert.equal(state.archive, path.join(folder, 'resources/app.asar'));
@@ -89,6 +91,15 @@ async function exercise(folder, portable) {
       await field(name).fill(String(value));
       await field(name).blur();
     };
+    const verifyExport = async (extension, decoder) => {
+      await click('.export-submit');
+      const job = page.locator('.export-job[title$=".' + extension + '"]:is([data-state=completed],[data-state=failed])');
+      await job.waitFor({ timeout: 60000 });
+      assert.equal(await job.getAttribute('data-state'), 'completed', await job.innerText());
+      const file = base + '.' + extension;
+      checkMedia(path.join(folder, 'resources/tools/ffmpeg.exe'), file, decoder);
+      console.log(label + '离线排谱、字体、许可、音源与实际导出通过', path.basename(file), fs.statSync(file).size);
+    };
     if (portable) {
       await click('.export-range .segmented-control button:nth-child(2)');
       await number('start', 0);
@@ -96,24 +107,22 @@ async function exercise(folder, portable) {
       await number('width', 640);
       await number('height', 360);
       await field('fps').selectOption('30');
+      await verifyExport('mp4', 'h264');
+      await page.keyboard.press('Control+s');
+      await page.waitForFunction(() => document.title.startsWith('离线 短谱.s2v'));
+      assert(fs.existsSync(project));
     } else {
       await click('.export-dialog [aria-label="画面模式"] button:nth-child(2)');
+      assert.equal(await field('format').inputValue(), 'webm');
       await field('compact').uncheck();
       await field('source').selectOption('synth');
       await field('heightMode').selectOption('fixed');
       await number('stripHeight', 180);
+      await verifyExport('webm', 'libvpx-vp9');
+      await click('.export-open');
+      await field('format').selectOption('mov-png');
+      await verifyExport('mov', 'png');
     }
-    await click('.export-submit');
-    const job = page.locator('.export-job:is([data-state=completed],[data-state=failed])');
-    await job.waitFor({ timeout: 60000 });
-    assert.equal(await job.getAttribute('data-state'), 'completed', await job.innerText());
-    checkMedia(path.join(folder, 'resources/tools/ffmpeg.exe'), file, !portable);
-    if (portable) {
-      await page.keyboard.press('Control+s');
-      await page.waitForFunction(() => document.title.startsWith('离线 短谱.s2v'));
-      assert(fs.existsSync(project));
-    }
-    console.log(label + '离线排谱、字体、许可、音源与实际导出通过', path.basename(file), fs.statSync(file).size);
   } catch (error) {
     const page = app.windows()[0];
     if (page && !page.isClosed()) {

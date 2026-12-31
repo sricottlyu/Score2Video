@@ -84,7 +84,7 @@ describe.skipIf(!available)('本机 FFmpeg 编解码', () => {
     return file;
   }
 
-  it.each(['mov', 'webm'] as const)('解码 %s 的透明、半透明和不透明像素，出点前恰好 8 帧', async format => {
+  it.each(['webm', 'mov-png', 'mov'] as const)('解码 %s 的透明、半透明和不透明像素，出点前恰好 8 帧', async format => {
     const p = project();
     p.output.stripFormat = format;
     const file = await save(p);
@@ -95,6 +95,15 @@ describe.skipIf(!available)('本机 FFmpeg 编解码', () => {
     expect(alpha(120, 90)).toBeLessThan(4);
     expect(Math.abs(alpha(600, 300) - 179)).toBeLessThan(4);
     expect(alpha(20, 300)).toBeGreaterThan(250);
+    if (format === 'mov-png') {
+      const pixel = (x: number, y: number) => {
+        const i = (640 * y + x) * 4;
+        return [...rgba.subarray(i, i + 4)];
+      };
+      expect(pixel(120, 90)).toEqual([0, 0, 0, 0]);
+      expect(pixel(600, 300)).toEqual([255, 255, 255, 179]);
+      expect(pixel(20, 300)).toEqual([32, 36, 44, 255]);
+    }
   }, 30000);
 
   it('完全不透明的小节高亮仍在谱线与原生字形后方', async () => {

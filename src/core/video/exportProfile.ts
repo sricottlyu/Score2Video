@@ -4,6 +4,7 @@ import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import { frameCount } from './frameCount';
 import { resolveRange } from './exportRange';
 import { videoLayout } from './layout';
+import { stripPreset } from './settings';
 import type { ScoreGeometry } from './sheet';
 
 export type ExportProfile = ReturnType<typeof exportProfile>;
@@ -21,8 +22,10 @@ export function exportProfile(s: EditableProjectSnapshot, sheet: ScoreGeometry |
   if (s.initialBpm === null || !s.measures.length) throw new Error('请先导入曲谱并设置起始速度。');
   const { output: o, visual } = s;
   const wav = o.kind === 'wav';
-  const transparent = !wav && visual.videoMode === 'overlayStrip';
-  const format = wav ? 'wav' : transparent ? o.stripFormat : o.fullFormat;
+  const strip = !wav && visual.videoMode === 'overlayStrip' ? stripPreset(o.stripFormat) : null;
+  const format = wav ? 'wav' : strip?.format ?? o.fullFormat;
+  const videoCodec = wav ? null : strip?.videoCodec ?? 'libx264';
+  const formatLabel = strip?.label ?? format.toUpperCase();
   const { start, end } = resolveRange(o.range, timing);
   const duration = end - start;
   const samples = frameCount(duration, MIX_RATE);
@@ -34,16 +37,20 @@ export function exportProfile(s: EditableProjectSnapshot, sheet: ScoreGeometry |
   const height = layout?.height ?? 0;
   const audio = audioOptions(s);
   requireSource(s, audio.source);
-  const videoCodec = wav ? null : !transparent ? 'libx264' : format === 'mov' ? 'prores_ks' : 'libvpx-vp9';
   const audioCodec = audio.source === 'silent' ? null : format === 'webm' ? 'libopus'
-    : wav || (transparent && o.movAudio === 'pcm') ? 'pcm_s24le' : 'aac';
-  // 除 PCM 外均为估计值。矢量谱面的压缩率随滚动速度与颜色细节变化。
-  const units = width * height / (1920 * 1080) * frames / 30;
-  const mbps = videoCodec === 'prores_ks' ? 350 : { standard: 5, high: 10, best: 20 }[o.quality];
+    : wav || (strip && o.movAudio === 'pcm') ? 'pcm_s24le' : 'aac';
+  // 按 1080p60 折算体积。PNG 和 VP9 参考滚动谱面实测值，仅用于预估，不限制编码码率。
+  const units = width * height / (1920 * 1080) * frames / 60;
+  const mbps = videoCodec ? {
+    libx264: { standard: 10, high: 20, best: 40 }[o.quality],
+    'libvpx-vp9': { standard: 5, high: 10, best: 20 }[o.quality],
+    png: 65,
+    prores_ks: 700
+  }[videoCodec] : 0;
   const audioBytes = audioCodec === 'pcm_s24le' ? samples * 6 : audioCodec ? duration * 24000 : 0;
   const estimatedBytes = Math.ceil(units * mbps * 125000 + audioBytes + 1024);
   const scratchBytes = !wav && audioCodec ? samples * 8 : 0;
   if (!Number.isSafeInteger(estimatedBytes + scratchBytes)) throw new Error('导出范围过大，请缩短选段。');
-  return { start, end, duration, format, width, height, transparent, videoCodec, audioCodec, audio,
+  return { start, end, duration, format, formatLabel, width, height, transparent: !!strip, videoCodec, audioCodec, audio,
     fps: o.fps, quality: o.quality, frames, samples, estimatedBytes, scratchBytes } as const;
 }

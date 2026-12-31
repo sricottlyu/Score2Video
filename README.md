@@ -32,11 +32,14 @@
 | 用途 | 推荐选项 | 剪辑提示 |
 | --- | --- | --- |
 | 练习视频 | 全屏 MP4，默认 1920×1080、60 帧，H.264 与 AAC | 也可选 MKV 或 MOV |
-| 叠加到演奏视频 | 透明叠加横条，MOV 与 ProRes 4444，默认无声 | 放到实拍轨道上方。默认只保留谱条高度，取消勾选可输出完整透明画布并贴底 |
-| 较小的透明文件 | WebM 与 VP9，可附 Opus | 部分解码器忽略透明通道，先试导几秒。若显示黑底，改试 MOV |
+| 叠加到演奏视频 | 默认 WebM · VP9 Alpha，无声，可附 Opus | 文件较小。放到实拍轨道上方，若显示黑底，试用 MOV · PNG |
+| 无损透明谱条 | MOV · PNG，可附 PCM 或 AAC | 保留原始颜色和透明度，所有帧写入同一个 MOV 文件 |
+| 剪辑中间文件 | MOV · ProRes 4444，可附 PCM 或 AAC | 适合需要 ProRes 的工作流程，文件通常较大 |
 | 单独伴奏 | 48 kHz、24 位立体声 WAV | 与视频选相同范围，导入剪辑工程时对齐文件起点 |
 
-透明横条的衬底默认不透明度为 70%。自动高度会给拍灯留白，指定高度放不下时等比缩小并提示。棋盘格和翻谱控件不会写进视频。为剪映或 Premiere 准备素材时先试验短片，确认当前版本能读出透明通道和所选音轨。录音偏移随工程导出，本机预览微调只影响试听。若要把曲谱首拍对准实拍中的某一刻，请计入负时间前奏。
+透明横条默认只保留谱条高度，取消勾选可输出完整透明画布并贴底。已保存的工程沿用原选项。衬底默认不透明度为 70%。自动高度会给拍灯留白，指定高度放不下时等比缩小并提示。棋盘格和翻谱控件不会写进视频。
+
+为剪映或 Premiere 准备素材时先试导几秒，确认当前版本能读出透明通道和所选音轨。文件体积为估算值，实际大小随谱面密度与滚动速度变化。录音偏移随工程导出，本机预览微调只影响试听。若要把曲谱首拍对准实拍中的某一刻，请计入负时间前奏。
 
 参见[第四阶段设计](docs/superpowers/specs/2026-12-30-phase4-design.md)和[导出验收记录](docs/superpowers/plans/2026-12-30-phase4.md)。
 
@@ -199,11 +202,14 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 | Use | Recommended output | Editing notes |
 | --- | --- | --- |
 | Practice video | Full-screen MP4, 1920×1080 at 60 fps by default, H.264 and AAC | MKV and MOV are also available |
-| Overlay on a performance | Transparent ProRes 4444 MOV, silent by default | Place it above the footage. Disable compact height for a full transparent canvas with bottom placement |
-| Smaller transparent file | VP9 WebM with optional Opus | Some decoders ignore alpha. Test a few seconds and try MOV if the background appears black |
+| Overlay on a performance | WebM · VP9 Alpha by default, silent with optional Opus | Small files. Place the strip above the footage. Try MOV · PNG if the background appears black |
+| Lossless transparent strip | MOV · PNG with optional PCM or AAC | Preserves the original colors and alpha in a single MOV file |
+| Editing intermediate | MOV · ProRes 4444 with optional PCM or AAC | For workflows that require ProRes. Files are typically large |
 | Separate backing track | 48 kHz, 24-bit stereo WAV | Choose the same range as the video and align the two file starts in the editor |
 
-The strip backdrop defaults to 70% opacity. Auto height reserves space for beat lights. Fixed height scales oversized notation down uniformly and shows a notice. Checkerboards and browsing controls stay out of the video. Before using a full render in Jianying or Premiere, check alpha and audio with a short clip in your installed version. Recording offsets affect the output. Local preview calibration only affects auditioning. Include any negative lead-in when positioning the first beat against footage.
+Transparent strips use compact height by default. Disable it for a full transparent canvas with bottom placement. Saved projects retain their format selection. The strip backdrop defaults to 70% opacity. Auto height reserves space for beat lights. Fixed height scales oversized notation down uniformly and shows a notice. Checkerboards and browsing controls stay out of the video.
+
+Before using a full render in Jianying or Premiere, check alpha and audio with a short clip in your installed version. File sizes are estimates and vary with notation density and scrolling speed. Recording offsets affect the output. Local preview calibration only affects auditioning. Include any negative lead-in when positioning the first beat against footage.
 
 See the [phase 4 design](docs/superpowers/specs/2026-12-30-phase4-design.md#english) and [export acceptance record](docs/superpowers/plans/2026-12-30-phase4.md#english).
 
