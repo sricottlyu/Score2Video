@@ -78,6 +78,10 @@ async function* frames(job: RenderJob, signal: AbortSignal, report: Reporter) {
       if (p.transparent) ctx.clearRect(0, 0, p.width, p.height);
       ctx.fillStyle = bg.color;
       ctx.fillRect(0, bg.top, p.width, bg.height);
+      if (frame.highlight) {
+        ctx.fillStyle = scene.visual.highlightColor;
+        ctx.fillRect(frame.highlight.x, layout.top, frame.highlight.width, layout.bottom - layout.top);
+      }
       await tiles.draw(ctx, frame.shift, layout.y);
       drawOverlay(ctx, scene, frame);
       // 原生内存已乘过透明度。透明视频需要独立的 RGB 和 Alpha，防止叠加时文字发黑。

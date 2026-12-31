@@ -55,6 +55,27 @@ require('./desktop/exportHarness.cjs')(async ({
   assert.equal(await run('document.querySelector(".export-dialog [name=format]").value'), 'webm');
   assert.equal(await run('document.querySelector(".export-dialog [name=from]").value'), '2');
   await click('[aria-label="关闭导出"]');
+  await load('高亮层次', s => {
+    s.visual.highlightColor = '#ff0000ff';
+    s.visual.showMeasureHighlight = true;
+    s.visual.showPinnedTrackBadges = false;
+  });
+  await open();
+  await wait('document.querySelector(".export-dialog .measure-underlay")?.getBoundingClientRect().width > 20');
+  await run('document.fonts.ready.then(() => true)');
+  const area = await run(`(() => {
+    const r = document.querySelector('.export-dialog .measure-underlay').getBoundingClientRect();
+    return { x: Math.ceil(r.x) + 2, y: Math.ceil(r.y) + 2, width: Math.floor(r.width) - 4, height: Math.floor(r.height) - 4 };
+  })()`);
+  const bitmap = (await win.webContents.capturePage(area)).toBitmap();
+  let red = 0, ink = 0;
+  for (let i = 0; i < bitmap.length; i += 4) {
+    if (bitmap[i + 2] > 235 && bitmap[i + 1] < 25 && bitmap[i] < 25) red++;
+    if (Math.max(bitmap[i], bitmap[i + 1], bitmap[i + 2]) < 100) ink++;
+  }
+  assert(red > 100 && ink > 30, '预览的纯色高亮盖住了谱面 ' + JSON.stringify({ red, ink }));
+  await click('[aria-label="关闭导出"]');
+  console.log('导出预览的全不透明高亮保留谱面通过');
   await load('关闭声源', s => { s.sound.enabled = false; s.output.fullSource = 'synth'; });
   await open();
   assert.match(await text(heading), /开启合成/);

@@ -70,12 +70,8 @@ function drawMeter(ctx: Painter, scene: VideoScene, meter: NonNullable<VideoFram
 
 export function drawOverlay(ctx: Painter, scene: VideoScene, frame: VideoFrame) {
   const { layout: l, visual } = scene;
-  const { cursor, highlight, meter } = frame;
+  const { cursor, meter } = frame;
   const h = l.bottom - l.top;
-  if (highlight) {
-    ctx.fillStyle = visual.highlightColor;
-    ctx.fillRect(highlight.x * l.scale - frame.shift, l.top, highlight.width * l.scale, h);
-  }
   const thickness = visual.canvas.cursorWidth * l.unit;
   const arrow = Math.min(9 * l.unit, h * .08);
   const top = Math.max(l.y, l.top - arrow / 2);

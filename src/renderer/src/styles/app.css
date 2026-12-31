@@ -163,15 +163,15 @@ body,
   cursor: pointer;
 }
 
-.overlay-backdrop-card {
+.overlay-backdrop-card,
+.measure-underlay {
   position: absolute;
   left: 0;
-  right: 0;
-  top: 0;
-  height: 0;
   z-index: 0;
   pointer-events: none;
 }
+
+.overlay-backdrop-card { right: 0; }
 
 /* 谱片始终按成片坐标变换。 */
 .score-scroll-layer {
@@ -1082,12 +1082,6 @@ button:disabled {
 
 .slider-field input[type='range'] {
   accent-color: var(--accent-primary);
-}
-
-.toggle-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 .preset-row {

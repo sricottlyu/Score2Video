@@ -38,10 +38,15 @@ export function createScene(
     });
     const scroll = manualScroll === undefined ? view.scrollX : Math.min(maxScroll, Math.max(0, manualScroll));
     const cursor = manualScroll === undefined ? view.cursorX : scoreX - scroll;
-    const highlight = visual.showMeasureHighlight
+    const shift = scroll - inset;
+    const measure = visual.showMeasureHighlight
       ? spatial.getMeasureHighlight(tempo.holds.atTime(time) ? Math.max(0, beat - 1e-6) : beat) : null;
+    // 高亮属于谱纸底色，成片和预览都先铺底色再绘制谱片。
+    const highlight = measure && {
+      unrolledMeasureIndex: measure.unrolledMeasureIndex, x: measure.x * scale - shift, width: measure.width * scale
+    };
     return {
-      scroll, shift: scroll - inset, cursor, highlight, meter: meterDisplay(tempo, snapshot, time),
+      scroll, shift, cursor, highlight, meter: meterDisplay(tempo, snapshot, time),
       detached: Math.abs(view.scrollX - scroll) > 1
     };
   }

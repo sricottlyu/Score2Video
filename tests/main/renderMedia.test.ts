@@ -35,7 +35,9 @@ function project() {
 
 const sheet: VideoSheet = {
   height: 120, band: { top: 10, bottom: 110 }, badges: [], fontSize: 36,
-  map: { totalWidth: 1500, measureEntries: [], points: [{ beat: 0, x: 150 }, { beat: 4, x: 1400 }] },
+  map: { totalWidth: 1500, measureEntries: [
+    { measure: demo.measures[0], x: 0, y: 10, width: 900, height: 100 }
+  ], points: [{ beat: 0, x: 150 }, { beat: 4, x: 1400 }] },
   chunks: [{ x: 0, y: 0, width: 1500, height: 120, svg:
     '<svg xmlns="http://www.w3.org/2000/svg"><rect width="90" height="90" fill="#20242c"/></svg>' }]
 };
@@ -93,6 +95,17 @@ describe.skipIf(!available)('本机 FFmpeg 编解码', () => {
     expect(Math.abs(alpha(600, 300) - 179)).toBeLessThan(4);
     expect(alpha(20, 300)).toBeGreaterThan(250);
   }, 30000);
+
+  it('完全不透明的小节高亮仍在谱线与原生字形后方', async () => {
+    const p = project();
+    p.visual.showMeasureHighlight = true;
+    p.visual.highlightColor = '#ff0000ff';
+    const file = await save(p);
+    const pixels = ff(['-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1']);
+    const red = (x: number) => pixels[(640 * 300 + x) * 4];
+    expect(red(130)).toBeGreaterThan(240);
+    expect(red(20)).toBeLessThan(55);
+  });
 
   it('单声道原电平、负偏移和 48 kHz WAV，后移 100 ms 仅改变 4800 帧', async () => {
     const p = project();

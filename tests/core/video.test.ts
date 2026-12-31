@@ -47,6 +47,17 @@ describe('离线视频设置', () => {
     sound.songMode = 'audio';
     expect(videoLayout(score, { visual, sound, countInEnabled: false }).height).toBe(score.height);
   });
+  it('竖屏与自定义画幅只切换谱条裁边时，字号与横向比例保持一致', () => {
+    for (const [width, height] of [[1080, 1920], [1024, 768], [1920, 1080]]) {
+      const full = layoutFor('overlayStrip', canvasSettings({ width, height, compact: false }));
+      const compact = layoutFor('overlayStrip', canvasSettings({ width, height, compact: true }));
+      expect(compact.scale).toBeCloseTo(full.scale);
+      expect(compact.height).toBe(full.stripHeight);
+      expect(compact.y).toBeCloseTo(full.y - full.stripTop);
+      expect(compact.inset).toBe(full.inset);
+      expect(compact.meterHeight).toBe(full.meterHeight);
+    }
+  });
   it('1080p 和 4K 使用相同构图', () => {
     const a = layoutFor('fullscreen', canvasSettings());
     const b = layoutFor('fullscreen', canvasSettings({ width: 3840, height: 2160 }));

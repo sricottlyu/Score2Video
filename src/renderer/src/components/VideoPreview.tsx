@@ -71,6 +71,7 @@ export interface PreviewHandle {
 export function VideoPreview({ scene, time, ref }: { scene: VideoScene; time?: number; ref?: Ref<PreviewHandle> }) {
   const host = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
+  const highlight = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const notation = useRef<HTMLDivElement>(null);
   const drawScore = useRef<ReturnType<typeof notationWindow>>(null);
@@ -90,7 +91,13 @@ export function VideoPreview({ scene, time, ref }: { scene: VideoScene; time?: n
     last.current = frame;
     const canvas = overlay.current;
     const score = layer.current;
-    if (!canvas || !score) return;
+    const bar = highlight.current;
+    if (!canvas || !score || !bar) return;
+    bar.hidden = !frame.highlight;
+    if (frame.highlight) {
+      bar.style.width = frame.highlight.width + 'px';
+      bar.style.transform = 'translate3d(' + frame.highlight.x + 'px,0,0)';
+    }
     drawScore.current?.(frame.shift / l.scale, l.width / l.scale);
     score.style.transform = 'translate3d(' + -frame.shift + 'px,' + l.y + 'px,0) scale(' + l.scale + ')';
     const ctx = canvas.getContext('2d');
@@ -132,6 +139,8 @@ export function VideoPreview({ scene, time, ref }: { scene: VideoScene; time?: n
     <div ref={surface} className={'video-surface' + (visual.videoMode === 'overlayStrip' ? ' score-stage--checkerboard' : '')}
       style={{ width: l.width, height: l.height }}>
       <div className="overlay-backdrop-card" style={{ backgroundColor: bg.color, top: bg.top, height: bg.height }} />
+      <div className="measure-underlay" ref={highlight}
+        style={{ backgroundColor: visual.highlightColor, top: l.top, height: l.bottom - l.top }} />
       <div className="score-scroll-layer" ref={layer}>
         <div className="alphatab-host" ref={notation} style={{ fontSize: sheet.fontSize }} />
       </div>

@@ -3,7 +3,6 @@ import type { EditableProjectSnapshot } from '../project/s2vProjectFile';
 import { MAX_SIDE, MIN_SIDE } from './settings';
 import type { ScoreGeometry } from './sheet';
 
-export type VideoLayout = ReturnType<typeof videoLayout>;
 type LayoutSettings = Pick<EditableProjectSnapshot, 'visual' | 'sound' | 'countInEnabled'>;
 
 // 所有几何量都相对于成片，播放器窗口的缩放只在显示时做最后一次换算。
@@ -12,7 +11,8 @@ export function videoLayout(score: ScoreGeometry, { visual, sound, countInEnable
   const { width, height: targetHeight, compact, stripHeight: fixedHeight } = settings;
   const strip = visual.videoMode === 'overlayStrip';
   const tight = strip && compact;
-  const unit = tight ? width / 1920 : Math.min(width, targetHeight) / 1080;
+  // 切换「只保留谱条高度」只裁去透明区域，竖屏和非 16:9 画幅同样按条宽排版。
+  const unit = strip ? width / 1920 : Math.min(width, targetHeight) / 1080;
   const desired = unit * settings.scale / 100;
   const rawHeight = Math.max(1, score.height);
 
