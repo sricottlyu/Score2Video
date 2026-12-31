@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { startBankCatalog } from '@renderer/banks/catalog';
+import { AboutButton } from '@renderer/components/AboutButton';
 import { ExportControl } from '@renderer/components/export/ExportControl';
 import { HorizontalScoreViewport } from '@renderer/components/HorizontalScoreViewport';
 import { useVideoSheet } from '@renderer/components/VideoPreview';
@@ -132,7 +133,7 @@ export default function App() {
       <ProjectRecovery />
       <header className="app-header">
         <div className="brand-group">
-          <strong>Score2Video</strong>
+          <AboutButton />
           <span className="project-title" title={title}>{title}</span>
         </div>
         <div className="header-tips">
