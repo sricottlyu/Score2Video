@@ -37,12 +37,13 @@ function unpack(root) {
   assert(fs.existsSync(path.join(portable, 'portable.flag')));
   assert(!fs.existsSync(path.join(installed, 'portable.flag')));
   for (const name of ['Score2Video.exe', 'LICENSES.chromium.html', 'resources/app.asar', 'resources/tools/ffmpeg.exe',
+    'resources/app.asar.unpacked/out/renderer/builtin/MuseScore_General.sf3',
     'resources/licenses/FFmpeg-GPL.txt', 'resources/licenses/FFmpeg-build.txt', 'resources/licenses/Score2Video.txt',
     'resources/licenses/alphaTab.core.mjs', 'resources/node_modules/@napi-rs/canvas/skia.win32-x64-msvc.node']) {
     const hash = folder => createHash('sha256').update(fs.readFileSync(path.join(folder, name))).digest('hex');
     assert.equal(hash(portable), hash(installed), name);
   }
-  console.log('安装内容与便携包的程序、资源、原生画布及编码器一致，便携标志正确');
+  console.log('安装内容与便携包的程序、内置音源、原生画布及编码器一致，便携标志正确');
   return { portable, installed };
 }
 

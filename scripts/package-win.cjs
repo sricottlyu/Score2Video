@@ -78,6 +78,8 @@ async function packageWindows(stage, encoder) {
       beforeBuild: async () => false,
       publish: null,
       asar: true,
+      // 建索引时需要按位置读取音源。独立存放即可沿用应用路径，避免 Electron 打开归档成员时另写临时副本。
+      asarUnpack: ['out/renderer/builtin/*.sf3'],
       files: ['package.json', 'out/**/*'],
       afterPack: context => stageResources(path.join(context.appOutDir, 'resources'), encoder),
       win: { icon, signExecutable: false },

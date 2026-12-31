@@ -125,6 +125,8 @@ async function exercise(folder, portable) {
     await app.evaluate(({ app }) => app.exit(0)).catch(() => {});
     await app.close().catch(() => {});
   }
+  // 测试中的 TEMP、TMP 都指向本次的空配置。扫描和演奏内置音源不应在此遗留副本。
+  assert(!fs.readdirSync(profile).some(name => /\.sf[23]$/i.test(name)), label + '在临时目录留下了音源副本');
 }
 
 async function test() {
