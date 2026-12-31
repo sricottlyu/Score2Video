@@ -15,7 +15,7 @@ const probe = file => JSON.parse(execFileSync(process.env.S2V_FFPROBE || 'ffprob
 const decode = args => execFileSync(process.env.S2V_FFMPEG || 'ffmpeg', ['-v', 'error', ...args],
   { windowsHide: true, maxBuffer: 128 * 1024 * 1024 });
 
-module.exports = function testExports(suite) {
+module.exports = function testExports(suite, jobTimeout = 180000) {
   let project = local('原始工程.s2v');
   let output;
   let closeAnswer = 0;
@@ -30,7 +30,7 @@ module.exports = function testExports(suite) {
   dialog.showMessageBox = async (_, opts) =>
     ({ response: opts.message.includes('导出还在进行') ? closeAnswer : 1 });
   const fail = error => { console.error('导出验证失败', dir, error); app.exit(1); };
-  setTimeout(() => fail('超时'), 600000);
+  setTimeout(() => fail('超时'), Math.max(600000, jobTimeout * 3));
   app.once('browser-window-created', (_, win) => {
     win.hide();
     const page = win.webContents;
@@ -73,7 +73,7 @@ module.exports = function testExports(suite) {
       return output;
     };
     const finish = async (name, state = 'completed') => {
-      await wait("['completed','failed','canceled'].includes(document.querySelector('.export-job')?.dataset.state)", 180000);
+      await wait("['completed','failed','canceled'].includes(document.querySelector('.export-job')?.dataset.state)", jobTimeout);
       const job = await run("document.querySelector('.export-job').dataset.state");
       assert.equal(job, state, await run("document.querySelector('.export-job').innerText"));
       assert(!readdirSync(dir).some(f => f.startsWith('.score2video-')));
@@ -104,8 +104,10 @@ module.exports = function testExports(suite) {
           await key('o');
           await wait('document.title.startsWith(' + JSON.stringify(path.basename(project)) + ') && document.querySelector(".alphatab-host svg")');
         };
-        await suite({ dir, local, win, page, key, click, run, pause, wait, value, set, open, submit, finish, original, load,
-          save, probe, decode, closeAnswer: n => { closeAnswer = n; } });
+        await require('./withFocus.cjs')(page, () => suite({
+          dir, local, win, page, key, click, run, pause, wait, value, set, open, submit, finish, original, load,
+          save, probe, decode, closeAnswer: n => { closeAnswer = n; }
+        }));
         app.exit(0);
       } catch (e) { fail(e); }
     });

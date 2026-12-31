@@ -113,14 +113,16 @@ app.once('browser-window-created', (_, win) => {
       await click('.inspector-header nav button:nth-child(3)');
       await wait('document.querySelectorAll(".mixer-channel").length === 3 && document.querySelector(".bank-picker").innerText.includes("自动")');
       assert.equal(await run('document.querySelector(".preview-sync input")?.value'), '-35');
-      await run(`{
-        const el = document.querySelector('.preview-sync input');
-        el.focus();
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '247');
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      }`);
-      await wait('document.querySelector(".preview-sync input").value === "247"');
+      await require('./desktop/withFocus.cjs')(page, async () => {
+        await run(`{
+          const el = document.querySelector('.preview-sync input');
+          el.focus();
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '247');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        }`);
+        await wait('document.querySelector(".preview-sync input").value === "247" && localStorage.getItem("score2video.previewSyncMs") === "247"');
+      });
       await click('.preview-sync button:last-child');
       await wait('localStorage.getItem("score2video.previewSyncMs") === "257"');
       await click('.preview-reset');

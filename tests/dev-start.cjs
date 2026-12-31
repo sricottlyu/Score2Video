@@ -109,7 +109,7 @@ app.once('browser-window-created', (_, window) => {
       await checkSlider(page);
       await require('./desktop/pausedHold.cjs')(page);
       await require('./desktop/tempoCurve.cjs')(page);
-      await require('./desktop/tempoBalance.cjs')(page);
+      await require('./desktop/withFocus.cjs')(page, () => require('./desktop/tempoBalance.cjs')(page));
       await require('./desktop/keyframePosition.cjs')(page);
       await require('./desktop/exportRange.cjs')(page);
       // 合成器在后台线程首次载入。若开发服务器临时重建依赖，整页重载会丢失未保存的修改。
