@@ -81,13 +81,15 @@
 - [x] 本机以同一份 228 小节六轨工程对照重构前后版本，交换测试顺序测两次。首次搜索从 6.54–6.64 秒降至 2.07–2.13 秒，另需约 2 秒提取录音特征。不含工程打开、音频解码和界面绘制。单次搜索的双精度浮点数组累计分配由 25.84 MB 降至 0.56 MB，该数字只统计此类数组。全曲和加锚点的结果逐项相同，320 组随机对照中 251 组结果相同、69 组报错相同。
 - [x] 实际工程在锁定已有关键帧时分析第 2–228 小节，取消后两次重开并解除锁定。两次全曲从点击分析到首段谱面可用分别为 4.68 秒和 4.66 秒。播放至第 51、55、59 小节时共切换鼓轨 24 次，未观察到界面退出或无响应，录音保持输出，游标继续前进。取消后原件逐字节相同。这些数字只代表本机这份工程。
 
-## 第四阶段待验收的导出同步
+## 第四阶段导出同步
 
-- [ ] 逐帧验证停留时谱面静止、录音连续、恢复时首音与标记对齐，确认重排后的谱面、节拍及合成使用同一遍次。
+[实测记录与适用范围](2026-12-30-phase4.md)包括解码时间戳、标记误差和单机性能。
 
-- [ ] 视频帧和音频采样共用工程起点，包含负时间预备拍与保留的谱前录音。视频第 `k` 帧取起点加 `k / 帧率` 秒，音频第 `n` 个采样取起点加 `n / 48000` 秒，均从零编号。离线渲染不得读取播放设备、系统延迟或本机微调。
-- [ ] 在长谱开头、中间、结尾及变速前后安排同一时刻的亮灯和短促拍声。按每秒 30 帧和 60 帧分别输出，重新解码成片，按实际显示和播放时间戳比对首次亮灯帧与拍声起点。目标为每处误差不超过一帧，首尾无累积漂移。检查编码器前置填充和裁剪。
-- [ ] 同一工程分别在微调为 0、+250 和 −100 毫秒时导出，对比解码后的各标记时间应一致。单独将录音起始偏移增加 100 毫秒，验证未被裁剪的录音标记后移 4800 个采样，谱面和节拍声保持原位。
+- [x] 逐帧验证停留时谱面静止、录音连续、恢复时首音与标记对齐，确认重排后的谱面、节拍及合成使用同一遍次。
+
+- [x] 视频帧和音频采样共用工程起点，包含负时间预备拍与保留的谱前录音。视频第 `k` 帧取起点加 `k / 帧率` 秒，音频第 `n` 个采样取起点加 `n / 48000` 秒，均从零编号。离线渲染不得读取播放设备、系统延迟或本机微调。
+- [x] 在长谱开头、中间、结尾及变速前后安排同一时刻的亮灯和短促拍声。按每秒 30 帧和 60 帧分别输出，重新解码成片，按实际显示和播放时间戳比对首次亮灯帧与拍声起点。目标为每处误差不超过一帧，首尾无累积漂移。检查编码器前置填充和裁剪。
+- [x] 同一工程分别在微调为 0、+250 和 −100 毫秒时导出，对比解码后的各标记时间应一致。单独将录音起始偏移增加 100 毫秒，验证未被裁剪的录音标记后移 4800 个采样，谱面和节拍声保持原位。
 
 ---
 
@@ -172,10 +174,12 @@ Measurements are machine-specific. The heap figure covers only the timing and ev
 - [x] Two local comparisons on the same 228-measure, six-track project reversed the order of the old and new builds. The first search fell from 6.54–6.64 s to 2.07–2.13 s. Recording feature extraction took about 2 s separately. These timings exclude project loading, audio decoding and UI rendering. Cumulative allocations of double-precision arrays per search fell from 25.84 MB to 0.56 MB, counting those arrays alone. Whole-score and pinned results matched exactly. Of 320 randomized comparisons, 251 returned identical results and 69 returned identical errors.
 - [x] On the real project, analyze measures 2–228 with existing keyframes locked, cancel, then reopen twice with the lock off. Whole-score times from clicking Analyze to the first usable score section were 4.68 s and 4.66 s. Toggling drums 24 times during playback around measures 51, 55 and 59 produced no observed crash or hang. Audio output remained active and the playhead advanced. The original file remained byte-for-byte identical after cancellation. These numbers apply only to this project on this machine.
 
-## Pending phase 4 export synchronization checks
+## Phase 4 export synchronization checks
 
-- [ ] Check frame by frame that notation stays still during holds, audio continues and the first resumed attack matches the marker. Verify matching playback occurrences in notation, clicks and synthesis after reordering.
+[Verification and scope](2026-12-30-phase4.md#english) include decoded timestamps, marker offsets and local performance.
 
-- [ ] Use a common project origin for video frames and audio samples, including negative count-in time and retained pre-score recording. Evaluate zero-based frame `k` at the origin plus `k / fps` seconds and sample `n` at the origin plus `n / 48000` seconds. Exclude the playback device, reported latency and local adjustment from offline rendering.
-- [ ] Schedule simultaneous flashes and clicks near the beginning, middle and end of a long score and around tempo changes. Export at 30 and 60 fps, decode the files and compare the first lit frame with click onset using presentation timestamps. Target at most one frame of error at each marker with no cumulative drift. Check encoder priming and trimming.
-- [ ] Export the same project with adjustments of 0, +250 and −100 ms. Verify identical marker times after decoding. Separately increase recording offset by 100 ms and verify that an unclipped recording marker shifts by 4800 samples while the score and clicks stay fixed.
+- [x] Check frame by frame that notation stays still during holds, audio continues and the first resumed attack matches the marker. Verify matching playback occurrences in notation, clicks and synthesis after reordering.
+
+- [x] Use a common project origin for video frames and audio samples, including negative count-in time and retained pre-score recording. Evaluate zero-based frame `k` at the origin plus `k / fps` seconds and sample `n` at the origin plus `n / 48000` seconds. Exclude the playback device, reported latency and local adjustment from offline rendering.
+- [x] Schedule simultaneous flashes and clicks near the beginning, middle and end of a long score and around tempo changes. Export at 30 and 60 fps, decode the files and compare the first lit frame with click onset using presentation timestamps. Target at most one frame of error at each marker with no cumulative drift. Check encoder priming and trimming.
+- [x] Export the same project with adjustments of 0, +250 and −100 ms. Verify identical marker times after decoding. Separately increase recording offset by 100 ms and verify that an unclipped recording marker shifts by 4800 samples while the score and clicks stay fixed.

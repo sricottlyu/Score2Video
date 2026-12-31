@@ -8,12 +8,37 @@
 
 面向摇滚乐队与乐手的横向滚动动态乐谱视频生成与音轨对齐桌面工具（优先支持 Windows 10 / 11 64 位系统）。
 
-## 核心规划特性
+## 核心功能
 
 - **摇滚与通用曲谱支持**：支持导入 `Guitar Pro`（`.gp3`、`.gp4`、`.gp5`、`.gpx`、`.gp`）及 `MusicXML`（`.musicxml`、`.xml`、`.mxl`），自动按实际演奏顺序展开反复记号与跳房子并保留原谱小节号。
 - **三段式无顿挫滚谱**：起步游标右移、巡航阶段游标锁死在可调位置（默认 `25%`，支持 `10% ~ 50%`）而谱面平滑左移、收尾谱面靠右停住并由游标走完末尾。
 - **速度曲线与毫秒级实录对轨**：支持非均匀拍点与渐快/渐慢三次贝塞尔曲线编辑、局部助跑试听、`[V]` 指针预览与 `[W]` 小节线对轨工具分离、音频波形显示以及负时间音频开关与首尾裁剪线。
-- **离线视频输出（第四阶段计划）** 将支持全屏视频（`.mp4` / `.mkv` / `.mov`）及原生带透明通道的叠加横条视频（`.mov` / `.webm`），默认 `60fps` 离线逐帧渲染。
+- **离线导出** 支持全屏视频、原生透明谱条和独立伴奏。可以导出整首或选段，导出期间可继续编辑。
+
+## Windows 安装与便携使用
+
+- 安装版运行 `Score2Video-版本号-Setup-x64.exe`。安装器注册 `.s2v` 工程文件。双击工程会交给当前窗口，已有修改时会询问是否保存。若 Windows 已指定其他默认程序，可用「打开方式」选择 Score2Video。
+- 便携版把 `Score2Video-版本号-Portable-x64.zip` **完整解压到可写目录**，启动其中的 `Score2Video.exe`。保留同目录下的 `portable.flag`、`Data` 和 `SoundFonts`。升级时解压到新目录，关闭旧版后再迁移数据与音源。个人录音和临时音源仍需单独保管。
+- 两版均含字体、内置音源和 FFmpeg，无需联网或另装编码器。单击左上角的应用名可查看版本和许可。开发构建未签名。
+
+## 导出视频与伴奏
+
+1. 打开工程并设置起始速度。在「画面」选轨道与谱表，设置字号、游标、高亮、轨道名和拍灯。画面按目标像素排版，改变编辑窗口大小不会改变成片。
+2. 按 `Ctrl+E` 或点击「导出」。选择视频或音频，拖动导出预览的进度条检查片段。试听不会移动工程游标。支持每秒 30 或 60 帧，横屏、竖屏和 4K，可自定偶数宽高。
+3. 选全曲、时间或小节。在时间轴拖动两端手柄或输入数字。时间范围含入点、不含出点，首拍为零秒，负数可保留预备拍和前奏。小节按当前演奏顺序从 1 起算，包含两端。小节线上有停留时，下一节从恢复的首拍开始。
+4. 音频可跟随混音、仅合成或仅录音。视频还支持无声。首次导入录音会关闭合成，单独导出某个声源前须先打开它。预备与曲中拍声可分别控制。想要纯伴奏时关闭两种拍声。
+5. 查看预计体积和时长，点「选择位置并导出」。可继续编辑，当前任务使用启动时的工程状态。取消或编码失败会清理临时文件。成功后可打开文件或所在目录。
+
+| 用途 | 推荐选项 | 剪辑提示 |
+| --- | --- | --- |
+| 练习视频 | 全屏 MP4，默认 1920×1080、60 帧，H.264 与 AAC | 也可选 MKV 或 MOV |
+| 叠加到演奏视频 | 透明叠加横条，MOV 与 ProRes 4444，默认无声 | 放到实拍轨道上方。默认只保留谱条高度，取消勾选可输出完整透明画布并贴底 |
+| 较小的透明文件 | WebM 与 VP9，可附 Opus | 部分解码器忽略透明通道，先试导几秒。若显示黑底，改试 MOV |
+| 单独伴奏 | 48 kHz、24 位立体声 WAV | 与视频选相同范围，导入剪辑工程时对齐文件起点 |
+
+透明横条的衬底默认不透明度为 70%。自动高度会给拍灯留白，指定高度放不下时等比缩小并提示。棋盘格和翻谱控件不会写进视频。为剪映或 Premiere 准备素材时先试验短片，确认当前版本能读出透明通道和所选音轨。录音偏移随工程导出，本机预览微调只影响试听。若要把曲谱首拍对准实拍中的某一刻，请计入负时间前奏。
+
+参见[第四阶段设计](docs/superpowers/specs/2026-12-30-phase4-design.md)和[导出验收记录](docs/superpowers/plans/2026-12-30-phase4.md)。
 
 ## 导入与速度编辑
 
@@ -69,8 +94,8 @@
 ## 工程保存与恢复
 
 - 导入曲谱或示例即创建工程。用 `Ctrl+N` 新建、`Ctrl+O` 打开、`Ctrl+S` 保存、`Ctrl+Shift+S` 另存为。也可直接拖入 `.s2v`。标题中的星号表示有未保存的修改。
-- 第 5 版 `.s2v` 内嵌原谱，保存画面、轨道、速度、停留、演奏顺序、录音对齐和混音。录音和自定义音源只存路径与内容指纹。换电脑时请一并带上这些文件，缺失时可单独定位或选目录搜索。
-- 打开第 1 至 4 版会沿用原有计时和声音设置。旧版按拍计时的曲线可选择「转为按秒编辑」，保留两端时间和速度，段内拍点可能变化。无法等时转换时按钮置灰，原曲线仍可播放。首次覆盖旧工程时另留一份带旧版本号的文件。以后每次覆盖会把上次存档留在同目录的 `.s2v.bak` 中，需要时可复制并改名为新的 `.s2v`。
+- 第 6 版 `.s2v` 内嵌原谱，保存画布、轨道、速度、停留、演奏顺序、录音对齐、混音、导出参数和范围。导出目录不写入工程。录音和自定义音源只存路径与内容指纹。换电脑时请一并带上这些文件，缺失时可单独定位或选目录搜索。
+- 打开第 1 至 5 版会沿用原有计时和声音设置。旧版按拍计时的曲线可选择「转为按秒编辑」，保留两端时间和速度，段内拍点可能变化。无法等时转换时按钮置灰，原曲线仍可播放。首次覆盖旧工程时另留一份带旧版本号的文件。以后每次覆盖会把上次存档留在同目录的 `.s2v.bak` 中，需要时可复制并改名为新的 `.s2v`。
 - 在「工程」设置自动恢复间隔。默认每分钟为有变化的工程写一份恢复副本，每个工程最多五份，未命名工程也适用。异常退出后可选择版本、打开原件或稍后处理。恢复副本不会覆盖正式文件，恢复后首次保存会询问路径。
 - 如果编辑界面意外退出，点「重新载入」后可选择已有的自动恢复副本或最近工程。尚未应用的对轨草稿不会写入工程或恢复副本。提示框会显示本机诊断文件 `last-renderer-exit.json` 的位置。只保留最近一次的时间、原因、退出码、内存采样、对轨状态和选轨数，不记录曲谱名、录音名或文件内容，不上传。
 
@@ -90,8 +115,11 @@
 - `src/core/tempo` 负责拍点、秒数和小节的换算。界面读取时间图，拖动时从按下那一刻的基线生成编辑草稿。
 - `src/renderer/src/store` 将工程读写、编辑历史、速度操作、音频操作和播放时钟分开。历史记录共享音频资源。`src/main` 负责工程写入、恢复和音源目录。
 - `src/renderer/src/components` 将谱面排版、时间轴绘制和手势处理分开。播放时按音频设备时钟刷新画面。`src/core/audio` 生成演奏事件和音频块，后台线程负责实时合成。
+- `src/core/video` 统一预览和成片的画布、排谱、时间范围与帧坐标。`src/main/export` 在独立进程逐块混音、逐帧编码，主进程只在任务成功后交付文件。
 
 ## 开发与验证指令
+
+本机媒体测试需要 `ffmpeg` 和 `ffprobe` 在搜索路径中，也可用 `S2V_FFMPEG` 和 `S2V_FFPROBE` 指定可执行文件的绝对路径。在 Windows x64 上打包需使用 [Gyan 的完整构建](https://www.gyan.dev/ffmpeg/builds/)，把解压目录下的 `README.txt`、`LICENSE` 和 `bin` 文件夹保留在一起。初次打包需要联网获取构建工具，交付的程序可离线使用。
 
 首次安装或拉取依赖变更后，请先运行 `pnpm install --frozen-lockfile`，再重新启动开发窗口。项目为 alphaTab 1.9.0 固定了[谱页销毁时释放字体订阅的修复](patches/@coderline__alphatab@1.9.0.patch)。升级依赖时请用桌面测试重新验证旧页回收。
 
@@ -117,6 +145,15 @@ pnpm run test:recovery
 # 类型检查与生产构建
 pnpm run typecheck
 pnpm run build
+
+# 验证双击、短片和 96 小节长片同步
+pnpm run test:launch
+pnpm run test:export
+pnpm run test:long
+
+# 打包到 release，再解包并验证两个版本，不运行安装器
+pnpm run dist:win
+pnpm run test:packaged
 ```
 
 ## 项目许可
@@ -125,6 +162,7 @@ pnpm run build
 
 ## 开源致谢
 
+- 离线绘制使用 `@napi-rs/canvas`，媒体编解码调用独立的 FFmpeg。打包目录的 `resources/licenses` 包含 FFmpeg 的许可、构建说明和修改过的 alphaTab 源文件。完整声明见软件左上角的「关于」。
 - 乐谱解析与排版核心基于 [alphaTab](https://alphatab.net/)（`MPL-2.0` 开源许可），完整保留其原生渲染署名规范。
 - 合成使用 `spessasynth_core`（Apache-2.0）。内置 [MuseScore General 0.2](https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/) 随附[原始许可与采样致谢](src/renderer/public/builtin/MuseScore_General_LICENSE.txt)。
 
@@ -137,12 +175,37 @@ pnpm run build
 
 A desktop application for rock bands and musicians to generate smooth horizontal-scrolling dynamic score videos with precision tempo curve editing and live-audio synchronization (targeting Windows 10 / 11 x64).
 
-## Planned Core Capabilities
+## Core Capabilities
 
 - **Rock & Universal Score Support**: Imports `Guitar Pro` (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`) and `MusicXML` (`.musicxml`, `.xml`, `.mxl`), automatically unrolling repeats and alternate endings while preserving original bar numbers.
 - **Three-Stage Smooth Scrolling**: Stationary launch while the playhead moves to a configurable anchor ratio (default `25%`, adjustable `10%–50%`), locked-playhead cruising as the score scrolls smoothly left, and right-edge landing without jarring page flips.
 - **Tempo Curves & Millisecond Live-Audio Sync**: Supports piecewise tempo keyframes, monotonic Cubic Bézier tempo ramps with lead-in audition, separated `[V]` pointer and `[W]` barline alignment tools, waveform visualization, and pre-0s audio toggle with start/end trim lines.
-- **Offline video export (planned for phase 4)** will provide deterministic `60fps` rendering for Full-Screen videos (`.mp4` / `.mkv` / `.mov`) and true alpha-channel Transparent Overlay Strips (`.mov` / `.webm`).
+- **Offline export** renders full-screen video, transparent score strips and standalone backing tracks. Export a full song or a selection while continuing to edit.
+
+## Windows installation and portable use
+
+- Run `Score2Video-version-Setup-x64.exe` to install and register `.s2v` projects. Double-clicking opens a project in the existing window with a prompt for unsaved changes. If Windows has a different default, use Open with to select Score2Video.
+- **Extract the entire** `Score2Video-version-Portable-x64.zip` **to a writable folder**, then run `Score2Video.exe`. Keep `portable.flag`, `Data` and `SoundFonts` alongside the executable. For upgrades, extract to a new folder and close the old version before moving data and banks. Keep separate copies of personal recordings and temporary banks.
+- Both editions include the fonts, built-in bank and FFmpeg for offline use. Click the application name at the top left for version information and notices. Development builds are unsigned.
+
+## Exporting video and backing tracks
+
+1. Open a project and set its initial tempo. In Appearance, select tracks and staves and adjust scale, cursor, highlight, track labels and beat lights. The target pixels determine layout, independent of window size.
+2. Press `Ctrl+E` or click Export. Choose video or audio and scrub the preview to check the selection. Auditioning leaves the project playhead in place. Choose 30 or 60 fps, landscape, portrait, 4K or custom even dimensions.
+3. Choose the full project, a time range or a bar range. Drag the timeline handles or enter numbers. Time includes the start and excludes the end. Beat one is at zero, so use negative time for count-in and early audio. Bars are one-based and inclusive in playback order. A hold on a barline ends at the first beat of the next bar.
+4. Choose project mix, synthesis only or recording only. Video also supports silence. Importing a recording initially turns off synthesis. Enable a source in the project before exporting it alone. Control count-in and song clicks independently. Turn both off for a clean backing track.
+5. Review estimated size and duration, then choose a destination and start exporting. You can continue editing while the job renders the state at launch. Canceling or failing to encode removes temporary files. Open the result or its folder when complete.
+
+| Use | Recommended output | Editing notes |
+| --- | --- | --- |
+| Practice video | Full-screen MP4, 1920×1080 at 60 fps by default, H.264 and AAC | MKV and MOV are also available |
+| Overlay on a performance | Transparent ProRes 4444 MOV, silent by default | Place it above the footage. Disable compact height for a full transparent canvas with bottom placement |
+| Smaller transparent file | VP9 WebM with optional Opus | Some decoders ignore alpha. Test a few seconds and try MOV if the background appears black |
+| Separate backing track | 48 kHz, 24-bit stereo WAV | Choose the same range as the video and align the two file starts in the editor |
+
+The strip backdrop defaults to 70% opacity. Auto height reserves space for beat lights. Fixed height scales oversized notation down uniformly and shows a notice. Checkerboards and browsing controls stay out of the video. Before using a full render in Jianying or Premiere, check alpha and audio with a short clip in your installed version. Recording offsets affect the output. Local preview calibration only affects auditioning. Include any negative lead-in when positioning the first beat against footage.
+
+See the [phase 4 design](docs/superpowers/specs/2026-12-30-phase4-design.md#english) and [export acceptance record](docs/superpowers/plans/2026-12-30-phase4.md#english).
 
 ## Importing a Score and Editing Tempo
 
@@ -198,8 +261,8 @@ In Project, import the score and recording, pause and open Automatic Alignment. 
 ## Projects and recovery
 
 - Importing a score or example creates a project. Use `Ctrl+N` for New, `Ctrl+O` for Open, `Ctrl+S` for Save and `Ctrl+Shift+S` for Save As. You can also drop a `.s2v` file. An asterisk in the title indicates unsaved edits.
-- Version 5 embeds the score and saves appearance, tracks, tempo, holds, playback order, alignment and mix. Recordings and custom banks are referenced by path and content fingerprint. Take these files with you when moving computers. Relink a file or search a folder if an asset is missing.
-- Versions 1–4 keep their timing and audio behavior. Converting a legacy beat-based curve to elapsed time preserves both endpoint times and tempos. Interior beats may move. If the duration cannot be preserved, conversion is disabled and the original curve still plays. The first overwrite of an older project keeps a versioned copy. Subsequent saves keep the previous revision in a sibling `.s2v.bak` file. Copy it to a new `.s2v` filename to open it.
+- Version 6 embeds the score and saves the canvas, tracks, tempo, holds, playback order, alignment, mix, export options and range. The destination folder stays out of the project. Recordings and custom banks are referenced by path and content fingerprint. Take these files with you when moving computers. Relink a file or search a folder if an asset is missing.
+- Versions 1–5 keep their timing and audio behavior. Converting a legacy beat-based curve to elapsed time preserves both endpoint times and tempos. Interior beats may move. If the duration cannot be preserved, conversion is disabled and the original curve still plays. The first overwrite of an older project keeps a versioned copy. Subsequent saves keep the previous revision in a sibling `.s2v.bak` file. Copy it to a new `.s2v` filename to open it.
 - Set the recovery interval in Project. By default, changes are backed up once a minute, with up to five copies per project, including unnamed projects. After an interruption, pick a revision, open the original or defer. Recovery keeps the original intact and asks for a destination on the next save.
 - If the editor process exits unexpectedly, choose Reload to access existing recovery copies and recent projects. Unapplied alignment drafts are excluded from saves and recovery. The prompt shows the location of `last-renderer-exit.json`. Only the latest time, reason, exit code, memory sample, alignment state and selected track count are kept locally. No score names, recording names or file content are collected or uploaded.
 
@@ -219,8 +282,11 @@ See the [phase 3 design](docs/superpowers/specs/2026-12-19-phase3.md#english) an
 - `src/core/tempo` converts between beats, seconds, and measures. Views read a tempo map. Each drag preview starts from the map at pointer down.
 - `src/renderer/src/store` separates project I/O, history, tempo edits, audio edits, and playback. History shares audio assets. `src/main` manages writes, recovery and bank indexing.
 - `src/renderer/src/components` separates score layout, timeline drawing, and gestures. Preview frames follow the audio clock. `src/core/audio` generates events and audio blocks, with real-time synthesis running in a worker.
+- `src/core/video` shares the canvas, layout, ranges and frame coordinates across preview and export. `src/main/export` mixes blocks and encodes frames in an isolated process. The main process delivers the file only after success.
 
 ## Development Commands
+
+Local media tests require `ffmpeg` and `ffprobe` on PATH or absolute paths in `S2V_FFMPEG` and `S2V_FFPROBE`. Packaging on Windows x64 expects the [Gyan full build](https://www.gyan.dev/ffmpeg/builds/) with `README.txt`, `LICENSE` and the `bin` folder together in the extracted directory. The first build downloads packaging tools. The resulting application works offline.
 
 On first setup or after pulling dependency changes, run `pnpm install --frozen-lockfile` and restart the development window. The project pins a [font subscription cleanup fix](patches/@coderline__alphatab@1.9.0.patch) for alphaTab 1.9.0. When upgrading, run the desktop tests to verify old pages are collectible.
 
@@ -246,6 +312,15 @@ pnpm run test:recovery
 # Type-check and build production bundles
 pnpm run typecheck
 pnpm run build
+
+# Verify file launches, short exports and a 96-bar sync run
+pnpm run test:launch
+pnpm run test:export
+pnpm run test:long
+
+# Build into release and verify both payloads without running the installer
+pnpm run dist:win
+pnpm run test:packaged
 ```
 
 ## Project license
@@ -254,5 +329,6 @@ Original work in this project is licensed under the [MIT + NO CLAUDE License (MI
 
 ## Open-Source Attributions
 
+- Offline rendering uses `@napi-rs/canvas` and invokes FFmpeg as a separate process. The packaged `resources/licenses` folder contains FFmpeg licensing and build information and the modified alphaTab source file. See About at the top left for notices.
 - Score parsing and notation engraving powered by [alphaTab](https://alphatab.net/) (`MPL-2.0`), preserving its native attribution notice untouched.
 - Synthesis uses `spessasynth_core` (Apache-2.0). The bundled [MuseScore General 0.2](https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/) includes the [original license and sample credits](src/renderer/public/builtin/MuseScore_General_LICENSE.txt).
