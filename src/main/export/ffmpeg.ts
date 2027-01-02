@@ -38,11 +38,20 @@ function launch(exe: string, args: string[], signal: AbortSignal) {
   return { input: child.stdin, output: child.stdout, stop, closed };
 }
 
-// 写入回调确认数据已离开缓冲区，之后可安全重用同一块原生画布内存。
-export function writeChunk(output: Writable, bytes: Uint8Array) {
-  return new Promise<void>((resolve, reject) => {
-    output.write(bytes, error => error ? reject(error) : resolve());
-  });
+// 管道写第 n 帧时允许生成 n+1。写入回调返回后才能生成 n+2，帧源可交替复用两块内存。
+export async function writeInput(output: Writable, data: AsyncIterable<Uint8Array>, signal: AbortSignal) {
+  let pending: Promise<Error | void> | undefined;
+  for await (const bytes of data) {
+    const error = await pending;
+    signal.throwIfAborted();
+    if (error) throw error;
+    // 下一块可能需要异步解码。先接住管道错误，防止等数据期间出现未处理的拒绝。
+    pending = new Promise<void>((resolve, reject) => {
+      output.write(bytes, error => error ? reject(error) : resolve());
+    }).catch((error: Error) => error);
+  }
+  const error = await pending;
+  if (error) throw error;
 }
 
 export async function encode(
@@ -51,10 +60,7 @@ export async function encode(
   const proc = launch(exe, [...args, destination], signal);
   proc.output.resume();
   try {
-    for await (const bytes of data) {
-      signal.throwIfAborted();
-      await writeChunk(proc.input, bytes);
-    }
+    await writeInput(proc.input, data, signal);
     proc.input.end();
     const error = await proc.closed;
     if (error) throw error;

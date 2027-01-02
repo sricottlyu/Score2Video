@@ -24,7 +24,8 @@ async function stageApp(directory) {
   await fs.writeFile(path.join(directory, 'package.json'),
     JSON.stringify({ name, version, description, license, author, main }));
   const files = [
-    'main/index.js', 'main/exportWorker.js', 'preload/index.js', 'renderer/index.html', 'renderer/mark.svg',
+    'main/index.js', 'main/exportWorker.js', 'main/rasterWorker.js',
+    'preload/index.js', 'renderer/index.html', 'renderer/mark.svg',
     'renderer/builtin/MuseScore_General.sf3', 'renderer/builtin/MuseScore_General_LICENSE.txt',
     'renderer/font/Bravura.otf', 'renderer/font/Bravura.woff2', 'renderer/font/Bravura-OFL.txt'
   ];

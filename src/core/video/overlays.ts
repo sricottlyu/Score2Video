@@ -30,7 +30,7 @@ function pill(ctx: Painter, x: number, y: number, w: number, h: number) {
   ctx.fill();
 }
 
-function badges(ctx: Painter, scene: VideoScene) {
+export function drawBadges(ctx: Painter, scene: VideoScene) {
   const { visual: { canvas }, sheet, layout: l } = scene;
   const size = Math.min(canvas.badgeSize * l.unit, (l.bottom - l.top) / Math.max(1, sheet.badges.length) * .52);
   const h = size * 1.75;
@@ -46,7 +46,7 @@ function badges(ctx: Painter, scene: VideoScene) {
   }
 }
 
-function drawMeter(ctx: Painter, scene: VideoScene, meter: NonNullable<VideoFrame['meter']>) {
+export function drawMeter(ctx: Painter, scene: VideoScene, meter: NonNullable<VideoFrame['meter']>) {
   const { layout: l } = scene;
   const n = meter.totalBeats;
   const u = Math.min(l.meterHeight / 48, l.width / (104 + n * 24));
@@ -68,20 +68,28 @@ function drawMeter(ctx: Painter, scene: VideoScene, meter: NonNullable<VideoFram
   }
 }
 
-export function drawOverlay(ctx: Painter, scene: VideoScene, frame: VideoFrame) {
+export function cursorShape(scene: VideoScene) {
   const { layout: l, visual } = scene;
-  const { cursor, meter } = frame;
   const h = l.bottom - l.top;
   const thickness = visual.canvas.cursorWidth * l.unit;
   const arrow = Math.min(9 * l.unit, h * .08);
   const top = Math.max(l.y, l.top - arrow / 2);
-  ctx.fillStyle = visual.cursorColor;
-  ctx.fillRect(cursor - thickness / 2, l.top, thickness, h);
+  return { thickness, arrow, top, h };
+}
+
+export function drawCursor(ctx: Painter, scene: VideoScene, cursor: number) {
+  const { thickness, arrow, top, h } = cursorShape(scene);
+  ctx.fillStyle = scene.visual.cursorColor;
+  ctx.fillRect(cursor - thickness / 2, scene.layout.top, thickness, h);
   ctx.beginPath();
   ctx.moveTo(cursor - arrow, top);
   ctx.lineTo(cursor + arrow, top);
   ctx.lineTo(cursor, top + arrow * 1.4);
   ctx.fill();
-  if (visual.showPinnedTrackBadges) badges(ctx, scene);
-  if (meter) drawMeter(ctx, scene, meter);
+}
+
+export function drawOverlay(ctx: Painter, scene: VideoScene, frame: VideoFrame) {
+  drawCursor(ctx, scene, frame.cursor);
+  if (scene.visual.showPinnedTrackBadges) drawBadges(ctx, scene);
+  if (frame.meter) drawMeter(ctx, scene, frame.meter);
 }

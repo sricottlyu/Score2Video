@@ -39,7 +39,9 @@
 
 透明横条默认只保留谱条高度，取消勾选可输出完整透明画布并贴底。已保存的工程沿用原选项。衬底默认不透明度为 70%。自动高度会给拍灯留白，指定高度放不下时等比缩小并提示。棋盘格和翻谱控件不会写进视频。
 
-为剪映或 Premiere 准备素材时先试导几秒，确认当前版本能读出透明通道和所选音轨。文件体积为估算值，实际大小随谱面密度与滚动速度变化。录音偏移随工程导出，本机预览微调只影响试听。若要把曲谱首拍对准实拍中的某一刻，请计入负时间前奏。
+导出时，后台会提前绘制即将出现的谱面，复用相同位置的笔画。游标、高亮和拍灯仍逐帧计算。遇到复杂的连音或密集的多轨谱，进度可能暂时放慢。窗口根据滚动曲谱的实测码率估算文件大小，实际体积随谱面密度和滚动速度变化。估算值不会限制编码码率。
+
+为剪映或 Premiere 准备素材时先试导几秒，确认当前版本能读出透明通道和所选音轨。录音偏移随工程导出，本机预览微调只影响试听。若要把曲谱首拍对准实拍中的某一刻，请计入负时间前奏。
 
 参见[第四阶段设计](docs/superpowers/specs/2026-12-30-phase4-design.md)和[导出验收记录](docs/superpowers/plans/2026-12-30-phase4.md)。
 
@@ -209,7 +211,9 @@ A desktop application for rock bands and musicians to generate smooth horizontal
 
 Transparent strips use compact height by default. Disable it for a full transparent canvas with bottom placement. Saved projects retain their format selection. The strip backdrop defaults to 70% opacity. Auto height reserves space for beat lights. Fixed height scales oversized notation down uniformly and shows a notice. Checkerboards and browsing controls stay out of the video.
 
-Before using a full render in Jianying or Premiere, check alpha and audio with a short clip in your installed version. File sizes are estimates and vary with notation density and scrolling speed. Recording offsets affect the output. Local preview calibration only affects auditioning. Include any negative lead-in when positioning the first beat against footage.
+During export, a background thread draws upcoming notation and reuses strokes at matching positions. The cursor, highlight and beat lights are still timed per frame. Progress may slow briefly for complex ties or dense multi-track scores. The dialog estimates file size from measured scrolling-score bitrates. Actual size varies with notation density and scrolling speed. The estimate does not cap the encoder's bitrate.
+
+Before using a full render in Jianying or Premiere, check alpha and audio with a short clip in your installed version. Recording offsets affect the output. Local preview calibration only affects auditioning. Include any negative lead-in when positioning the first beat against footage.
 
 See the [phase 4 design](docs/superpowers/specs/2026-12-30-phase4-design.md#english) and [export acceptance record](docs/superpowers/plans/2026-12-30-phase4.md#english).
 

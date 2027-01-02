@@ -39,10 +39,10 @@ export function exportProfile(s: EditableProjectSnapshot, sheet: ScoreGeometry |
   requireSource(s, audio.source);
   const audioCodec = audio.source === 'silent' ? null : format === 'webm' ? 'libopus'
     : wav || (strip && o.movAudio === 'pcm') ? 'pcm_s24le' : 'aac';
-  // 按 1080p60 折算体积。PNG 和 VP9 参考滚动谱面实测值，仅用于预估，不限制编码码率。
+  // 以 1080p60 滚动曲谱的实测码率折算。大片纯色和重复谱线容易压缩，画质仍由编码器控制。
   const units = width * height / (1920 * 1080) * frames / 60;
   const mbps = videoCodec ? {
-    libx264: { standard: 10, high: 20, best: 40 }[o.quality],
+    libx264: { standard: 2.6, high: 4.3, best: 6.5 }[o.quality],
     'libvpx-vp9': { standard: 5, high: 10, best: 20 }[o.quality],
     png: 65,
     prores_ks: 700

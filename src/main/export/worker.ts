@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { rasterThread } from './rasterThread';
 import { render, type RenderJob } from './render';
 import type { ExportProgress } from '@shared/export';
 
@@ -12,7 +14,8 @@ process.parentPort.once('message', async ({ data }: { data: RenderJob }) => {
     if (data === 'cancel') controller.abort();
   });
   try {
-    await render(data, controller.signal, send);
+    const open = rasterThread(path.join(__dirname, 'rasterWorker.js'), controller.signal);
+    await render(data, controller.signal, send, open);
     process.exit(0);
   } catch (error) {
     if (!controller.signal.aborted) send({ error: error instanceof Error ? error.message : String(error) });

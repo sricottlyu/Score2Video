@@ -3,20 +3,24 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { Writable } from 'node:stream';
+import { createCanvas } from '@napi-rs/canvas';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { projectTiming } from '@core/project/projectTiming';
 import { parseS2vProject, S2V_PROJECT_FORMAT, S2V_PROJECT_VERSION } from '@core/project/s2vProjectFile';
 import { defaultSound } from '@core/audio/mixSettings';
 import { prepareMix } from '@core/audio/mixPlan';
 import { loadAndPrepareAlphaTex } from '@core/score/scoreLoader';
-import type { VideoSheet } from '@core/video/frame';
+import { createScene, type VideoSheet } from '@core/video/frame';
+import { backdrop, drawOverlay } from '@core/video/overlays';
 import { exportProfile } from '@core/video/exportProfile';
 import type { ExportProgress, ExportRequest } from '@shared/export';
 import { DEMO_ROCK_SCORE_TEX } from '../../src/renderer/src/sample/demoRockScore';
 import { recordingHash } from '../../src/main/recordings';
 import { captureDestination, withDelivery } from '../../src/main/export/delivery';
-import { encode, writeChunk } from '../../src/main/export/ffmpeg';
+import { encode, writeInput } from '../../src/main/export/ffmpeg';
 import { render } from '../../src/main/export/render';
+import { FramePainter } from '../../src/main/export/framePainter';
+import { rasterizeTiles } from '../../src/main/export/raster';
 
 const encoder = process.env.S2V_FFMPEG || 'ffmpeg';
 const available = spawnSync(encoder, ['-version'], { windowsHide: true }).status === 0;
@@ -42,16 +46,109 @@ const sheet: VideoSheet = {
     '<svg xmlns="http://www.w3.org/2000/svg"><rect width="90" height="90" fill="#20242c"/></svg>' }]
 };
 
-it('慢管道写入结束前不重用画布', async () => {
-  let unblock!: () => void;
-  const output = new Writable({ write(_chunk, _encoding, done) { unblock = done; } });
+it.each(['fullscreen', 'overlayStrip'] as const)('%s 复用帧缓冲仍与逐帧绘制的底色、高亮、游标、拍灯和轨名一致', async mode => {
+  const p = project();
+  p.visual.videoMode = mode;
+  p.visual.canvas.stripPosition = 37;
+  p.visual.canvas.meterPosition = 'bottom';
+  p.visual.showMeasureHighlight = true;
+  p.sound.songMode = 'both';
+  const scene = createScene({ ...sheet, badges: [{ shortName: 'Bass', yCenter: 50 }],
+    chunks: [{ ...sheet.chunks[0], svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' }]
+  }, p, projectTiming(p));
+  const { width, height, top, bottom } = scene.layout;
+  const painter = new FramePainter(scene);
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext('2d');
+  const bg = backdrop(scene);
+  for (const [i, [x, w]] of [[-100, 50], [-23.25, 113.5], [50, 70], [12.1, .5], [25.25, 1.1],
+    [500.3, 502], [641, 12], [100, 0]].entries()) {
+    const frame = scene.at(i / 2);
+    frame.cursor = 2.25 + i * 65.25;
+    frame.highlight = w ? { unrolledMeasureIndex: 0, x, width: w } : null;
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = bg.color;
+    ctx.fillRect(0, bg.top, width, bg.height);
+    if (frame.highlight) {
+      ctx.fillStyle = scene.visual.highlightColor;
+      ctx.fillRect(x, top, w, bottom - top);
+    }
+    drawOverlay(ctx, scene, frame);
+    const expected = ctx.getImageData(0, 0, width, height).data;
+    const actual = await painter.paint(frame);
+    let different = 0;
+    for (let j = 0; j < actual.length; j++) {
+      if (Math.abs(actual[j] - expected[j]) > 3) different++;
+    }
+    expect(different, '第 ' + i + ' 帧').toBeLessThan(30);
+  }
+});
+
+it('预绘始终按原始帧序采样，取消后释放绘制线程，未交付的帧不再输出', async () => {
+  const p = project();
+  const scene = createScene(sheet, p, projectTiming(p));
+  let closed = false;
+  const control = new AbortController();
+  const painter = new FramePainter(scene, tiles => ({
+    ...rasterizeTiles(tiles),
+    async close() { closed = true; }
+  }));
+  const interval = { start: .033, frames: 1800, fps: 60 } as const;
+  const source = painter.sequence(interval, control.signal);
+  const direct = new FramePainter(scene);
+  for (let i = 0; i < 3; i++) {
+    const frame = scene.at(interval.start + i / interval.fps);
+    const expected = await direct.paint(frame);
+    const result = await source.next();
+    expect(result.done).toBe(false);
+    expect(Buffer.from(result.value as Uint8Array).equals(expected)).toBe(true);
+  }
+  control.abort(new Error('取消测试'));
+  await expect(source.next()).rejects.toThrow('取消测试');
+  expect(closed).toBe(true);
+});
+
+it('慢管道只允许提前绘制一帧，双缓冲逐帧写完再复用，最后一帧也等待写完', async () => {
+  const received: number[] = [];
+  let produced = 0;
   let complete = false;
-  const task = writeChunk(output, new Uint8Array(100)).then(() => { complete = true; });
-  await Promise.resolve();
-  expect(complete).toBe(false);
-  unblock();
+  let unblock!: () => void;
+  const output = new Writable({ write(chunk, _encoding, done) {
+    unblock = () => { received.push(chunk[0]); done(); };
+  } });
+  async function* frames() {
+    const buffers = [new Uint8Array(4), new Uint8Array(4)];
+    while (produced < 5) yield buffers[produced % 2].fill(++produced);
+  }
+  const task = writeInput(output, frames(), new AbortController().signal).then(() => { complete = true; });
+  for (let i = 0; i < 5; i++) {
+    await new Promise(resolve => setImmediate(resolve));
+    expect(complete).toBe(false);
+    expect(produced).toBe(Math.min(i + 2, 5));
+    unblock();
+  }
   await task;
-  expect(complete).toBe(true);
+  expect(received).toEqual([1, 2, 3, 4, 5]);
+});
+
+it.each(['同步', '异步'])('%s写入失败会关闭正在预绘的帧源，保留原始错误', async mode => {
+  const output = new Writable({ write(_chunk, _encoding, done) {
+    if (mode === '同步') throw new Error('断管');
+    done(new Error('断管'));
+  } });
+  output.on('error', () => {});
+  let closed = false;
+  async function* frames() {
+    try {
+      yield new Uint8Array(10);
+      await new Promise(resolve => setImmediate(resolve));
+      yield new Uint8Array(10);
+    } finally {
+      closed = true;
+    }
+  }
+  await expect(writeInput(output, frames(), new AbortController().signal)).rejects.toThrow('断管');
+  expect(closed).toBe(true);
 });
 
 const ff = (args: string[], input?: Buffer) => execFileSync(encoder, ['-v', 'error', ...args], {

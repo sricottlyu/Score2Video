@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { MIX_RATE } from '@core/audio/mixSettings';
 import type { ExportProfile } from '@core/video/exportProfile';
 
@@ -19,13 +20,16 @@ function videoArgs(codec: NonNullable<ExportProfile['videoCodec']>, quality: Exp
 }
 
 // 命令行只由受限选项生成。文件名作为独立参数传递，不经过命令解释器。
-export function encodeArgs(p: ExportProfile, mix?: string): string[] {
+export function encodeArgs(p: ExportProfile, mix?: string, cpus = availableParallelism()): string[] {
   const args: string[] = ['-filter_threads', '2'];
   if (p.videoCodec) {
+    // 为绘制、色彩转换和编辑器留出余量。透明格式的单帧占用更大，限制同时在途的帧。
+    const limit = p.videoCodec === 'libx264' ? 12 : 8;
+    const threads = Math.max(1, Math.min(limit, Math.floor(cpus * .75)));
     args.push('-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', p.width + 'x' + p.height,
       '-framerate', String(p.fps), '-i', 'pipe:0');
     if (mix && p.audioCodec) args.push(...pcm, '-i', mix);
-    args.push('-map', '0:v:0', '-c:v', p.videoCodec, '-threads:v', '4', ...videoArgs(p.videoCodec, p.quality));
+    args.push('-map', '0:v:0', '-c:v', p.videoCodec, '-threads:v', String(threads), ...videoArgs(p.videoCodec, p.quality));
   } else {
     args.push(...pcm, '-i', 'pipe:0', '-rf64', 'auto');
   }

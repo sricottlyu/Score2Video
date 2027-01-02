@@ -13,7 +13,8 @@ export default defineConfig({
     build: {
       rollupOptions: { input: {
         index: path.resolve(__dirname, 'src/main/index.ts'),
-        exportWorker: path.resolve(__dirname, 'src/main/export/worker.ts')
+        exportWorker: path.resolve(__dirname, 'src/main/export/worker.ts'),
+        rasterWorker: path.resolve(__dirname, 'src/main/export/rasterWorker.ts')
       } }
     },
     resolve: {

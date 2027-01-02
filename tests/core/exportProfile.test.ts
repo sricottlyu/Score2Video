@@ -80,6 +80,37 @@ it('同一透明画面按实际编码分别估算体积', () => {
   expect(png.estimatedBytes).toBeLessThan(prores.estimatedBytes);
 });
 
+it('按可用并行度为视频分配线程，预留绘制余量，编码画质保持不变', () => {
+  const p = project({ quality: 'standard' });
+  const profile = exportProfile(p, sheet);
+  for (const [cpus, threads] of [[1, 1], [4, 3], [8, 6], [16, 12], [32, 12]]) {
+    const args = encodeArgs(profile, '混音.raw', cpus);
+    expect(args[args.indexOf('-threads:v') + 1]).toBe(String(threads));
+    expect(args[args.indexOf('-crf') + 1]).toBe('22');
+    expect(args[args.indexOf('-preset') + 1]).toBe('veryfast');
+  }
+});
+
+it('按滚动谱面实测量级估计 1080p60 标准 H.264，独立计入音频且不限制编码码率', () => {
+  const p = project({ quality: 'standard' });
+  p.countInEnabled = false;
+  const size = (quality: 'standard' | 'high' | 'best') => {
+    p.output.quality = quality;
+    return exportProfile(p, { ...sheet, height: 1300 });
+  };
+  const full = size('standard');
+  const sevenMinutes = full.estimatedBytes / full.duration * 420;
+  expect(sevenMinutes).toBeGreaterThan(115e6);
+  expect(sevenMinutes).toBeLessThan(195e6);
+  expect(encodeArgs(full, '混音.raw')).not.toContain('-b:v');
+  p.output.fullSource = 'silent';
+  const silent = size('standard');
+  expect(full.estimatedBytes - silent.estimatedBytes).toBeCloseTo(full.duration * 24000, 0);
+  const high = size('high');
+  expect(high.estimatedBytes).toBeGreaterThan(silent.estimatedBytes);
+  expect(size('best').estimatedBytes).toBeGreaterThan(high.estimatedBytes);
+});
+
 it('WAV 不依赖谱面绘制和当前视频格式', () => {
   const p = project();
   p.visual.videoMode = 'overlayStrip';
